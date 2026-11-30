@@ -30,23 +30,38 @@ export function respawnSeconds(kindBaseSec: number, zone: SpawnZone): number {
 }
 
 /**
- * エリア内で敵の組を出せるタイル（中心）の一覧。
- * 組は左右に1タイルずつ広がるので、左右のタイルも床であること。
+ * 敵の大きさから、出現に必要な床の広さ（中心タイルから左右・上下に何タイル）を求める（設計レビュー21 B4・B5）。
+ * 16ドットの敵：左右1・上下0（組が左右に広がるぶん。v0.1.5 と同じ）。
+ * それより大きい敵：絵がかかるタイルに加えて、左右に1タイルずつ余裕をとる。
+ */
+export function footprint(size = 16): { halfW: number; halfH: number } {
+  const over = Math.ceil(Math.max(0, size / 2 - 8) / 16); // 中心タイルからはみ出すタイル数
+  return { halfW: over + 1, halfH: over };
+}
+
+/**
+ * エリア内で敵（の組）を出せるタイル（中心）の一覧。
+ * 中心から左右 halfW・上下 halfH のタイルがすべて床で、耳垢と重ならないこと。
  */
 export function zoneCandidates(
   tiles: number[][],
   zone: SpawnZone,
   isFloor: (t: number) => boolean,
   blocked: Set<string>,
+  size = 16,
 ): { tx: number; ty: number }[] {
+  const { halfW, halfH } = footprint(size);
   const out: { tx: number; ty: number }[] = [];
   for (let ty = zone.top; ty <= zone.bottom; ty++) {
-    const row = tiles[ty];
-    if (!row) continue;
-    for (let tx = 1; tx < row.length - 1; tx++) {
-      if (!isFloor(row[tx - 1]) || !isFloor(row[tx]) || !isFloor(row[tx + 1])) continue;
-      if (blocked.has(`${tx - 1},${ty}`) || blocked.has(`${tx},${ty}`) || blocked.has(`${tx + 1},${ty}`)) continue;
-      out.push({ tx, ty });
+    if (!tiles[ty]) continue;
+    for (let tx = halfW; tx < tiles[ty].length - halfW; tx++) {
+      let ok = true;
+      for (let y = ty - halfH; y <= ty + halfH && ok; y++) {
+        for (let x = tx - halfW; x <= tx + halfW && ok; x++) {
+          if (!tiles[y] || !isFloor(tiles[y][x]) || blocked.has(`${x},${y}`)) ok = false;
+        }
+      }
+      if (ok) out.push({ tx, ty });
     }
   }
   return out;

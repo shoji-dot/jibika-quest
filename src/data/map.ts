@@ -43,8 +43,8 @@ export interface Region {
 }
 
 export const REGIONS: Region[] = [
-  { id: 'gate', name: '鼓膜の門', en: 'Tympanic membrane', y0: 0, y1: 7, canal: true },
-  { id: 'bony', name: '外耳道・骨部', en: 'Bony part', y0: 8, y1: 73, canal: true },
+  { id: 'gate', name: '鼓膜の門', en: 'Tympanic membrane', y0: 0, y1: 9, canal: true }, // 行2〜9は鼓膜の前の広間（設計レビュー21 D3）
+  { id: 'bony', name: '外耳道・骨部', en: 'Bony part', y0: 10, y1: 73, canal: true },
   { id: 'isthmus', name: '外耳道・峡部', en: 'Isthmus', y0: 74, y1: 79, canal: true },
   { id: 'cart', name: '外耳道・軟骨部', en: 'Cartilaginous part', y0: 80, y1: 119, canal: true },
   { id: 'village', name: 'コンカの集落', en: 'Concha village', y0: 120, y1: 139, canal: false },
@@ -74,7 +74,6 @@ export const SPAWN_ZONES: SpawnZone[] = [
   { id: 'cart_inner', label: '軟骨部・奥側', stage: 'cart', top: 84, bottom: 103 },
   { id: 'bony_near', label: '骨部・手前', stage: 'bony', top: 50, bottom: 70 },
   { id: 'bony_deep', label: '骨部・奥', stage: 'bony', top: 10, bottom: 49 },
-  { id: 'gate_guard', label: '鼓膜の門の前', stage: 'bony', top: 2, bottom: 7, baseSec: 60 },
 ];
 
 /** 行が属する出現エリアの添字（どこにも属さなければ -1） */
@@ -103,9 +102,13 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** 外耳道の中心線（ゆるいS字） */
+/** 鼓膜の前の広間の最後の行（行2〜9。ボス戦の部屋。設計レビュー21 D3） */
+export const ARENA_BOTTOM = 9;
+
+/** 外耳道の中心線（ゆるいS字）。鼓膜の前の広間は長方形にするため、中心を行2と同じにそろえる */
 export function canalCenter(row: number): number {
-  const t = (CANAL_BOTTOM - row) / (CANAL_BOTTOM - 2);
+  const r = row <= ARENA_BOTTOM ? 2 : row;
+  const t = (CANAL_BOTTOM - r) / (CANAL_BOTTOM - 2);
   return Math.round(10 + 4 * Math.sin(t * Math.PI * 2));
 }
 
@@ -115,8 +118,8 @@ export function canalHalfWidth(row: number): number {
   if (row >= 80) return 3; // 峡部へ向かって細くなる
   if (row >= 74) return 1; // 峡部（最も狭い：MED-EAC-03）
   if (row >= 70) return 2;
-  if (row >= 8) return 3; // 骨部
-  return 5; // 鼓膜の手前の小部屋
+  if (row > ARENA_BOTTOM) return 3; // 骨部
+  return 6; // 鼓膜の前の広間（横13タイル。v0.1.6 までは行0〜7・横11タイル）
 }
 
 export function buildMap(seed = 20261123): MapData {
@@ -212,8 +215,7 @@ export function buildMap(seed = 20261123): MapData {
     spawnAt('pneumo', 68), spawnAt('morax', 62), spawnAt('hoteri', 57), spawnAt('hflu', 52),
     spawnAt('pneumo', 47), spawnAt('morax', 42), spawnAt('hoteri', 37), spawnAt('hflu', 31),
     spawnAt('pneumo', 26), spawnAt('morax', 20), spawnAt('hoteri', 15), spawnAt('hflu', 11),
-    // 鼓膜の手前の守り
-    spawnAt('hoteri', 5, -3), spawnAt('hoteri', 5, 3), spawnAt('pneumo', 3, 0), spawnAt('morax', 7, 0),
+    // v0.2.0：鼓膜の門の守り（4組）はなくした。中ボス「膨隆の主」が起炎菌を呼び出す（設計レビュー21 D3）
   ];
 
   return {

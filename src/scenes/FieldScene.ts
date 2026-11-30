@@ -1,14 +1,16 @@
 // フィールド（探索・戦闘）シーン
 import Phaser from 'phaser';
 import { registerArt } from '../art/art';
+import { registerBossArt } from '../art/boss';
 import { WorldPainter } from '../art/world';
 import { heroTextureKey, type HeroFrame } from '../art/hero';
-import { buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
+import { ARENA_BOTTOM, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
+import { BULGE, BULGE_SUMMONS, bulgeDefense, canIncise, stepGauge, waveHits } from '../systems/boss';
 import { CERUMEN, ENEMIES, ITEMS, WEAPONS, gearLight, type EnemyDef } from '../data/gameData';
 import { darknessAtRow, equipmentLight, lightRadius } from '../systems/lighting';
 import { pixelZoom } from '../systems/view';
-import { calcDamage, contactDamage, hitChance, nearestInRange, rollHit } from '../systems/combat';
+import { attackCandidates, calcDamage, contactDamage, hitChance, nearestInRange, overhang, rollHit } from '../systems/combat';
 import { addExp } from '../systems/progression';
 import { facingFrom, type Facing } from '../systems/input';
 import { addItem, bus, derived, ear, itemCount, progress, store } from '../game/store';
@@ -45,6 +47,13 @@ const DUST_MIN_INPUT = 0.6; // スティックをこれ以上倒していると�
 const DARK_SIZE = 1024; // 暗幕テクスチャの一辺（ワールド px）。引いた画面（PC の1倍表示を含む）より十分大きくする
 const DARK_COLOR = '22, 8, 12'; // 暗い赤褐色（皮膚の中にいる感じ）
 const LIGHT_FORWARD = 10; // 明かりの中心を向いている方向へずらす量（px）
+// --- 中ボス「膨隆の主」（設計レビュー21） ---
+const BOSS_X = canalCenter(2) * TILE + 8; // 鼓膜の門の中心
+const BOSS_Y = BULGE.height / 2; // 絵の上端を行0にそろえる
+const INCISE_Y = BOSS_Y + 26; // 切開する場所（膨らみの下端）
+const SUMMON_GI0 = 1000; // 呼び出した起炎菌の組番号はここから（再出現しない）
+const ARENA_DARK = 0.35; // 戦いの間（膨隆の主の赤い光）と撃破後（光錐の戻った鼓膜）は広間が少し明るい（演出）
+const SWELL_SLOW = 0.55; // ホテリの「腫れ」を踏んだときの速度の倍率（v0.1 から）
 
 export class FieldScene extends Phaser.Scene {
   private mapData!: MapData;
@@ -85,6 +94,19 @@ export class FieldScene extends Phaser.Scene {
   private groupSpawn = new Map<number, Spawn>(); // 初期配置（倒れて戻るときに使う）
   private zoneCands: { tx: number; ty: number }[][] = []; // 出現エリアごとの再出現候補タイル
   private autosaveT = 0;
+  // ボス戦
+  private boss: Sprite | null = null;
+  private bossActive = false; // 主人公が広間に入って戦いが始まっている
+  private gauge = 0; // 膨隆ゲージ
+  private vulnT = 0; // 切開後に弱っている残り時間
+  private summonT = 0;
+  private dripT = 0;
+  private waveT = 0;
+  private summonIdx = 0;
+  private nextSummonGi = SUMMON_GI0;
+  private waves: { r: number; hit: boolean; g: Phaser.GameObjects.Graphics }[] = [];
+  private puddles!: Phaser.Physics.Arcade.Group;
+  private slowMul = SWELL_SLOW;
   private hudT = 0;
   private unsubs: (() => void)[] = [];
 
@@ -94,6 +116,7 @@ export class FieldScene extends Phaser.Scene {
 
   create(): void {
     if (!this.textures.exists('tiles')) registerArt(this);
+    registerBossArt(this);
     this.mapData = buildMap();
 
     // --- マップ ---
@@ -191,8 +214,18 @@ export class FieldScene extends Phaser.Scene {
     // --- 腫れ・ドロップ ---
     this.swells = this.physics.add.group({ allowGravity: false });
     this.physics.add.overlap(this.player, this.swells, () => {
-      this.slowUntil = this.time.now + 250;
+      this.slowUntil = Math.max(this.slowUntil, this.time.now + 250);
+      this.slowMul = SWELL_SLOW;
     });
+    // 膿の水たまり（ボス戦）。踏むと2秒間遅くなる
+    this.puddles = this.physics.add.group({ allowGravity: false });
+    this.physics.add.overlap(this.player, this.puddles, () => {
+      this.slowUntil = Math.max(this.slowUntil, this.time.now + BULGE.slowSec * 1000);
+      this.slowMul = BULGE.slowMul;
+    });
+
+    // --- 中ボス「膨隆の主」 ---
+    this.spawnBoss();
     this.drops = this.physics.add.group({ allowGravity: false });
     this.physics.add.overlap(this.player, this.drops, (_p, it) => this.pickUp(it as Phaser.GameObjects.Image));
 
@@ -242,6 +275,7 @@ export class FieldScene extends Phaser.Scene {
         else if (a === 'special') this.useSpecial();
         else if (a === 'swap') this.swapWeapon();
         else if (a === 'item') this.useItem();
+        else if (a === 'incise') this.incise();
       }),
       bus.on('respawn', () => this.respawn()),
       bus.on('menuOpen', () => this.scene.pause()),
@@ -277,15 +311,16 @@ export class FieldScene extends Phaser.Scene {
 
     this.movePlayer(dt);
     this.updateRegion(false);
-    // 鼓膜の目の前まで来たら（試遊版の終点）
-    if (this.player.y < 3 * TILE && !this.gateShown) {
+    // 膨隆の主を倒したあと、鼓膜の目の前まで来たら（試遊版 v0.2.0 の終点）
+    if (ear().flags.bulgeDefeated && this.player.y < 4 * TILE && !this.gateShown) {
       this.gateShown = true;
       this.reachGate();
-    } else if (this.player.y > 6 * TILE) {
+    } else if (this.player.y > 7 * TILE) {
       this.gateShown = false;
     }
     this.handleAttack();
     this.updateEnemies(dt);
+    this.updateBoss(dt);
     this.updateNpcs(dt);
     this.updateFlakes(dt);
     this.updateNotes(dt);
@@ -301,6 +336,7 @@ export class FieldScene extends Phaser.Scene {
     if (this.hudT > 0.1) {
       this.hudT = 0;
       bus.emit('cooldown', { special: this.specialCd, specialMax: this.weapon().special.cooldown });
+      this.emitBossUi();
     }
     this.autosaveT += dt;
     if (this.autosaveT > 30) {
@@ -324,11 +360,13 @@ export class FieldScene extends Phaser.Scene {
     }
     const moving = len > 0.05;
     let speed = derived().speed;
-    if (this.time.now < this.slowUntil) speed *= 0.55;
+    if (this.time.now < this.slowUntil) speed *= this.slowMul;
 
     const body = this.player.body as Body;
     // 被ダメージ時も押し戻さない（設計レビュー17 R1）。操作はそのまま効く
-    const flow = regionAtRow(Math.floor(this.player.y / TILE)).canal ? CONVEYOR_SPEED : 0;
+    // ボス戦の間は広間の床の流れを止める（膨らみの下で切開できる距離にとどまれるように。設計レビュー21 E2）
+    const fighting = this.bossActive && !!this.boss?.active && this.inArena();
+    const flow = regionAtRow(Math.floor(this.player.y / TILE)).canal && !fighting ? CONVEYOR_SPEED : 0;
     body.setVelocity(vx * speed, vy * speed + flow);
 
     if (moving) {
@@ -388,6 +426,22 @@ export class FieldScene extends Phaser.Scene {
     return (this.enemies.getChildren() as Sprite[]).filter((s) => s.active);
   }
 
+  /** 自動攻撃・三連突きで狙う候補：射程内に雑魚がいれば雑魚を先に（判断 E5） */
+  private attackTargets(range: number): Sprite[] {
+    const boss = this.boss?.active && this.bossActive ? this.boss : null;
+    return attackCandidates(this.aliveEnemies(), boss, this.player.x, this.player.y, range);
+  }
+
+  /** 攻撃の対象：生きている敵＋戦い中のボス */
+  private targets(): Sprite[] {
+    const list = this.aliveEnemies();
+    if (this.boss?.active && this.bossActive) list.push(this.boss);
+    return list;
+  }
+
+  /** 敵の「はみ出し分」：大きい敵ほど、縁まで攻撃が届く（設計レビュー21 B3。16ドットの敵は0） */
+  private enemyExtra = (s: Sprite): number => overhang((s.getData('st') as EnemyState).def.size);
+
   private handleAttack(): void {
     if (this.attackCd > 0) return;
     const mode = ear().settings.controlMode;
@@ -397,7 +451,7 @@ export class FieldScene extends Phaser.Scene {
     const py = this.player.y;
     let target: { x: number; y: number; kind: 'enemy' | 'cerumen'; obj: Sprite } | null = null;
 
-    const en = nearestInRange(px, py, w.range, this.aliveEnemies());
+    const en = nearestInRange(px, py, w.range, this.attackTargets(w.range), this.enemyExtra);
     if (en) target = { x: en.x, y: en.y, kind: 'enemy', obj: en };
     if (!target && w.type === 'suction') {
       const c = nearestInRange(px, py, w.range, this.cerumens.getChildren() as Sprite[]);
@@ -446,29 +500,41 @@ export class FieldScene extends Phaser.Scene {
       this.popNumber(s.x, s.y - 8, 'MISS', '#b8b0c0');
       return;
     }
+    const isBoss = !!st.def.boss;
+    const vuln = isBoss && this.vulnT > 0;
     const r = calcDamage({
       atk: dv.atk,
-      weaponMult: w.mult * multScale,
+      weaponMult: w.mult * multScale * (vuln ? BULGE.vulnMult : 1),
       typeMult: st.def.weak[w.type] ?? 1,
       critRate: dv.crit,
-      targetDef: st.def.def,
+      // 膨隆の主の防御は膨隆ゲージで変わる（切開後に弱っている間は0）
+      targetDef: isBoss ? bulgeDefense(this.gauge, vuln) : st.def.def,
       rng: Math.random,
     });
     st.hp -= r.amount;
-    this.popNumber(s.x, s.y - 8, r.crit ? `${r.amount}!` : `${r.amount}`, r.crit ? '#ffe066' : '#ffffff');
-    // ノックバック（吸引は手前に引く）
-    const dir = new Phaser.Math.Vector2(s.x - this.player.x, s.y - this.player.y).normalize();
-    const push = w.type === 'suction' ? -70 : 110;
-    (s.body as Body).setVelocity(dir.x * push, dir.y * push);
-    st.stun = 0.18;
+    // ボスは数字を当たった場所（主人公に近い縁）に出す
+    const nx = isBoss ? (s.x + this.player.x) / 2 : s.x;
+    const ny = isBoss ? Math.max(s.y + 10, this.player.y - 18) : s.y - 8;
+    this.popNumber(nx, ny, r.crit ? `${r.amount}!` : `${r.amount}`, r.crit ? '#ffe066' : '#ffffff');
+    if (!isBoss) {
+      // ノックバック（吸引は手前に引く）。ボスは動かない
+      const dir = new Phaser.Math.Vector2(s.x - this.player.x, s.y - this.player.y).normalize();
+      const push = w.type === 'suction' ? -70 : 110;
+      (s.body as Body).setVelocity(dir.x * push, dir.y * push);
+      st.stun = 0.18;
+    }
     s.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
     this.time.delayedCall(70, () => {
       if (s.active) {
         s.clearTint();
         if (st.enraged) s.setTint(0xff9090);
+        if (isBoss && this.vulnT > 0) s.setTint(0xffd8c8);
       }
     });
-    if (st.hp <= 0) this.killEnemy(s);
+    if (st.hp <= 0) {
+      if (isBoss) this.defeatBoss();
+      else this.killEnemy(s);
+    }
   }
 
   private hitCerumen(s: Sprite, dmg: number): void {
@@ -507,7 +573,7 @@ export class FieldScene extends Phaser.Scene {
     const w = this.weapon();
     this.specialCd = w.special.cooldown;
     if (w.type === 'blade') {
-      const t = nearestInRange(this.player.x, this.player.y, w.range + 10, this.aliveEnemies());
+      const t = nearestInRange(this.player.x, this.player.y, w.range + 10, this.attackTargets(w.range + 10), this.enemyExtra);
       if (!t) {
         this.showFx(this.player.x + this.facing.x * 14, this.player.y + this.facing.y * 14, 'blade');
         return;
@@ -523,14 +589,17 @@ export class FieldScene extends Phaser.Scene {
       const R = 72;
       const fx = this.add.image(this.player.x, this.player.y, 'fx_suction').setDepth(9999).setScale(5).setAlpha(0.8);
       this.tweens.add({ targets: fx, scale: 0.5, alpha: 0, angle: -360, duration: 380, onComplete: () => fx.destroy() });
-      for (const s of this.aliveEnemies()) {
+      for (const s of this.targets()) {
         const dx = this.player.x - s.x;
         const dy = this.player.y - s.y;
         const d = Math.hypot(dx, dy);
-        if (d > R || d < 1) continue;
+        if (d - this.enemyExtra(s) > R || d < 1) continue;
         const st = s.getData('st') as EnemyState;
-        st.stun = 0.5;
-        (s.body as Body).setVelocity((dx / d) * 150, (dy / d) * 150);
+        if (!st.def.boss) {
+          // ボスは引き寄せない
+          st.stun = 0.5;
+          (s.body as Body).setVelocity((dx / d) * 150, (dy / d) * 150);
+        }
         this.hitEnemy(s, 0.5);
       }
       for (const c of [...(this.cerumens.getChildren() as Sprite[])]) {
@@ -639,6 +708,14 @@ export class FieldScene extends Phaser.Scene {
         }
         b.setVelocity(st.wanderDir.x * st.def.wander, st.wanderDir.y * st.def.wander);
       }
+      // 大きい敵は自分の出現エリアから出ない（峡部などの狭い道を通らない。設計レビュー21 B4）
+      if ((st.def.size ?? 16) > 16) {
+        const z = SPAWN_ZONES[this.groupSpawn.get(st.group)?.zone ?? -1];
+        if (z) {
+          if (s.y < z.top * TILE + 8 && b.velocity.y < 0) b.velocity.y = 0;
+          if (s.y > z.bottom * TILE + 8 && b.velocity.y > 0) b.velocity.y = 0;
+        }
+      }
       if (Math.abs(b.velocity.x) > 2) s.setFlipX(b.velocity.x < 0);
 
       // ホテリは通った跡に「腫れ」を残す（移動が遅くなる）
@@ -697,7 +774,8 @@ export class FieldScene extends Phaser.Scene {
         bus.emit('toast', { text: `相方がやられて${st.def.name}が怒った！`, kind: 'warn' });
       }
     }
-    if (mates.length === 0) this.groupsDead.set(st.group, this.time.now);
+    // 呼び出された起炎菌（ボス戦）は再出現しない
+    if (mates.length === 0 && st.group < SUMMON_GI0) this.groupsDead.set(st.group, this.time.now);
 
     // 経験値
     const gained = addExp(progress(), st.def.exp);
@@ -741,7 +819,12 @@ export class FieldScene extends Phaser.Scene {
   private onTouchEnemy(s: Sprite): void {
     if (this.invuln > 0 || this.dead || !s.active) return;
     const st = s.getData('st') as EnemyState;
-    const dmg = contactDamage(st.def.atk * (st.enraged ? 1.3 : 1), derived().def);
+    this.hurtPlayer(contactDamage(st.def.atk * (st.enraged ? 1.3 : 1), derived().def));
+  }
+
+  /** 主人公がダメージを受ける（接触・圧の波で共通） */
+  private hurtPlayer(dmg: number): void {
+    if (this.invuln > 0 || this.dead) return;
     const e = ear();
     e.hp = Math.max(0, e.hp - dmg);
     this.invuln = INVULN;
@@ -773,6 +856,7 @@ export class FieldScene extends Phaser.Scene {
       s.destroy();
     }
     this.groupSpawn.forEach((sp, gi) => this.spawnGroup(gi, sp));
+    this.resetBoss();
     this.cameras.main.flash(300, 255, 255, 255);
     bus.emit('hud');
     void this.save(false);
@@ -784,6 +868,321 @@ export class FieldScene extends Phaser.Scene {
     addItem('i_onigiri', 1);
     bus.emit('toast', { text: '当直のおにぎりを拾った', kind: 'good' });
     bus.emit('hud');
+  }
+
+  // ---------------- 中ボス「膨隆の主」（設計レビュー21） ----------------
+
+  /** 主人公が鼓膜の前の広間（行2〜9）にいるか */
+  private inArena(): boolean {
+    return this.player.y < (ARENA_BOTTOM + 1) * TILE;
+  }
+
+  /** 生きている「呼び出された起炎菌」の組の数 */
+  private summonedGroupsAlive(): number {
+    const gs = new Set<number>();
+    for (const s of this.aliveEnemies()) {
+      const g = (s.getData('st') as EnemyState).group;
+      if (g >= SUMMON_GI0) gs.add(g);
+    }
+    return gs.size;
+  }
+
+  private spawnBoss(): void {
+    if (!this.anims.exists('bulge_pulse')) {
+      this.anims.create({ key: 'bulge_pulse', frames: [{ key: 'bulge0' }, { key: 'bulge1' }], frameRate: 2, repeat: -1 });
+    }
+    if (ear().flags.bulgeDefeated) {
+      this.showPocket();
+      bus.emit('boss', { show: false });
+      return;
+    }
+    const def = ENEMIES.bulge;
+    const b = this.physics.add.sprite(BOSS_X, BOSS_Y, 'bulge0');
+    b.play('bulge_pulse');
+    b.setImmovable(true);
+    // 当たり判定：絵（96×64）より一回り小さく、膨らみの中心寄り（設計レビュー21 B2）
+    (b.body as Body).setSize(84, 36).setOffset(6, 14);
+    b.setDepth(BOSS_Y);
+    b.setData('st', {
+      def,
+      hp: def.hp,
+      group: -1,
+      home: new Phaser.Math.Vector2(BOSS_X, BOSS_Y),
+      wanderT: 0,
+      wanderDir: new Phaser.Math.Vector2(0, 0),
+      stun: 0,
+      enraged: false,
+      dropT: 0,
+    } satisfies EnemyState);
+    this.boss = b;
+    this.physics.add.collider(this.player, b, () => this.onTouchEnemy(b));
+    this.physics.add.collider(this.enemies, b);
+    bus.emit('boss', { show: false });
+  }
+
+  private startBossFight(): void {
+    this.bossActive = true;
+    this.gauge = 0;
+    this.vulnT = 0;
+    this.summonT = 2;
+    this.dripT = 3;
+    this.waveT = 0.6;
+    const e = ear();
+    if (!e.areasCleared.includes('a1')) e.areasCleared.push('a1'); // 外耳道を抜けた
+    this.emitBossUi();
+    if (!e.flags.knifeGiven) {
+      bus.emit('dialog', {
+        speaker: '教授（伝声管）',
+        lines: [
+          '待て、ヒビキ。門が赤く膨らんでいるだろう。中に膿がたまって、内側から押しているんだ。',
+          'これを持っていけ。鼓膜切開刀だ。',
+          '膨らみが強くなったら、膨らみの下の方に近づいて「切開」。膿を出せば、相手は弱る。',
+          '起炎菌も次々に出てくるぞ。気をつけろ！',
+        ],
+        onClose: () => {
+          ear().flags.knifeGiven = true;
+          bus.emit('toast', { text: '鼓膜切開刀を受け取った', kind: 'good' });
+        },
+      });
+    }
+  }
+
+  private updateBoss(dt: number): void {
+    const b = this.boss;
+    if (!b || !b.active) return;
+    if (!this.bossActive) {
+      if (this.inArena()) this.startBossFight();
+      return;
+    }
+    this.updateWaves(dt);
+    // 広間の外にいる間は、膨隆の主は動きを止める
+    if (!this.inArena()) return;
+
+    this.vulnT = Math.max(0, this.vulnT - dt);
+    const groups = this.summonedGroupsAlive();
+    if (this.vulnT <= 0) this.gauge = stepGauge(this.gauge, dt, groups);
+    // 膨らむほど脈が速くなる
+    b.anims.timeScale = 1 + this.gauge / 50;
+    if (this.vulnT <= 0 && b.tintTopLeft !== 0xffffff) b.clearTint();
+
+    // 起炎菌の呼び出し
+    this.summonT -= dt;
+    if (this.summonT <= 0) {
+      this.summonT = BULGE.summonEvery;
+      if (groups < BULGE.maxGroups) this.summon();
+    }
+    // 滲出のしずく
+    this.dripT -= dt;
+    if (this.dripT <= 0) {
+      this.dripT = BULGE.dripEvery;
+      for (let i = 0; i < BULGE.dripCount; i++) this.dropDrip();
+    }
+    // 圧の波（ゲージ満タンの間）
+    if (this.gauge >= BULGE.gaugeMax) {
+      this.waveT -= dt;
+      if (this.waveT <= 0) {
+        this.waveT = BULGE.waveEvery;
+        this.startWave();
+      }
+    } else {
+      this.waveT = 0.6;
+    }
+  }
+
+  /** 広間の床のうち、主人公から minDist 以上離れた位置を1つ選ぶ */
+  private arenaSpot(rowTop: number, rowBottom: number, minDist: number): { x: number; y: number } | null {
+    const cx = canalCenter(2);
+    for (let i = 0; i < 20; i++) {
+      const tx = cx - 5 + Math.floor(Math.random() * 11);
+      const ty = rowTop + Math.floor(Math.random() * (rowBottom - rowTop + 1));
+      const x = tx * TILE + 8;
+      const y = ty * TILE + 8;
+      if (Math.hypot(x - this.player.x, y - this.player.y) >= minDist) return { x, y };
+    }
+    return null;
+  }
+
+  private summon(): void {
+    const at = this.arenaSpot(4, 7, 48);
+    if (!at) return;
+    const kind = BULGE_SUMMONS[this.summonIdx++ % BULGE_SUMMONS.length];
+    const gi = this.nextSummonGi++;
+    this.spawnGroup(gi, { kind, tx: Math.floor(at.x / TILE), ty: Math.floor(at.y / TILE), zone: -1 });
+    this.puff(at.x, at.y, 0xffc8d8);
+  }
+
+  /** しずく：影で落ちる場所を知らせてから落とし、膿の水たまりを残す */
+  private dropDrip(): void {
+    const x = Phaser.Math.Clamp(this.player.x + (Math.random() - 0.5) * 48, (canalCenter(2) - 5) * TILE, (canalCenter(2) + 6) * TILE);
+    const y = Phaser.Math.Clamp(this.player.y + (Math.random() - 0.5) * 40, 4 * TILE, (ARENA_BOTTOM + 1) * TILE - 4);
+    const mark = this.add.image(x, y, 'fx_dripmark').setDepth(2).setAlpha(0.2);
+    this.tweens.add({ targets: mark, alpha: 1, duration: BULGE.dripWarn * 1000 });
+    const drop = this.add.image(x, y - 48, 'fx_drop').setDepth(8000);
+    this.tweens.add({
+      targets: drop,
+      y,
+      duration: BULGE.dripWarn * 1000,
+      ease: 'Quad.easeIn',
+      onComplete: () => {
+        drop.destroy();
+        mark.destroy();
+        if (this.bossActive) this.makePuddle(x, y);
+      },
+    });
+  }
+
+  private makePuddle(x: number, y: number): void {
+    const p = this.puddles.create(x, y, 'fx_pus') as Phaser.Physics.Arcade.Image;
+    p.setDepth(2);
+    (p.body as Body).setSize(14, 7).setOffset(2, 1.5);
+    this.tweens.add({ targets: p, alpha: 0, delay: (BULGE.puddleSec - 0.6) * 1000, duration: 600, onComplete: () => p.destroy() });
+  }
+
+  private startWave(): void {
+    const g = this.add.graphics().setDepth(8500);
+    this.waves.push({ r: 24, hit: false, g });
+    this.cameras.main.shake(120, 0.003);
+    if (!ear().flags.firstWave) {
+      ear().flags.firstWave = true;
+      bus.emit('toast', { text: '膨らみが限界！ 圧の波に気をつけて、切開を！', kind: 'warn' });
+    }
+  }
+
+  private updateWaves(dt: number): void {
+    const d = Math.hypot(this.player.x - BOSS_X, this.player.y - BOSS_Y);
+    for (const w of [...this.waves]) {
+      w.r += BULGE.waveSpeed * dt;
+      const a = Math.max(0, 1 - w.r / BULGE.waveMaxR);
+      w.g.clear();
+      w.g.lineStyle(5, 0xffb0bc, 0.85 * a);
+      w.g.strokeCircle(BOSS_X, BOSS_Y, w.r);
+      w.g.lineStyle(1, 0xffffff, a);
+      w.g.strokeCircle(BOSS_X, BOSS_Y, w.r);
+      if (!w.hit && !this.dead && this.invuln <= 0 && waveHits(w.r, d)) {
+        w.hit = true;
+        this.hurtPlayer(contactDamage(BULGE.waveAtk, derived().def));
+      }
+      if (w.r > BULGE.waveMaxR) {
+        w.g.destroy();
+        this.waves.splice(this.waves.indexOf(w), 1);
+      }
+    }
+  }
+
+  /** 切開できる状態か（教授から切開刀を受け取り、膨らみの下端の近くにいて、ゲージが70以上） */
+  private inciseReady(): boolean {
+    if (!this.boss?.active || !this.bossActive || !ear().flags.knifeGiven || this.dead) return false;
+    const near = Math.hypot(this.player.x - BOSS_X, this.player.y - INCISE_Y) <= BULGE.inciseReach;
+    return near && canIncise(this.gauge, this.vulnT > 0);
+  }
+
+  /** 鼓膜切開：膿が出て、膨隆ゲージが0になり、しばらく弱る（効果は演出：設計レビュー21 3-3） */
+  private incise(): void {
+    if (!this.inciseReady()) return;
+    this.gauge = 0;
+    this.vulnT = BULGE.vulnSec;
+    this.boss!.setTint(0xffd8c8);
+    this.showFx(BOSS_X, INCISE_Y - 4, 'blade');
+    this.puff(BOSS_X, INCISE_Y, 0xf0dc8c);
+    for (const dx of [-20, 0, 20]) this.makePuddle(BOSS_X + dx, INCISE_Y + 10 + Math.abs(dx) / 4);
+    this.popNumber(BOSS_X, INCISE_Y - 10, '排膿！', '#ffe9a0');
+    this.cameras.main.flash(120, 255, 240, 200);
+    for (const w of this.waves) w.g.destroy();
+    this.waves = [];
+    if (!ear().flags.firstIncise) {
+      ear().flags.firstIncise = true;
+      bus.emit('toast', { text: '膿が出て、膨隆の主が弱った！ 今のうちに攻撃！', kind: 'good' });
+    }
+    this.emitBossUi();
+  }
+
+  private emitBossUi(): void {
+    const b = this.boss;
+    if (!b?.active || !this.bossActive) {
+      bus.emit('boss', { show: false });
+      return;
+    }
+    const st = b.getData('st') as EnemyState;
+    bus.emit('boss', { show: true, name: BULGE.name, hp: st.hp, max: st.def.hp, gauge: this.gauge, incise: this.inciseReady() });
+  }
+
+  private clearBossEffects(): void {
+    for (const w of this.waves) w.g.destroy();
+    this.waves = [];
+    this.puddles.clear(true, true);
+    // 呼び出された起炎菌は消える
+    for (const s of this.aliveEnemies()) {
+      if ((s.getData('st') as EnemyState).group >= SUMMON_GI0) {
+        this.tweens.killTweensOf(s);
+        this.puff(s.x, s.y, 0xffffff);
+        s.destroy();
+      }
+    }
+  }
+
+  /** 主人公が倒れて集落に戻ったとき：ボスは全回復して最初から（設計レビュー21 B6） */
+  private resetBoss(): void {
+    if (!this.boss?.active) return;
+    (this.boss.getData('st') as EnemyState).hp = ENEMIES.bulge.hp;
+    this.bossActive = false;
+    this.gauge = 0;
+    this.vulnT = 0;
+    this.boss.clearTint();
+    this.clearBossEffects();
+    bus.emit('boss', { show: false });
+  }
+
+  private defeatBoss(): void {
+    const b = this.boss;
+    if (!b?.active) return;
+    const e = ear();
+    this.bossActive = false;
+    e.flags.bulgeDefeated = true;
+    this.gateShown = true; // 撃破の場面のあとは、いったん離れてから戻ったときに鼓膜の会話を出す
+    if (!e.areasCleared.includes('a2')) e.areasCleared.push('a2');
+    this.clearBossEffects();
+    bus.emit('boss', { show: false });
+    b.disableBody(true, false);
+    this.puff(BOSS_X - 20, BOSS_Y, 0xffffff);
+    this.puff(BOSS_X + 20, BOSS_Y + 6, 0xffffff);
+    this.tweens.add({ targets: b, alpha: 0, scaleY: 0.6, duration: 900, onComplete: () => b.destroy() });
+    // 経験値・図鑑
+    const gained = addExp(progress(), ENEMIES.bulge.exp);
+    this.popNumber(BOSS_X, BOSS_Y + 30, `EXP+${ENEMIES.bulge.exp}`, '#9fd8ff');
+    if (gained > 0) {
+      e.hp = derived().maxHp;
+      bus.emit('levelUp', { level: e.level });
+    }
+    if (!e.bestiary.includes('bulge')) e.bestiary.push('bulge');
+    bus.emit('hud');
+    void this.save(false);
+    this.time.delayedCall(1100, () => {
+      this.showPocket();
+      bus.emit('dialog', {
+        speaker: '鼓膜の門（Tympanic membrane）',
+        lines: ['膨らみが引いていく……。門に、光の三角（光錐）が戻ってきた。'],
+      });
+      bus.emit('dialog', {
+        speaker: '医学メモ',
+        lines: [
+          '急性中耳炎では、中耳にたまった膿の圧で鼓膜が膨らみます。鼓膜切開は膿を出す処置です。',
+          'すべての急性中耳炎で行うわけではありません。日本の小児のガイドライン（2013年版）では、軽症では不要、中等症では初めの治療で良くならない場合、強い痛みや高い熱があり鼓膜が強く膨らむ重症では勧められています。',
+          '※ゲームの中の効果（相手が弱る・ダメージが増えるなど）は演出で、実際の処置の効果を表すものではありません。',
+        ],
+      });
+      bus.emit('dialog', { speaker: 'ヒビキ', lines: ['……門の上の方に、小さなへこみがある？'] });
+      bus.emit('dialog', { speaker: '教授（伝声管）', lines: ['……これは放っておけない。手術の準備をしよう。'] });
+      bus.emit('dialog', {
+        speaker: '第1章 クリア',
+        lines: ['第2章「皮弁の扉」へ続く。', '（試遊版 v0.2.0 はここまでです。遊んでいただきありがとうございます！）'],
+      });
+    });
+  }
+
+  /** 弛緩部の小さなへこみ（撃破後）。一次性の後天性真珠腫は陥凹ポケットから生じる（MED-CHO-03）。物語上のつながりは演出 */
+  private showPocket(): void {
+    // 弛緩部の位置：鼓膜の絵の外側突起の上（art/world.ts paintEardrum と同じ基準）
+    this.add.image(BOSS_X + 9, 3, 'fx_pocket').setDepth(1);
   }
 
   // ---------------- 場所・会話 ----------------
@@ -804,18 +1203,14 @@ export class FieldScene extends Phaser.Scene {
     }
   }
 
+  /** 膨隆の主を倒したあと、鼓膜の目の前まで来たとき（v0.2.0 の終点） */
   private reachGate(): void {
-    const e = ear();
-    const first = !e.areasCleared.includes('a1');
-    if (first) e.areasCleared.push('a1');
-    void this.save(false);
     bus.emit('dialog', {
       speaker: '鼓膜の門（Tympanic membrane）',
       lines: [
-        '真珠のような灰色の膜が、行く手をふさいでいる。',
-        '門の向こうから、何かがふくらんでくるような気配がする……。',
-        '（試遊版 v0.1 はここまでです。鼓膜の門の先は v0.2 で開放予定）',
-        first ? 'ここまで遊んでいただきありがとうございます！ 集落に戻ってレベル上げを続けることもできます。' : '集落に戻って、レベル上げを続けることもできます。',
+        '膨らみの引いた鼓膜。上の方（弛緩部）に、小さなへこみが見える。',
+        '教授が手術の準備をしている。',
+        '（第2章「皮弁の扉」は v0.2.1 で開放予定です。集落に戻ってレベル上げを続けることもできます）',
       ],
     });
   }
@@ -863,8 +1258,10 @@ export class FieldScene extends Phaser.Scene {
     const e = ear();
     if (!e.flags.intro) return;
     let lines: string[];
-    if (e.areasCleared.includes('a1')) {
-      lines = ['鼓膜の門まで行ったか。ふくらんで閉ざされていた？ ふむ……。', '準備ができたら、次の版で一緒に調べよう。'];
+    if (e.flags.bulgeDefeated) {
+      lines = ['よく膨隆の主を鎮めたな。', 'だが、鼓膜の上の方のへこみ……あれは放っておけない。手術の準備を進めている。'];
+    } else if (e.areasCleared.includes('a1')) {
+      lines = ['鼓膜の門が赤く膨らんでいた？ 中に膿がたまって押しているんだ。', '膨らみが強くなったら、鼓膜切開刀で膿を出せ。'];
     } else if (!e.flags.isthmusOpen) {
       lines = ['峡部の耳垢は刃では取れん。「持替」で吸引の杖だ。', '机に触れるとセーブとHP回復ができるぞ。'];
     } else {
@@ -880,7 +1277,10 @@ export class FieldScene extends Phaser.Scene {
     const e = ear();
     const r = lightRadius(e.stats.foc, equipmentLight(e.equipment, gearLight));
     if (r !== this.drawnRadius) this.drawDarkness(r);
-    const d = darknessAtRow(this.player.y / TILE);
+    let d = darknessAtRow(this.player.y / TILE);
+    // 戦いの間は膨隆の主の赤い光で広間が少し明るい（部屋全体が見えるように。演出）
+    // 撃破後も、光錐の戻った鼓膜が見えるように明るさを保つ
+    if (this.inArena() && ((this.bossActive && this.boss?.active) || ear().flags.bulgeDefeated)) d = Math.min(d, ARENA_DARK);
     this.darkness.setVisible(d > 0.01).setAlpha(d);
     this.darkness.setPosition(this.player.x + this.facing.x * LIGHT_FORWARD, this.player.y + this.facing.y * LIGHT_FORWARD);
   }

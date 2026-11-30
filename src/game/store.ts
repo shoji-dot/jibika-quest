@@ -14,7 +14,9 @@ export interface Events {
   menuOpen: void;
   menuClose: void;
   input: { stickX: number; stickY: number };
-  action: 'attack-down' | 'attack-up' | 'special' | 'swap' | 'item';
+  action: 'attack-down' | 'attack-up' | 'special' | 'swap' | 'item' | 'incise';
+  /** ボスの表示（設計レビュー21 B7）。show=false で隠す */
+  boss: { show: boolean; name?: string; hp?: number; max?: number; gauge?: number; incise?: boolean };
   cooldown: { special: number; specialMax: number };
   respawn: void;
   stateReplaced: void;

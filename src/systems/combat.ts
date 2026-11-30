@@ -33,14 +33,52 @@ export function contactDamage(enemyAtk: number, playerDef: number): number {
   return Math.max(1, Math.round(enemyAtk - playerDef * 0.5));
 }
 
-/** 最も近い対象を返す（射程外なら null） */
+/**
+ * 自動攻撃で狙う候補（判断 E5）。武器の射程内に雑魚がいれば雑魚だけを候補にし、いなければボスも加える。
+ * ボスの縁は近くにいると常に「最も近い」になるため、そのままだと周りの雑魚を払えなくなる。
+ */
+export function attackCandidates<T extends { x: number; y: number }>(
+  minions: readonly T[],
+  boss: T | null,
+  ox: number,
+  oy: number,
+  range: number,
+): T[] {
+  const list = [...minions];
+  const minionNear = minions.some((m) => Math.hypot(m.x - ox, m.y - oy) <= range);
+  if (boss && !minionNear) list.push(boss);
+  return list;
+}
+
+/** 標準の敵（16ドット）より大きい敵の「はみ出し分」（px）。大きい敵の縁まで攻撃が届くようにする（設計レビュー21 B3） */
+export function overhang(size: number | undefined): number {
+  return Math.max(0, ((size ?? 16) - 16) / 2);
+}
+
+/**
+ * 最も近い対象を返す（射程外なら null）。
+ * extra を渡すと、対象ごとの「はみ出し分」を射程に足して判定する（大きい敵の縁まで届く）。
+ */
 export function nearestInRange<T extends { x: number; y: number }>(
   ox: number,
   oy: number,
   range: number,
   targets: readonly T[],
+  extra?: (t: T) => number,
 ): T | null {
   let best: T | null = null;
+  if (extra) {
+    // 縁までの距離（中心までの距離 − はみ出し分）で比べる
+    let bestEdge = range;
+    for (const t of targets) {
+      const edge = Math.hypot(t.x - ox, t.y - oy) - extra(t);
+      if (edge <= bestEdge) {
+        bestEdge = edge;
+        best = t;
+      }
+    }
+    return best;
+  }
   let bestD = range * range;
   for (const t of targets) {
     const dx = t.x - ox;

@@ -3,6 +3,7 @@
 // 数値はすべて仮（試遊で調整）。
 
 import type { WeaponType } from '../systems/combat';
+import { BULGE } from '../systems/boss';
 
 export interface WeaponDef {
   id: string;
@@ -47,7 +48,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
   },
 };
 
-export type EnemyKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax';
+export type EnemyKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -65,6 +66,8 @@ export interface EnemyDef {
   respawnSec: number; // 組が全滅してから再出現までの基本時間（秒）。ステージの倍率を掛ける（設計レビュー17 R2）
   weak: Partial<Record<WeaponType, number>>; // 相性倍率
   medicalIds: string[];
+  size?: number; // 絵の大きさ（ドット）。省略時は16（設計レビュー21 B1）
+  boss?: boolean; // ボス（再出現しない・押し戻されない・動かない。設計レビュー21 B6）
 }
 
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
@@ -87,6 +90,12 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'morax', name: 'モラクセ姉妹', motif: 'モラクセラ・カタラーリス',
     hp: 20, atk: 4, def: 1, evade: 0.05, speed: 36, wander: 16, sight: 80, exp: 7, group: 2, respawnSec: 25,
     weak: { blade: 1.2, suction: 0.9 }, medicalIds: ['MED-AOM-02'],
+  },
+  // 中ボス（鼓膜の門）。数値は systems/boss.ts の BULGE にまとめている（設計レビュー21）
+  bulge: {
+    kind: 'bulge', name: BULGE.name, motif: '急性中耳炎（鼓膜の膨隆）',
+    hp: BULGE.hp, atk: BULGE.contactAtk, def: BULGE.defBase, evade: 0, speed: 0, wander: 0, sight: 0, exp: BULGE.exp, group: 1, respawnSec: 0,
+    weak: { blade: 1.0, suction: 1.0 }, medicalIds: ['MED-AOM-01', 'MED-AOM-03', 'MED-AOM-04'], size: BULGE.size, boss: true,
   },
 };
 

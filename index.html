@@ -36,7 +36,14 @@
           <div id="stick-base"><div id="stick-knob"></div></div>
           <p id="stick-hint">画面のどこでもなぞって移動</p>
         </div>
+        <!-- ボスの体力と膨隆ゲージ（設計レビュー21 B7） -->
+        <div id="boss-bar" hidden>
+          <div id="boss-name">膨隆の主</div>
+          <div class="boss-track hp"><i id="boss-hp-fill"></i></div>
+          <div class="boss-gauge-row"><span>膨隆</span><div class="boss-track gauge"><i id="boss-gauge-fill"></i><b class="mark"></b></div></div>
+        </div>
         <div id="buttons">
+          <button id="btn-incise" class="btn big incise" hidden>切開</button>
           <button id="btn-attack" class="btn big" hidden>攻撃</button>
           <button id="btn-special" class="btn"><span id="special-label">特殊</span><i id="special-cd"></i></button>
           <button id="btn-swap" class="btn">持替</button>

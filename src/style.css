@@ -187,3 +187,21 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
 /* 戦闘不能 */
 .died { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 12px; }
 .died h2 { font-size: 26px; }
+
+/* ---------- ボス戦（v0.2.0：設計レビュー21） ---------- */
+#boss-bar {
+  /* 広間ではカメラがマップの上端で止まり、ボスが画面の上に来るので、表示はボタンの上（下側）に置く */
+  position: absolute; bottom: calc(84px + var(--safe-bottom)); left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right));
+  pointer-events: none; text-shadow: 0 1px 2px #000;
+}
+#boss-name { font-size: 12px; font-weight: 700; color: #ffd8dc; margin-bottom: 3px; }
+.boss-track { position: relative; height: 10px; border-radius: 5px; background: rgba(20,8,14,0.7); border: 1px solid rgba(255,200,210,0.5); overflow: hidden; }
+.boss-track i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transition: width .15s; }
+.boss-track.hp i { background: linear-gradient(#ff6a7a, #c02a44); }
+.boss-gauge-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: #ffe9b0; }
+.boss-gauge-row .boss-track { flex: 1; height: 7px; }
+.boss-track.gauge i { background: linear-gradient(#ffe08a, #d8a020); }
+/* 切開できるゲージの目印（70%：systems/boss.ts の inciseMin と合わせる） */
+.boss-track .mark { position: absolute; left: 70%; top: -1px; bottom: -1px; width: 2px; background: rgba(255,255,255,0.8); }
+.btn.incise { background: rgba(200,160,40,0.75) !important; border-color: rgba(255,230,140,0.9) !important; animation: incise-pulse .8s infinite; }
+@keyframes incise-pulse { 50% { transform: scale(1.06); } }

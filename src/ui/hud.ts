@@ -14,6 +14,14 @@ export function initHud(): void {
     renderHud();
   });
   bus.on('dialog', (d) => showDialog(d.speaker, d.lines, d.onClose));
+  bus.on('boss', (b) => {
+    $('boss-bar').hidden = !b.show;
+    $('btn-incise').hidden = !(b.show && b.incise);
+    if (!b.show) return;
+    if (b.name) $('boss-name').textContent = b.name;
+    if (b.hp !== undefined && b.max) $('boss-hp-fill').style.width = `${Math.max(0, (b.hp / b.max) * 100)}%`;
+    if (b.gauge !== undefined) $('boss-gauge-fill').style.width = `${Math.max(0, Math.min(100, b.gauge))}%`;
+  });
   bus.on('cooldown', ({ special, specialMax }) => {
     $('special-cd').style.height = specialMax > 0 ? `${(special / specialMax) * 100}%` : '0';
   });

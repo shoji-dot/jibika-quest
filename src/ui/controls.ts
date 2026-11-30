@@ -79,6 +79,7 @@ export function initControls(): void {
   press('btn-special', () => bus.emit('action', 'special'));
   press('btn-swap', () => bus.emit('action', 'swap'));
   press('btn-item', () => bus.emit('action', 'item'));
+  press('btn-incise', () => bus.emit('action', 'incise')); // ボス戦のときだけ現れる（設計レビュー21 3-3）
 
   // iOS でページ全体が引っ張られる動き（ゴムのように伸びて戻る）を止める。
   // スクロールが必要なパネル（メニュー等）と入力欄の中だけは止めない。

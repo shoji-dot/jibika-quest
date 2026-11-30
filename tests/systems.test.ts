@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   addExp, allocate, derive, emptyStats, expToNext, resetAllocation, LEVEL_CAP, type ProgressState,
 } from '../src/systems/progression';
-import { calcDamage, contactDamage, nearestInRange, hitChance, rollHit } from '../src/systems/combat';
+import { attackCandidates, calcDamage, contactDamage, nearestInRange, hitChance, overhang, rollHit } from '../src/systems/combat';
 import { stickVector, knobOffset, facingFrom } from '../src/systems/input';
 import {
   createNewSave, decodeSaveCode, encodeSaveCode, migrate, normalizeName, validateSave, DEFAULT_NAME, SCHEMA_VERSION,
@@ -117,6 +117,30 @@ describe('戦闘', () => {
     const ts = [{ x: 30, y: 0, id: 'a' }, { x: 10, y: 10, id: 'b' }, { x: 100, y: 0, id: 'c' }];
     expect(nearestInRange(0, 0, 40, ts)?.id).toBe('b');
     expect(nearestInRange(0, 0, 5, ts)).toBeNull();
+  });
+
+  it('射程内に雑魚がいれば雑魚を先に狙い、いなければボスも狙う（判断 E5）', () => {
+    const boss = { id: 'boss', x: 0, y: -28, size: 96 };
+    const near = [{ id: 'm', x: 10, y: 0, size: 16 }];
+    const far = [{ id: 'f', x: 100, y: 0, size: 16 }];
+    const ex = (t: { size: number }) => overhang(t.size);
+    expect(nearestInRange(0, 0, 24, [...near, boss], ex)?.id).toBe('boss'); // 縁だけで比べるとボスになってしまう
+    expect(nearestInRange(0, 0, 24, attackCandidates(near, boss, 0, 0, 24), ex)?.id).toBe('m');
+    expect(nearestInRange(0, 0, 24, attackCandidates(far, boss, 0, 0, 24), ex)?.id).toBe('boss');
+    expect(attackCandidates(near, null, 0, 0, 24).map((t) => t.id)).toEqual(['m']);
+  });
+
+  it('大きい敵は縁まで届く（はみ出し分を射程に足す。設計レビュー21 B3）', () => {
+    const big = [{ id: 'boss', x: 60, y: 0, size: 96 }];
+    const ex = (t: { size: number }) => overhang(t.size);
+    expect(overhang(16)).toBe(0);
+    expect(overhang(undefined)).toBe(0);
+    expect(overhang(96)).toBe(40);
+    expect(nearestInRange(0, 0, 24, big)).toBeNull(); // 中心までは60で届かない
+    expect(nearestInRange(0, 0, 24, big, ex)?.id).toBe('boss'); // 縁までは20で届く
+    // 16ドットの敵だけなら、はみ出し分を渡しても結果は同じ
+    const small = [{ id: 'a', x: 10, y: 0, size: 16 }, { id: 'b', x: 23, y: 5, size: 16 }, { id: 'c', x: 30, y: 0, size: 16 }];
+    for (const r of [5, 12, 24, 40]) expect(nearestInRange(0, 0, r, small, ex)?.id).toBe(nearestInRange(0, 0, r, small)?.id);
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildMap, SPAWN_ZONES, T, TILE } from '../src/data/map';
 import { ENEMIES } from '../src/data/gameData';
-import { pickRespawnTile, respawnSeconds, RESPAWN_MIN_DIST, zoneCandidates } from '../src/systems/spawning';
+import { footprint, pickRespawnTile, respawnSeconds, RESPAWN_MIN_DIST, zoneCandidates } from '../src/systems/spawning';
 
 const m = buildMap();
 const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
@@ -17,8 +17,8 @@ describe('出現エリア（設計レビュー17 R2）', () => {
     }
   });
 
-  it('組の数は v0.1.4 と同じ22組、エリアごとの内訳は設計どおり', () => {
-    expect(m.spawns.length).toBe(22);
+  it('組の数は18組（v0.2.0 で鼓膜の門の守り4組をなくした）、エリアごとの内訳は設計どおり', () => {
+    expect(m.spawns.length).toBe(18);
     const count = (zoneId: string) => {
       const zi = SPAWN_ZONES.findIndex((z) => z.id === zoneId);
       const c: Record<string, number> = {};
@@ -29,7 +29,6 @@ describe('出現エリア（設計レビュー17 R2）', () => {
     expect(count('cart_inner')).toEqual({ hoteri: 1, pneumo: 1, hflu: 1 });
     expect(count('bony_near')).toEqual({ pneumo: 1, morax: 1, hoteri: 1, hflu: 1 });
     expect(count('bony_deep')).toEqual({ pneumo: 2, morax: 2, hoteri: 2, hflu: 2 });
-    expect(count('gate_guard')).toEqual({ hoteri: 2, pneumo: 1, morax: 1 });
   });
 
   it('再出現までの時間 ＝ 基本時間 × ステージの倍率', () => {
@@ -38,8 +37,8 @@ describe('出現エリア（設計レビュー17 R2）', () => {
     expect(respawnSeconds(ENEMIES.hoteri.respawnSec, zone('cart_inner'))).toBeCloseTo(20);
     expect(respawnSeconds(ENEMIES.pneumo.respawnSec, zone('bony_near'))).toBeCloseTo(22.5);
     expect(respawnSeconds(ENEMIES.morax.respawnSec, zone('bony_deep'))).toBeCloseTo(22.5);
-    // 鼓膜の門の守りは敵の種類によらず基本60秒（骨部の倍率で54秒）
-    expect(respawnSeconds(ENEMIES.hflu.respawnSec, zone('gate_guard'))).toBeCloseTo(54);
+    // エリアで基本時間を上書きできる（v0.1.5 の鼓膜の門の守りで使っていた仕組み）
+    expect(respawnSeconds(ENEMIES.hflu.respawnSec, { ...zone('bony_deep'), baseSec: 60 })).toBeCloseTo(54);
   });
 
   it('各エリアに再出現の候補があり、組の左右も床で耳垢の上ではない', () => {
@@ -68,5 +67,21 @@ describe('出現エリア（設計レビュー17 R2）', () => {
       expect(Math.hypot(at.tx * TILE + 8 - px, at.ty * TILE + 8 - py)).toBeGreaterThanOrEqual(RESPAWN_MIN_DIST);
     }
     expect(pickRespawnTile([{ tx: p.tx, ty: p.ty }], px, py, TILE, rnd)).toBeNull();
+  });
+
+  it('大きさに応じた床の広さ（設計レビュー21 B4・B5）', () => {
+    expect(footprint(16)).toEqual({ halfW: 1, halfH: 0 }); // v0.1.5 と同じ
+    expect(footprint(32)).toEqual({ halfW: 2, halfH: 1 });
+    expect(footprint(64)).toEqual({ halfW: 3, halfH: 2 });
+    // 32ドットの敵：骨部（幅7タイル）には出せるが、峡部（幅3タイル）には出せない
+    const bony = SPAWN_ZONES.find((z) => z.id === 'bony_deep')!;
+    const big = zoneCandidates(m.tiles, bony, isFloor, blocked, 32);
+    expect(big.length).toBeGreaterThan(0);
+    expect(big.length).toBeLessThan(zoneCandidates(m.tiles, bony, isFloor, blocked).length);
+    for (const { tx, ty } of big) {
+      for (let y = ty - 1; y <= ty + 1; y++) for (let x = tx - 2; x <= tx + 2; x++) expect(isFloor(m.tiles[y][x])).toBe(true);
+    }
+    const isthmus = { id: 'test', label: '峡部', stage: 'cart' as const, top: 74, bottom: 79 };
+    expect(zoneCandidates(m.tiles, isthmus, isFloor, new Set(), 32)).toEqual([]);
   });
 });
