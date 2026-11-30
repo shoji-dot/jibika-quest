@@ -1,4 +1,5 @@
 // タッチ操作：フローティング仮想スティックとボタン（DOM）
+// v0.1.6：スティックはフィールドのどこを押しても出る。ボタンはフィールドの右下に横並び（設計レビュー19）
 import { knobOffset, stickVector } from '../systems/input';
 import { bus } from '../game/store';
 
@@ -13,11 +14,10 @@ export function initControls(): void {
   let ox = 0;
   let oy = 0;
 
+  // 指を離している間はスティックを隠す（v0.1.6：画面のどこを押しても出る）
   const centerBase = () => {
-    base.style.left = '50%';
-    base.style.top = '50%';
     knob.style.transform = '';
-    base.style.opacity = '0.6';
+    base.style.opacity = '0';
   };
   centerBase();
 

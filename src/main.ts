@@ -53,6 +53,10 @@ async function boot(): Promise<void> {
     const size = bufferSize(gameEl.clientWidth, gameEl.clientHeight, dpr);
     if (size.width !== game.scale.gameSize.width || size.height !== game.scale.gameSize.height) {
       game.scale.setGameSize(size.width, size.height);
+      // Scale.NONE では画面上の表示サイズが自動で直らないため、論理サイズに合わせ直す（設計レビュー19 S3）
+      game.canvas.style.width = `${size.width / dpr}px`;
+      game.canvas.style.height = `${size.height / dpr}px`;
+      game.scale.updateBounds();
     }
   }).observe(gameEl);
 

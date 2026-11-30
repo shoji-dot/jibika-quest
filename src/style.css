@@ -48,7 +48,7 @@ button { font: inherit; color: inherit; }
   height: 100vh;
   height: 100dvh;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr;
   background: var(--bg);
   padding-top: var(--safe-top);
   overflow: hidden;
@@ -83,37 +83,39 @@ button { font: inherit; color: inherit; }
 #game { position: relative; min-height: 0; overflow: hidden; background: #120a14; }
 #game canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 
-/* ---------- 操作ゾーン ---------- */
-#controls {
-  position: relative;
-  height: calc(clamp(190px, 31dvh, 270px) + var(--safe-bottom));
-  padding: 8px calc(12px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(8px + var(--safe-left));
-  display: grid;
-  grid-template-columns: 1fr 132px; /* v0.1.1：ボタン領域を縮小（176→132px） */
-  gap: 8px;
-  background: linear-gradient(#22142a, #1b1020);
-  border-top: 2px solid var(--line);
+/* ---------- 操作（v0.1.6：専用の操作エリアをなくし、フィールドの上に重ねる。設計レビュー19） ---------- */
+/* #game と #controls を同じ場所に重ねる */
+#game, #controls { grid-row: 2; grid-column: 1; }
+#controls { position: relative; z-index: 5; min-height: 0; }
+/* スティック：フィールドのどこを押しても出る */
+#stick-zone { position: absolute; inset: 0; touch-action: none; }
+#stick-hint {
+  position: absolute; left: calc(12px + var(--safe-left)); bottom: calc(30px + var(--safe-bottom)); margin: 0;
+  font-size: 12px; color: rgba(255,255,255,0.75); text-shadow: 0 1px 2px #000; pointer-events: none;
 }
-#stick-zone { position: relative; border-radius: 16px; background: rgba(255,255,255,0.03); touch-action: none; }
-#stick-hint { position: absolute; inset: auto 0 8px 0; margin: 0; text-align: center; font-size: 12px; color: var(--muted); pointer-events: none; }
 #stick-base {
   position: absolute; width: 112px; height: 112px; margin: -56px 0 0 -56px;
   left: 50%; top: 50%;
-  border-radius: 50%; background: rgba(255,255,255,0.06); border: 2px solid rgba(255,255,255,0.18);
+  border-radius: 50%; background: rgba(255,255,255,0.06); border: 2px solid rgba(255,255,255,0.22);
   pointer-events: none; transition: opacity .15s;
 }
 #stick-knob {
   position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px;
   border-radius: 50%; background: rgba(255,255,255,0.28); border: 2px solid rgba(255,255,255,0.5);
 }
-#buttons { display: grid; grid-template-columns: 56px 56px; grid-auto-rows: 56px; gap: 8px; align-content: center; justify-content: end; }
+/* ボタン：フィールドの右下に横並び（半透明） */
+#buttons {
+  position: absolute; right: calc(12px + var(--safe-right)); bottom: calc(14px + var(--safe-bottom));
+  display: flex; gap: 8px; pointer-events: none;
+}
+#buttons .btn { pointer-events: auto; }
 .btn {
   position: relative; width: 56px; height: 56px; padding: 0; border-radius: 16px;
-  background: var(--panel2); border: 2px solid var(--line); font-size: 13px; font-weight: 700; white-space: nowrap;
-  touch-action: none; overflow: hidden;
+  background: rgba(58,36,66,0.6); border: 2px solid rgba(160,120,170,0.7); font-size: 13px; font-weight: 700; white-space: nowrap;
+  touch-action: none; overflow: hidden; text-shadow: 0 1px 2px #000;
 }
-.btn:active, .btn.pressed { background: #5a3a62; transform: translateY(1px); }
-.btn.big { background: #6a2a3a; border-color: #a04a5a; }
+.btn:active, .btn.pressed { background: rgba(90,58,98,0.85); transform: translateY(1px); }
+.btn.big { background: rgba(106,42,58,0.65); border-color: rgba(160,74,90,0.8); }
 #special-label { font-size: 11px; letter-spacing: -0.04em; }
 #btn-item b { position: absolute; right: 5px; bottom: 2px; font-size: 11px; color: var(--accent); }
 #special-cd { position: absolute; inset: auto 0 0 0; height: 0; background: rgba(0,0,0,0.55); pointer-events: none; }
