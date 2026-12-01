@@ -32,4 +32,9 @@ describe('膨隆の主（設計レビュー21）', () => {
     expect(waveHits(100, 100 + BULGE.waveBand + 1)).toBe(false);
     expect(waveHits(100, 60)).toBe(false);
   });
+
+  it('ボス戦の強さ（判断 G1）：接触16、呼び出す起炎菌の攻撃は2倍', () => {
+    expect(BULGE.contactAtk).toBe(16);
+    expect(BULGE.summonAtkMult).toBe(2);
+  });
 });

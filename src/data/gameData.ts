@@ -68,33 +68,35 @@ export interface EnemyDef {
   medicalIds: string[];
   size?: number; // 絵の大きさ（ドット）。省略時は16（設計レビュー21 B1）
   boss?: boolean; // ボス（再出現しない・押し戻されない・動かない。設計レビュー21 B6）
+  money: number; // 倒すと手に入る研究費（設計レビュー24 F2）
+  rare?: { id: string; chance: number }; // まれに落とすアクセサリー（設計レビュー24 F5）
 }
 
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   hoteri: {
     kind: 'hoteri', name: 'ホテリ', motif: '炎症',
-    hp: 18, atk: 4, def: 0, evade: 0, speed: 28, wander: 14, sight: 70, exp: 6, group: 1, respawnSec: 20,
+    hp: 18, atk: 4, def: 0, evade: 0, speed: 28, wander: 14, sight: 70, exp: 6, group: 1, respawnSec: 20, money: 3, rare: { id: 'g_cotton', chance: 0.03 },
     weak: { blade: 1.0, suction: 1.0 }, medicalIds: [],
   },
   pneumo: {
     kind: 'pneumo', name: 'ニューモ兄弟', motif: '肺炎球菌',
-    hp: 15, atk: 5, def: 0, evade: 0.05, speed: 42, wander: 18, sight: 80, exp: 7, group: 2, respawnSec: 25,
+    hp: 15, atk: 5, def: 0, evade: 0.05, speed: 42, wander: 18, sight: 80, exp: 7, group: 2, respawnSec: 25, money: 3, rare: { id: 'g_otoscope', chance: 0.02 },
     weak: { blade: 1.2, suction: 0.8 }, medicalIds: ['MED-AOM-02'],
   },
   hflu: {
     kind: 'hflu', name: 'ヘモフィ', motif: 'インフルエンザ菌（無莢膜型）',
-    hp: 9, atk: 3, def: 0, evade: 0.15, speed: 60, wander: 30, sight: 90, exp: 4, group: 3, respawnSec: 15,
+    hp: 9, atk: 3, def: 0, evade: 0.15, speed: 60, wander: 30, sight: 90, exp: 4, group: 3, respawnSec: 15, money: 2, rare: { id: 'g_otoscope', chance: 0.02 },
     weak: { blade: 0.9, suction: 1.5 }, medicalIds: ['MED-AOM-02'],
   },
   morax: {
     kind: 'morax', name: 'モラクセ姉妹', motif: 'モラクセラ・カタラーリス',
-    hp: 20, atk: 4, def: 1, evade: 0.05, speed: 36, wander: 16, sight: 80, exp: 7, group: 2, respawnSec: 25,
+    hp: 20, atk: 4, def: 1, evade: 0.05, speed: 36, wander: 16, sight: 80, exp: 7, group: 2, respawnSec: 25, money: 3, rare: { id: 'g_otoscope', chance: 0.02 },
     weak: { blade: 1.2, suction: 0.9 }, medicalIds: ['MED-AOM-02'],
   },
   // 中ボス（鼓膜の門）。数値は systems/boss.ts の BULGE にまとめている（設計レビュー21）
   bulge: {
     kind: 'bulge', name: BULGE.name, motif: '急性中耳炎（鼓膜の膨隆）',
-    hp: BULGE.hp, atk: BULGE.contactAtk, def: BULGE.defBase, evade: 0, speed: 0, wander: 0, sight: 0, exp: BULGE.exp, group: 1, respawnSec: 0,
+    hp: BULGE.hp, atk: BULGE.contactAtk, def: BULGE.defBase, evade: 0, speed: 0, wander: 0, sight: 0, exp: BULGE.exp, group: 1, respawnSec: 0, money: 100,
     weak: { blade: 1.0, suction: 1.0 }, medicalIds: ['MED-AOM-01', 'MED-AOM-03', 'MED-AOM-04'], size: BULGE.size, boss: true,
   },
 };
@@ -104,26 +106,46 @@ export interface ItemDef {
   name: string;
   desc: string;
   heal?: number;
+  price?: number; // 医療材料室での値段（研究費）
 }
 
 export const ITEMS: Record<string, ItemDef> = {
-  i_onigiri: { id: 'i_onigiri', name: '当直のおにぎり', desc: 'HPを30回復する。当直室の定番', heal: 30 },
+  i_onigiri: { id: 'i_onigiri', name: '当直のおにぎり', desc: 'HPを30回復する。当直室の定番', heal: 30, price: 15 },
 };
 
 /** 耳垢の塊（敵ではなく除去対象）。耳垢は本来、外耳道を守る生理的なもの */
 export const CERUMEN = { hp: 6, suctionDamage: 2 };
 
-/** 防具・アクセサリー（v0.1.1 では未登場。「明るさ」の仕組みだけ先に用意する） */
+/**
+ * 防具・アクセサリー（v0.2.1：設計レビュー24 F4）。数値はすべて仮（難しさの計測後に調整）。
+ * モチーフは医療器具・材料の一般名。ゲーム上の効果は演出で、実際の性能を表すものではない。
+ * 医学的な説明は出典確認後に台帳へ入れる（今は未確認）。
+ */
 export interface GearDef {
   id: string;
   name: string;
   slot: 'armor' | 'acc';
-  light?: number; // 明かりの半径への加算（px）。例：v0.2 の検査用ヘッドライト・内視鏡モチーフ
-  motif: string;
+  motif: string; // モチーフ（一般名）
+  desc: string;
+  price?: number; // 医療材料室での値段。なければ店では売らない（落とし物・報酬のみ）
+  def?: number;
+  atk?: number;
+  maxHp?: number;
+  crit?: number; // クリティカル率への加算（0.05 = 5%）
+  light?: number; // 明かりの半径への加算（px）
+  bossDmg?: number; // 膨隆の主に与えるダメージの倍率への加算（0.2 = ＋20%）
   medicalIds: string[];
 }
 
-export const GEARS: Record<string, GearDef> = {};
+export const GEARS: Record<string, GearDef> = {
+  g_scrubs: { id: 'g_scrubs', name: '研修医の術衣', slot: 'armor', motif: '手術着', desc: '防御＋2', price: 60, def: 2, medicalIds: [] },
+  g_gown: { id: 'g_gown', name: '撥水の手術ガウン', slot: 'armor', motif: '手術用ガウン', desc: '防御＋5', price: 250, def: 5, medicalIds: [] },
+  g_gloves: { id: 'g_gloves', name: '手術用手袋', slot: 'acc', motif: '手術用手袋', desc: '攻撃＋2', price: 80, atk: 2, medicalIds: [] },
+  g_headlight: { id: 'g_headlight', name: '検査用ヘッドライト', slot: 'acc', motif: 'ヘッドライト', desc: '明かり＋16', price: 100, light: 16, medicalIds: [] },
+  g_cotton: { id: 'g_cotton', name: '綿球のお守り', slot: 'acc', motif: '綿球', desc: '最大HP＋15（ホテリがまれに落とす）', maxHp: 15, medicalIds: [] },
+  g_otoscope: { id: 'g_otoscope', name: '耳鏡のかけら', slot: 'acc', motif: '耳鏡', desc: 'クリティカル＋5%（起炎菌がまれに落とす）', crit: 0.05, medicalIds: [] },
+  g_sheath: { id: 'g_sheath', name: '鼓膜切開刀のさや', slot: 'acc', motif: '鼓膜切開刀', desc: '膨隆の主に与えるダメージ＋20%（膨隆の主を倒すと手に入る）', bossDmg: 0.2, medicalIds: ['MED-AOM-04'] },
+};
 
 export function gearLight(id: string): number | undefined {
   return GEARS[id]?.light;

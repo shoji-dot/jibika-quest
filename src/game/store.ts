@@ -1,6 +1,8 @@
 // ゲーム全体の状態と、画面（DOM）⇔ゲーム（Phaser）間のイベント
 import { derive, type Derived, type ProgressState } from '../systems/progression';
 import type { SaveData, EarAppData } from '../systems/save';
+import { GEARS } from '../data/gameData';
+import { applyEquipment, gearBonus } from '../systems/equipment';
 
 type Handler<T> = (payload: T) => void;
 
@@ -16,6 +18,8 @@ export interface Events {
   input: { stickX: number; stickY: number };
   action: 'attack-down' | 'attack-up' | 'special' | 'swap' | 'item' | 'incise';
   /** ボスの表示（設計レビュー21 B7）。show=false で隠す */
+  /** 医療材料室・器械の手入れを開く（設計レビュー24） */
+  shop: { kind: 'shop' | 'smith' };
   boss: { show: boolean; name?: string; hp?: number; max?: number; gauge?: number; incise?: boolean };
   cooldown: { special: number; specialMax: number };
   respawn: void;
@@ -53,7 +57,8 @@ export function progress(): ProgressState {
 
 export function derived(): Derived {
   const e = ear();
-  return derive(e.level, e.stats);
+  // 能力値から求めた値に、防具・アクセサリーと武器の強化を足す（設計レビュー24）
+  return applyEquipment(derive(e.level, e.stats), gearBonus(e.equipment, GEARS), e.weaponPlus[e.equipment.weapon] ?? 0);
 }
 
 export function itemCount(id: string): number {

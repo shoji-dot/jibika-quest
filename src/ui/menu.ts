@@ -1,5 +1,6 @@
 // メニュー（ステータス・装備・道具・セーブ・設定）
-import { ITEMS, WEAPONS, gearLight } from '../data/gameData';
+import { GEARS, ITEMS, WEAPONS, gearLight } from '../data/gameData';
+import { buyGear, enhanceWeapon, PLUS_ATK, PLUS_MAX, plusCost } from '../systems/equipment';
 import { equipmentLight, lightRadius } from '../systems/lighting';
 import { allocate, expToNext, LEVEL_CAP, STAT_KEYS, STAT_LABELS } from '../systems/progression';
 import { decodeSaveCode, encodeSaveCode } from '../systems/save';
@@ -17,6 +18,8 @@ const TABS: [Tab, string][] = [
 ];
 
 let tab: Tab = 'status';
+/** menu：通常のメニュー／shop：医療材料室／smith：器械の手入れ（設計レビュー24） */
+let mode: 'menu' | 'shop' | 'smith' = 'menu';
 let saveFn: () => Promise<void> = async () => {};
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -24,16 +27,26 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 export function initMenu(save: () => Promise<void>): void {
   saveFn = save;
   document.getElementById('btn-menu')!.addEventListener('click', openMenu);
+  bus.on('shop', (s) => openShop(s.kind));
 }
 
 export function openMenu(): void {
+  mode = 'menu';
   const el = document.getElementById('menu')!;
   el.hidden = false;
   bus.emit('menuOpen');
   render();
 }
 
+function openShop(kind: 'shop' | 'smith'): void {
+  mode = kind;
+  document.getElementById('menu')!.hidden = false;
+  bus.emit('menuOpen');
+  render();
+}
+
 function closeMenu(): void {
+  mode = 'menu';
   document.getElementById('menu')!.hidden = true;
   bus.emit('menuClose');
   bus.emit('hud');
@@ -41,6 +54,16 @@ function closeMenu(): void {
 
 function render(): void {
   const el = document.getElementById('menu')!;
+  if (mode !== 'menu') {
+    el.innerHTML = `
+      <button class="close-x" data-close aria-label="閉じる">✕</button>
+      <h2>${mode === 'shop' ? '医療材料室' : '器械の手入れ'}</h2>
+      <div class="card"><div class="stat"><span>研究費</span><span class="v">${ear().money}</span></div></div>
+      <div id="menu-body">${mode === 'shop' ? shopBody() : smithBody()}</div>`;
+    el.querySelector('[data-close]')!.addEventListener('click', closeMenu);
+    bindShop(el);
+    return;
+  }
   const tabs = TABS.map(([k, label]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${label}</button>`).join('');
   el.innerHTML = `
     <button class="close-x" data-close aria-label="閉じる">✕</button>
@@ -78,6 +101,7 @@ function body(): string {
         <div class="card">
           <div class="row"><b style="font-size:18px">${esc(s.name)}</b><span class="spacer"></span><span>${esc(s.titles[0] ?? '')}</span></div>
           <div class="stat"><span>レベル</span><span class="v">${e.level}</span></div>
+          <div class="stat"><span>研究費</span><span class="v">${e.money}</span></div>
           <div class="stat"><span>経験値</span><span class="v">${e.exp} / ${need}</span></div>
           <div class="stat"><span>HP</span><span class="v">${Math.ceil(e.hp)} / ${d.maxHp}</span></div>
           <div class="stat"><span>攻撃力</span><span class="v">${d.atk}</span></div>
@@ -99,7 +123,7 @@ function body(): string {
         const w = WEAPONS[id];
         const on = e.equipment.weapon === id;
         return `<div class="card ${on ? 'selected' : ''}">
-          <div class="row"><b>${esc(w.name)}</b><span class="spacer"></span>
+          <div class="row"><b>${esc(w.name)}${(e.weaponPlus[id] ?? 0) > 0 ? ` ＋${e.weaponPlus[id]}` : ''}</b><span class="spacer"></span>
             ${on ? '<span style="color:var(--accent)">装備中</span>' : `<button class="mini" data-equip="${id}">装備する</button>`}</div>
           <p>ゲーム効果：${esc(w.gameEffect)}</p>
           <p>特殊技「${esc(w.special.name)}」：${esc(w.special.desc)}（再使用 ${w.special.cooldown}秒）</p>
@@ -107,9 +131,23 @@ function body(): string {
           <p class="note">医学的な説明は v0.2 で追加予定（監修中）。ゲーム上の効果は実際の器具の性能を表すものではありません。</p>
         </div>`;
       }).join('');
+      // 防具・アクセサリー（設計レビュー24）
+      const gearCard = (id: string) => {
+        const g = GEARS[id];
+        const on = e.equipment.armor === id || e.equipment.acc1 === id || e.equipment.acc2 === id;
+        return `<div class="card ${on ? 'selected' : ''}">
+          <div class="row"><b>${esc(g.name)}</b><span class="spacer"></span>
+            ${on ? `<button class="mini" data-unequip-gear="${id}">外す</button>` : `<button class="mini" data-equip-gear="${id}">装備する</button>`}</div>
+          <p>ゲーム効果：${esc(g.desc)}</p>
+          <p>モチーフ：${esc(g.motif)}</p>
+        </div>`;
+      };
+      const armors = e.ownedGear.filter((id) => GEARS[id]?.slot === 'armor');
+      const accs = e.ownedGear.filter((id) => GEARS[id]?.slot === 'acc');
       return `<h3>武器</h3>${ws}
-        <h3>防具・アクセサリー</h3>
-        <div class="card"><p>綿・ガーゼの防具、顕微鏡・内視鏡・インプラントのアクセサリーは今後の版で登場します。</p></div>`;
+        <h3>防具（1つ）</h3>${armors.length ? armors.map(gearCard).join('') : '<div class="card"><p>持っていない。器械室（医療材料室）で買える。</p></div>'}
+        <h3>アクセサリー（2つまで）</h3>${accs.length ? accs.map(gearCard).join('') : '<div class="card"><p>持っていない。器械室で買えるほか、敵がまれに落とす。</p></div>'}
+        <p class="note">ゲーム上の効果は演出で、実際の器具・材料の性能を表すものではありません。医学的な説明は監修のうえ追加します。</p>`;
     }
     case 'items': {
       const list = e.inventory.filter((i) => i.n > 0);
@@ -148,7 +186,7 @@ function body(): string {
           <b>C：攻撃ボタン</b><p>「攻撃」ボタンを押している間だけ攻撃します。</p></div>
         <h3>この版について</h3>
         <div class="card">
-          <p>耳鼻科クエスト 試遊版 v0.2.0</p>
+          <p>耳鼻科クエスト 試遊版 v0.2.1</p>
           <p class="note">ドット絵・プログラムはすべて自作です（外部素材なし）。医学的な内容は監修中で、ゲーム上の演出は医学的事実と異なる場合があります。</p>
           <p class="note">PC：WASD/矢印で移動、J 攻撃、K 特殊、L 持替、I 道具</p>
         </div>`;
@@ -174,6 +212,30 @@ function bind(el: HTMLElement): void {
       ear().equipment.weapon = b.dataset.equip!;
       render();
       bus.emit('hud');
+    }),
+  );
+  el.querySelectorAll<HTMLButtonElement>('[data-equip-gear]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const e = ear();
+      const id = b.dataset.equipGear!;
+      if (GEARS[id].slot === 'armor') e.equipment.armor = id;
+      else if (!e.equipment.acc1) e.equipment.acc1 = id;
+      else if (!e.equipment.acc2) e.equipment.acc2 = id;
+      else {
+        toast('アクセサリーは2つまで。どれかを外してください', 'warn');
+        return;
+      }
+      afterGearChange();
+    }),
+  );
+  el.querySelectorAll<HTMLButtonElement>('[data-unequip-gear]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const eq = ear().equipment;
+      const id = b.dataset.unequipGear!;
+      if (eq.armor === id) eq.armor = null;
+      if (eq.acc1 === id) eq.acc1 = null;
+      if (eq.acc2 === id) eq.acc2 = null;
+      afterGearChange();
     }),
   );
   el.querySelectorAll<HTMLButtonElement>('[data-use]').forEach((b) =>
@@ -226,6 +288,83 @@ function bind(el: HTMLElement): void {
   el.querySelectorAll<HTMLElement>('[data-mode]').forEach((c) =>
     c.addEventListener('click', () => {
       ear().settings.controlMode = c.dataset.mode as 'A' | 'C';
+      render();
+      bus.emit('hud');
+    }),
+  );
+}
+
+// ---------------- 医療材料室・器械の手入れ（設計レビュー24 F2・F3） ----------------
+
+/** 装備を変えたあと：最大HPが減ったら現在HPも収める */
+function afterGearChange(): void {
+  const e = ear();
+  e.hp = Math.min(e.hp, derived().maxHp);
+  render();
+  bus.emit('hud');
+}
+
+function shopBody(): string {
+  const e = ear();
+  const gears = Object.values(GEARS).filter((g) => g.price !== undefined);
+  const cards = gears.map((g) => {
+    const owned = e.ownedGear.includes(g.id);
+    return `<div class="card"><div class="row"><b>${esc(g.name)}</b><span class="spacer"></span>
+      ${owned ? '<span class="note">持っている</span>' : `<span>${g.price}</span><button class="mini" data-buy-gear="${g.id}" ${e.money >= g.price! ? '' : 'disabled'}>買う</button>`}</div>
+      <p>${g.slot === 'armor' ? '防具' : 'アクセサリー'}｜${esc(g.desc)}｜モチーフ：${esc(g.motif)}</p></div>`;
+  }).join('');
+  const items = Object.values(ITEMS).filter((i) => i.price !== undefined).map((i) => {
+    const n = e.inventory.find((x) => x.id === i.id)?.n ?? 0;
+    return `<div class="card"><div class="row"><b>${esc(i.name)}</b><span>×${n}</span><span class="spacer"></span>
+      <span>${i.price}</span><button class="mini" data-buy-item="${i.id}" ${e.money >= i.price! ? '' : 'disabled'}>買う</button></div>
+      <p>${esc(i.desc)}</p></div>`;
+  }).join('');
+  return `<h3>装備</h3>${cards}<h3>道具</h3>${items}
+    <p class="note">買った装備は、メニューの「装備」で付けてください。ゲーム上の効果は演出です。</p>`;
+}
+
+function smithBody(): string {
+  const e = ear();
+  const cards = e.ownedWeapons.map((id) => {
+    const w = WEAPONS[id];
+    const now = e.weaponPlus[id] ?? 0;
+    const max = now >= PLUS_MAX;
+    const cost = plusCost(now + 1);
+    return `<div class="card"><div class="row"><b>${esc(w.name)} ＋${now}</b><span class="spacer"></span>
+      ${max ? '<span class="note">最大まで強化済み</span>' : `<span>${cost}</span><button class="mini" data-enhance="${id}" ${e.money >= cost ? '' : 'disabled'}>＋${now + 1} に強化</button>`}</div>
+      <p>強化1段ごとに攻撃＋${PLUS_ATK}（最大 ＋${PLUS_MAX}）</p></div>`;
+  }).join('');
+  return `<p>教授「器械の手入れは医者の基本だ。研究費をかければ、そのぶん切れ味が上がる」</p>${cards}`;
+}
+
+function bindShop(el: HTMLElement): void {
+  el.querySelectorAll<HTMLButtonElement>('[data-buy-gear]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const g = GEARS[b.dataset.buyGear!];
+      const err = buyGear(ear(), g);
+      toast(err ?? `${g.name}を買った（メニューの「装備」で付けられます）`, err ? 'warn' : 'good');
+      render();
+    }),
+  );
+  el.querySelectorAll<HTMLButtonElement>('[data-buy-item]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const e = ear();
+      const it = ITEMS[b.dataset.buyItem!];
+      if (e.money < (it.price ?? Infinity)) return;
+      e.money -= it.price!;
+      const slot = e.inventory.find((x) => x.id === it.id);
+      if (slot) slot.n += 1;
+      else e.inventory.push({ id: it.id, n: 1 });
+      toast(`${it.name}を買った`, 'good');
+      render();
+      bus.emit('hud');
+    }),
+  );
+  el.querySelectorAll<HTMLButtonElement>('[data-enhance]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const id = b.dataset.enhance!;
+      const err = enhanceWeapon(ear(), id);
+      toast(err ?? `${WEAPONS[id].name}を ＋${ear().weaponPlus[id]} に強化した`, err ? 'warn' : 'good');
       render();
       bus.emit('hud');
     }),

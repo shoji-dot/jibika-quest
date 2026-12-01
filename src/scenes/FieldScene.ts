@@ -6,8 +6,9 @@ import { WorldPainter } from '../art/world';
 import { heroTextureKey, type HeroFrame } from '../art/hero';
 import { ARENA_BOTTOM, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
+import { gearBonus } from '../systems/equipment';
 import { BULGE, BULGE_SUMMONS, bulgeDefense, canIncise, stepGauge, waveHits } from '../systems/boss';
-import { CERUMEN, ENEMIES, ITEMS, WEAPONS, gearLight, type EnemyDef } from '../data/gameData';
+import { CERUMEN, ENEMIES, GEARS, ITEMS, WEAPONS, gearLight, type EnemyDef } from '../data/gameData';
 import { darknessAtRow, equipmentLight, lightRadius } from '../systems/lighting';
 import { pixelZoom } from '../systems/view';
 import { attackCandidates, calcDamage, contactDamage, hitChance, nearestInRange, overhang, rollHit } from '../systems/combat';
@@ -54,6 +55,9 @@ const INCISE_Y = BOSS_Y + 26; // 切開する場所（膨らみの下端）
 const SUMMON_GI0 = 1000; // 呼び出した起炎菌の組番号はここから（再出現しない）
 const ARENA_DARK = 0.35; // 戦いの間（膨隆の主の赤い光）と撃破後（光錐の戻った鼓膜）は広間が少し明るい（演出）
 const SWELL_SLOW = 0.55; // ホテリの「腫れ」を踏んだときの速度の倍率（v0.1 から）
+// 集落の入口（扉の1つ下のタイルの上端あたり）
+const SHOP_DOOR = { x: 14 * TILE + 8, y: 126 * TILE + 2 }; // 器械室＝医療材料室
+const SMITH_DOOR = { x: 4 * TILE + 8, y: 126 * TILE + 2 }; // 診療所＝器械の手入れ
 
 export class FieldScene extends Phaser.Scene {
   private mapData!: MapData;
@@ -88,6 +92,8 @@ export class FieldScene extends Phaser.Scene {
   private regionId = '';
   private nearProfessor = false;
   private onDesk = false;
+  private atShop = false; // 医療材料室（器械室）の入口
+  private atSmith = false; // 診療所の入口（器械の手入れ）
   private gateShown = false;
   private bladeHintAt = -99;
   private groupsDead = new Map<number, number>(); // グループ番号 → 全滅した時刻
@@ -504,7 +510,8 @@ export class FieldScene extends Phaser.Scene {
     const vuln = isBoss && this.vulnT > 0;
     const r = calcDamage({
       atk: dv.atk,
-      weaponMult: w.mult * multScale * (vuln ? BULGE.vulnMult : 1),
+      // 「鼓膜切開刀のさや」を装備していると膨隆の主へのダメージが増える
+      weaponMult: w.mult * multScale * (vuln ? BULGE.vulnMult : 1) * (isBoss ? 1 + gearBonus(ear().equipment, GEARS).bossDmg : 1),
       typeMult: st.def.weak[w.type] ?? 1,
       critRate: dv.crit,
       // 膨隆の主の防御は膨隆ゲージで変わる（切開後に弱っている間は0）
@@ -785,6 +792,11 @@ export class FieldScene extends Phaser.Scene {
       e.hp = derived().maxHp; // レベルアップで全回復
       bus.emit('levelUp', { level: e.level });
     }
+    // 研究費（設計レビュー24 F2）
+    ear().money += st.def.money;
+    this.popNumber(s.x, s.y - 24, `研究費+${st.def.money}`, '#ffd76a');
+    // まれにアクセサリーを落とす（F5）。持っていないものだけ
+    if (st.def.rare && Math.random() < st.def.rare.chance) this.gainGear(st.def.rare.id);
     // 図鑑（v0.1 は記録のみ。表示は v0.2）
     const bes = ear().bestiary;
     if (!bes.includes(st.def.kind)) bes.push(st.def.kind);
@@ -1008,6 +1020,11 @@ export class FieldScene extends Phaser.Scene {
     const kind = BULGE_SUMMONS[this.summonIdx++ % BULGE_SUMMONS.length];
     const gi = this.nextSummonGi++;
     this.spawnGroup(gi, { kind, tx: Math.floor(at.x / TILE), ty: Math.floor(at.y / TILE), zone: -1 });
+    // ボス戦で呼び出す起炎菌は攻撃力が高い（判断 G1。外耳道の起炎菌は変えない）
+    for (const s of this.aliveEnemies()) {
+      const st = s.getData('st') as EnemyState;
+      if (st.group === gi) st.def = { ...st.def, atk: st.def.atk * BULGE.summonAtkMult };
+    }
     this.puff(at.x, at.y, 0xffc8d8);
   }
 
@@ -1154,6 +1171,10 @@ export class FieldScene extends Phaser.Scene {
       bus.emit('levelUp', { level: e.level });
     }
     if (!e.bestiary.includes('bulge')) e.bestiary.push('bulge');
+    // 研究費と「鼓膜切開刀のさや」（設計レビュー24 F4）
+    e.money += ENEMIES.bulge.money;
+    this.popNumber(BOSS_X, BOSS_Y + 42, `研究費+${ENEMIES.bulge.money}`, '#ffd76a');
+    this.gainGear('g_sheath');
     bus.emit('hud');
     void this.save(false);
     this.time.delayedCall(1100, () => {
@@ -1177,6 +1198,14 @@ export class FieldScene extends Phaser.Scene {
         lines: ['第2章「皮弁の扉」へ続く。', '（試遊版 v0.2.0 はここまでです。遊んでいただきありがとうございます！）'],
       });
     });
+  }
+
+  /** 防具・アクセサリーを手に入れる（持っていなければ） */
+  private gainGear(id: string): void {
+    const e = ear();
+    if (e.ownedGear.includes(id)) return;
+    e.ownedGear.push(id);
+    bus.emit('toast', { text: `${GEARS[id].name}を手に入れた！（メニューの装備から付けられます）`, kind: 'good' });
   }
 
   /** 弛緩部の小さなへこみ（撃破後）。一次性の後天性真珠腫は陥凹ポケットから生じる（MED-CHO-03）。物語上のつながりは演出 */
@@ -1224,6 +1253,21 @@ export class FieldScene extends Phaser.Scene {
     } else if (dProf > 40) {
       this.nearProfessor = false;
     }
+    // 医療材料室（器械室の入口）と、器械の手入れ（診療所の入口）。設計レビュー24 F2・F3
+    const dShop = Phaser.Math.Distance.Between(p.x, p.y, SHOP_DOOR.x, SHOP_DOOR.y);
+    if (dShop < 14 && !this.atShop) {
+      this.atShop = true;
+      bus.emit('shop', { kind: 'shop' });
+    } else if (dShop > 30) {
+      this.atShop = false;
+    }
+    const dSmith = Phaser.Math.Distance.Between(p.x, p.y, SMITH_DOOR.x, SMITH_DOOR.y);
+    if (dSmith < 12 && !this.atSmith) {
+      this.atSmith = true;
+      bus.emit('shop', { kind: 'smith' });
+    } else if (dSmith > 28) {
+      this.atSmith = false;
+    }
     const dDesk = Phaser.Math.Distance.Between(p.x, p.y, this.desk.x, this.desk.y);
     if (dDesk < 20 && !this.onDesk) {
       this.onDesk = true;
@@ -1262,10 +1306,14 @@ export class FieldScene extends Phaser.Scene {
       lines = ['よく膨隆の主を鎮めたな。', 'だが、鼓膜の上の方のへこみ……あれは放っておけない。手術の準備を進めている。'];
     } else if (e.areasCleared.includes('a1')) {
       lines = ['鼓膜の門が赤く膨らんでいた？ 中に膿がたまって押しているんだ。', '膨らみが強くなったら、鼓膜切開刀で膿を出せ。'];
+      // 準備が足りなければ出直しを勧める（設計レビュー24 F1）
+      if (e.level < 6 || !e.equipment.armor) {
+        lines.push('……だが今のままでは厳しい。Lv6 くらいまで鍛えて、器械室で術衣を揃えてから行け。診療所の入口では器械の手入れもできるぞ。');
+      }
     } else if (!e.flags.isthmusOpen) {
       lines = ['峡部の耳垢は刃では取れん。「持替」で吸引の杖だ。', '机に触れるとセーブとHP回復ができるぞ。'];
     } else {
-      lines = ['峡部を抜けたか。その先の骨部は皮膚が薄い。気をつけて進みなさい。'];
+      lines = ['峡部を抜けたか。その先の骨部は皮膚が薄い。気をつけて進みなさい。', '敵を倒して集めた研究費は、器械室で装備に換えられる。診療所の入口では器械の手入れ（武器の強化）もできるぞ。'];
     }
     bus.emit('dialog', { speaker: '教授', lines });
   }

@@ -29,6 +29,9 @@ export interface EarAppData {
   equipment: { weapon: string; armor: string | null; acc1: string | null; acc2: string | null };
   ownedWeapons: string[];
   inventory: { id: string; n: number }[];
+  money: number; // 研究費（設計レビュー24 F2）
+  ownedGear: string[]; // 持っている防具・アクセサリー
+  weaponPlus: Record<string, number>; // 武器の強化段階（F3）
   skills: string[];
   areasVisited: string[];
   areasCleared: string[];
@@ -85,6 +88,9 @@ export function createNewSave(name: string, playerId: string, now: Date): SaveDa
         equipment: { weapon: 'w_pick', armor: null, acc1: null, acc2: null },
         ownedWeapons: ['w_pick', 'w_suction'],
         inventory: [{ id: 'i_onigiri', n: 3 }],
+        money: 0,
+        ownedGear: [],
+        weaponPlus: {},
         skills: [],
         areasVisited: [],
         areasCleared: [],
@@ -133,6 +139,9 @@ export function migrate(raw: unknown): SaveData {
   ear.skills ??= [];
   ear.settings ??= { controlMode: 'A' };
   ear.playTimeSec ??= 0;
+  ear.money ??= 0; // v0.2.1 で追加
+  ear.ownedGear ??= [];
+  ear.weaponPlus ??= {};
   d.schemaVersion = SCHEMA_VERSION;
   return d;
 }
