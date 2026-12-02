@@ -1311,23 +1311,24 @@ export class FieldScene extends Phaser.Scene {
   private gainMaterial(id: string, x: number, y: number): void {
     addMaterial(ear(), id);
     this.popNumber(x, y - 34, MATERIALS[id].name, '#c8f0b0');
-    // 素材の絵が飛び出し、主人公に吸い寄せられて消える（設計レビュー34 N1）
+    // 素材の絵：その場に小さく跳ねて落ち、約1.5秒待ってから主人公に吸い寄せられて消える
+    // （設計レビュー34 N1、2026-12-02 ユーザー指定：1〜2秒その場で待機してから吸収）
     const ico = this.add.image(x, y, `mat_${id}`).setDepth(9500);
-    this.tweens.add({
+    this.tweens.chain({
       targets: ico,
-      y: y - 18,
-      duration: 260,
-      ease: 'Quad.easeOut',
-      onComplete: () =>
-        this.tweens.add({
-          targets: ico,
+      tweens: [
+        { y: y - 10, duration: 160, ease: 'Quad.easeOut' }, // 跳ねる
+        { y, duration: 220, ease: 'Bounce.easeOut' }, // 落ちる
+        { y: y - 2, duration: 280, yoyo: true, repeat: 1, ease: 'Sine.easeInOut' }, // その場で揺れて待つ（約1.1秒）
+        {
           x: { getEnd: () => this.player.x },
           y: { getEnd: () => this.player.y - 6 },
           scale: 0.5,
           duration: 320,
           ease: 'Quad.easeIn',
-          onComplete: () => ico.destroy(),
-        }),
+        }, // 吸い寄せられる
+      ],
+      onComplete: () => ico.destroy(),
     });
   }
 
