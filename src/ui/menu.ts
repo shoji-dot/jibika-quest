@@ -1,8 +1,9 @@
 // メニュー（ステータス・装備・道具・セーブ・設定）
 import { GEARS, ITEMS, WEAPONS, gearLight } from '../data/gameData';
+import { fmtNum } from '../systems/format';
 import { buyGear, enhanceWeapon, PLUS_ATK, PLUS_MAX, plusCost } from '../systems/equipment';
 import { equipmentLight, lightRadius } from '../systems/lighting';
-import { allocate, expToNext, LEVEL_CAP, STAT_KEYS, STAT_LABELS } from '../systems/progression';
+import { allocate, attackInterval, expToNext, LEVEL_CAP, STAT_KEYS, STAT_LABELS } from '../systems/progression';
 import { decodeSaveCode, encodeSaveCode } from '../systems/save';
 import { bus, derived, ear, store } from '../game/store';
 import { writeSave } from '../game/storage';
@@ -58,7 +59,7 @@ function render(): void {
     el.innerHTML = `
       <button class="close-x" data-close aria-label="閉じる">✕</button>
       <h2>${mode === 'shop' ? '医療材料室' : '器械の手入れ'}</h2>
-      <div class="card"><div class="stat"><span>研究費</span><span class="v">${ear().money}</span></div></div>
+      <div class="card"><div class="stat"><span>研究費</span><span class="v">${fmtNum(ear().money)}</span></div></div>
       <div id="menu-body">${mode === 'shop' ? shopBody() : smithBody()}</div>`;
     el.querySelector('[data-close]')!.addEventListener('click', closeMenu);
     bindShop(el);
@@ -101,15 +102,18 @@ function body(): string {
         <div class="card">
           <div class="row"><b style="font-size:18px">${esc(s.name)}</b><span class="spacer"></span><span>${esc(s.titles[0] ?? '')}</span></div>
           <div class="stat"><span>レベル</span><span class="v">${e.level}</span></div>
-          <div class="stat"><span>研究費</span><span class="v">${e.money}</span></div>
-          <div class="stat"><span>経験値</span><span class="v">${e.exp} / ${need}</span></div>
-          <div class="stat"><span>HP</span><span class="v">${Math.ceil(e.hp)} / ${d.maxHp}</span></div>
-          <div class="stat"><span>攻撃力</span><span class="v">${d.atk}</span></div>
-          <div class="stat"><span>守り</span><span class="v">${d.def}</span></div>
-          <div class="stat"><span>移動の速さ</span><span class="v">${d.speed}</span></div>
+          <div class="stat"><span>研究費</span><span class="v">${fmtNum(e.money)}</span></div>
+          <div class="stat"><span>経験値</span><span class="v">${fmtNum(e.exp)} / ${need === '—' ? need : fmtNum(Number(need))}</span></div>
+          <div class="stat"><span>HP</span><span class="v">${fmtNum(Math.ceil(e.hp))} / ${fmtNum(d.maxHp)}</span></div>
+          <div class="stat"><span>攻撃</span><span class="v">${fmtNum(d.atk)}</span></div>
+          <div class="stat"><span>攻撃の間隔</span><span class="v">${attackInterval(WEAPONS[e.equipment.weapon].cooldown, d.aspdMul).toFixed(2)}秒</span></div>
+          <div class="stat"><span>処置ポイント</span><span class="v">${fmtNum(d.maxSp)}</span></div>
+          <div class="stat"><span>防御</span><span class="v">${fmtNum(d.def)}</span></div>
+          <div class="stat"><span>抵抗力</span><span class="v">${fmtNum(d.res)}</span></div>
+          <div class="stat"><span>移動速度</span><span class="v">${Math.round(d.speed)}</span></div>
           <div class="stat"><span>クリティカル率</span><span class="v">${Math.round(d.crit * 100)}%</span></div>
-          <div class="stat"><span>命中補正</span><span class="v">+${(d.hitBonus * 100).toFixed(1)}%</span></div>
-          <div class="stat"><span>明かりの広さ</span><span class="v">${lightRadius(e.stats.foc, equipmentLight(e.equipment, gearLight))}</span></div>
+          <div class="stat"><span>命中補正・回避</span><span class="v">+${(d.hitBonus * 100).toFixed(1)}%・${(d.evade * 100).toFixed(1)}%</span></div>
+          <div class="stat"><span>明かりの広さ</span><span class="v">${lightRadius(e.stats.luk, equipmentLight(e.equipment, gearLight))}</span></div>
         </div>
         <h3>ステータス配分（残り ${e.statPoints} ポイント）</h3>
         <div class="card">${stats}</div>
@@ -186,7 +190,7 @@ function body(): string {
           <b>C：攻撃ボタン</b><p>「攻撃」ボタンを押している間だけ攻撃します。</p></div>
         <h3>この版について</h3>
         <div class="card">
-          <p>耳鼻科クエスト 試遊版 v0.2.1</p>
+          <p>耳鼻科クエスト 試遊版 v0.2.2</p>
           <p class="note">ドット絵・プログラムはすべて自作です（外部素材なし）。医学的な内容は監修中で、ゲーム上の演出は医学的事実と異なる場合があります。</p>
           <p class="note">PC：WASD/矢印で移動、J 攻撃、K 特殊、L 持替、I 道具</p>
         </div>`;

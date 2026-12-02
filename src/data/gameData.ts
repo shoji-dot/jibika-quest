@@ -134,6 +134,7 @@ export interface GearDef {
   crit?: number; // クリティカル率への加算（0.05 = 5%）
   light?: number; // 明かりの半径への加算（px）
   bossDmg?: number; // 膨隆の主に与えるダメージの倍率への加算（0.2 = ＋20%）
+  move?: number; // 移動速度の上昇分（0.1 = ＋10%）
   medicalIds: string[];
 }
 

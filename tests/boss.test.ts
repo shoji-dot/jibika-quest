@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { BULGE, bulgeDefense, canIncise, stepGauge, waveHits } from '../src/systems/boss';
 
 describe('膨隆の主（設計レビュー21）', () => {
-  it('防御は 4＋ゲージ×0.2（4〜24）。切開後に弱っている間は0（判断 E1）', () => {
-    expect(bulgeDefense(0, false)).toBe(4);
-    expect(bulgeDefense(50, false)).toBe(14);
-    expect(bulgeDefense(100, false)).toBe(24);
-    expect(bulgeDefense(150, false)).toBe(24); // 上限
+  it('防御は 5×1.04^ゲージ（v0.2.2 で割合の計算に合わせて置き直し）。切開後に弱っている間は0', () => {
+    expect(bulgeDefense(0, false)).toBe(5);
+    expect(bulgeDefense(70, false)).toBeCloseTo(5 * Math.pow(1.04, 70));
+    expect(bulgeDefense(100, false)).toBeCloseTo(5 * Math.pow(1.04, 100));
+    expect(bulgeDefense(150, false)).toBeCloseTo(bulgeDefense(100, false)); // 上限
     expect(bulgeDefense(100, true)).toBe(0);
   });
 

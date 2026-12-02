@@ -205,3 +205,6 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
 .boss-track .mark { position: absolute; left: 70%; top: -1px; bottom: -1px; width: 2px; background: rgba(255,255,255,0.8); }
 .btn.incise { background: rgba(200,160,40,0.75) !important; border-color: rgba(255,230,140,0.9) !important; animation: incise-pulse .8s infinite; }
 @keyframes incise-pulse { 50% { transform: scale(1.06); } }
+
+/* v0.2.2：能力値の名前（処置力・幸運など）を1行に収める */
+.stat > span:first-child { white-space: nowrap; }

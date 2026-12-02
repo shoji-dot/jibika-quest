@@ -24,13 +24,24 @@ export function calcDamage(i: DamageInput): DamageResult {
   const crit = i.rng() < i.critRate;
   let dmg = i.atk * i.weaponMult * i.typeMult * variance;
   if (crit) dmg *= CRIT_MULT;
-  dmg -= i.targetDef;
+  // v0.2.2：防御は割合で効く（攻撃 ÷（攻撃＋防御））。数値が億まで伸びても成り立つ（設計レビュー28 J2）
+  dmg *= defenseRatio(i.atk, i.targetDef);
   return { amount: Math.max(1, Math.round(dmg)), crit };
 }
 
-/** 敵との接触ダメージ：敵攻撃 − 守り×0.5、最低1 */
+/** 攻撃が防御を通る割合：攻撃 ÷（攻撃＋防御）。防御0なら1 */
+export function defenseRatio(atk: number, def: number): number {
+  const a = Math.max(0, atk);
+  const d = Math.max(0, def);
+  return a + d > 0 ? a / (a + d) : 0;
+}
+
+/**
+ * 敵から受けるダメージ：敵の攻撃 × 敵の攻撃 ÷（敵の攻撃＋守り×0.5）、最低1。
+ * v0.2.2 で割合の計算に変更（守り0なら敵の攻撃そのまま。v0.2.1 の「敵の攻撃−守り×0.5」と小さな数値ではほぼ同じ）
+ */
 export function contactDamage(enemyAtk: number, playerDef: number): number {
-  return Math.max(1, Math.round(enemyAtk - playerDef * 0.5));
+  return Math.max(1, Math.round(enemyAtk * defenseRatio(enemyAtk, playerDef * 0.5)));
 }
 
 /**

@@ -2,6 +2,7 @@
 import { WEAPONS } from '../data/gameData';
 import { expToNext, LEVEL_CAP } from '../systems/progression';
 import { bus, derived, ear, itemCount, store } from '../game/store';
+import { fmtNum } from '../systems/format';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -33,7 +34,7 @@ export function renderHud(): void {
   const d = derived();
   $('hud-name').textContent = store.data.series.name;
   $('hud-lv').textContent = `Lv${e.level}`;
-  $('hud-hp').textContent = `${Math.ceil(e.hp)}/${d.maxHp}`;
+  $('hud-hp').textContent = `${fmtNum(Math.ceil(e.hp))}/${fmtNum(d.maxHp)}`;
   $('hud-hp-fill').style.width = `${Math.max(0, Math.min(100, (e.hp / d.maxHp) * 100))}%`;
   const need = expToNext(e.level);
   $('hud-exp-fill').style.width = e.level >= LEVEL_CAP ? '100%' : `${Math.min(100, (e.exp / need) * 100)}%`;

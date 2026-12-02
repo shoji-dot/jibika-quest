@@ -7,12 +7,13 @@ import { heroTextureKey, type HeroFrame } from '../art/hero';
 import { ARENA_BOTTOM, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearBonus } from '../systems/equipment';
+import { fmtNum } from '../systems/format';
 import { BULGE, BULGE_SUMMONS, bulgeDefense, canIncise, stepGauge, waveHits } from '../systems/boss';
 import { CERUMEN, ENEMIES, GEARS, ITEMS, WEAPONS, gearLight, type EnemyDef } from '../data/gameData';
 import { darknessAtRow, equipmentLight, lightRadius } from '../systems/lighting';
 import { pixelZoom } from '../systems/view';
 import { attackCandidates, calcDamage, contactDamage, hitChance, nearestInRange, overhang, rollHit } from '../systems/combat';
-import { addExp } from '../systems/progression';
+import { addExp, attackInterval, MAG_SPECIAL_PER_POINT } from '../systems/progression';
 import { facingFrom, type Facing } from '../systems/input';
 import { addItem, bus, derived, ear, itemCount, progress, store } from '../game/store';
 import { writeSave } from '../game/storage';
@@ -298,6 +299,19 @@ export class FieldScene extends Phaser.Scene {
     bus.emit('hud');
 
     // 初回の導入
+    // v0.2.2：能力値を7種類にしたため、以前の振り分けをポイントに戻したことを知らせる
+    if (e.flags.statsReset) {
+      e.flags.statsReset = false;
+      this.time.delayedCall(300, () =>
+        bus.emit('dialog', {
+          speaker: 'お知らせ',
+          lines: [
+            '能力値が7種類（体力・攻撃力・攻撃速度・処置力・防御・抵抗力・幸運）になりました。',
+            'これまでの振り分けはポイントに戻しています。メニューの「ステータス」から振り直してください。',
+          ],
+        }),
+      );
+    }
     if (!e.flags.intro) {
       this.time.delayedCall(400, () => this.introDialog());
     }
@@ -467,12 +481,12 @@ export class FieldScene extends Phaser.Scene {
     if (!target) {
       if (mode === 'C') {
         // 空振り（向いている方向）
-        this.attackCd = w.cooldown;
+        this.attackCd = attackInterval(w.cooldown, derived().aspdMul);
         this.showFx(px + this.facing.x * 14, py + this.facing.y * 14, w.type);
       }
       return;
     }
-    this.attackCd = w.cooldown;
+    this.attackCd = attackInterval(w.cooldown, derived().aspdMul);
     this.facing.set(target.x - px, target.y - py).normalize();
     // 攻撃した敵の方を向く
     this.dir = facingFrom(this.facing.x, this.facing.y, this.dir, 0);
@@ -502,7 +516,7 @@ export class FieldScene extends Phaser.Scene {
     const w = this.weapon();
     const dv = derived();
     // 命中判定（吸引の杖は必中）
-    if (!rollHit(hitChance(ear().stats.foc, st.def.evade, w.sureHit), Math.random)) {
+    if (!rollHit(hitChance(ear().stats.luk, st.def.evade, w.sureHit), Math.random)) {
       this.popNumber(s.x, s.y - 8, 'MISS', '#b8b0c0');
       return;
     }
@@ -522,7 +536,7 @@ export class FieldScene extends Phaser.Scene {
     // ボスは数字を当たった場所（主人公に近い縁）に出す
     const nx = isBoss ? (s.x + this.player.x) / 2 : s.x;
     const ny = isBoss ? Math.max(s.y + 10, this.player.y - 18) : s.y - 8;
-    this.popNumber(nx, ny, r.crit ? `${r.amount}!` : `${r.amount}`, r.crit ? '#ffe066' : '#ffffff');
+    this.popNumber(nx, ny, r.crit ? `${fmtNum(r.amount)}!` : fmtNum(r.amount), r.crit ? '#ffe066' : '#ffffff');
     if (!isBoss) {
       // ノックバック（吸引は手前に引く）。ボスは動かない
       const dir = new Phaser.Math.Vector2(s.x - this.player.x, s.y - this.player.y).normalize();
@@ -589,7 +603,7 @@ export class FieldScene extends Phaser.Scene {
         this.time.delayedCall(i * 90, () => {
           if (!t.active) return;
           this.showFx(t.x, t.y, 'blade');
-          this.hitEnemy(t, 0.8);
+          this.hitEnemy(t, 0.8 * this.magMul());
         });
       }
     } else {
@@ -607,7 +621,7 @@ export class FieldScene extends Phaser.Scene {
           st.stun = 0.5;
           (s.body as Body).setVelocity((dx / d) * 150, (dy / d) * 150);
         }
-        this.hitEnemy(s, 0.5);
+        this.hitEnemy(s, 0.5 * this.magMul());
       }
       for (const c of [...(this.cerumens.getChildren() as Sprite[])]) {
         if (Math.hypot(this.player.x - c.x, this.player.y - c.y) <= R) this.hitCerumen(c, 4);
@@ -643,7 +657,7 @@ export class FieldScene extends Phaser.Scene {
     addItem(id, -1);
     const heal = ITEMS[id].heal ?? 0;
     e.hp = Math.min(max, e.hp + heal);
-    this.popNumber(this.player.x, this.player.y - 12, `+${heal}`, '#7dff9a');
+    this.popNumber(this.player.x, this.player.y - 12, `+${fmtNum(heal)}`, '#7dff9a');
     bus.emit('hud');
   }
 
@@ -786,7 +800,7 @@ export class FieldScene extends Phaser.Scene {
 
     // 経験値
     const gained = addExp(progress(), st.def.exp);
-    this.popNumber(s.x, s.y - 14, `EXP+${st.def.exp}`, '#9fd8ff');
+    this.popNumber(s.x, s.y - 14, `EXP+${fmtNum(st.def.exp)}`, '#9fd8ff');
     if (gained > 0) {
       const e = ear();
       e.hp = derived().maxHp; // レベルアップで全回復
@@ -794,15 +808,16 @@ export class FieldScene extends Phaser.Scene {
     }
     // 研究費（設計レビュー24 F2）
     ear().money += st.def.money;
-    this.popNumber(s.x, s.y - 24, `研究費+${st.def.money}`, '#ffd76a');
+    this.popNumber(s.x, s.y - 24, `研究費+${fmtNum(st.def.money)}`, '#ffd76a');
     // まれにアクセサリーを落とす（F5）。持っていないものだけ
-    if (st.def.rare && Math.random() < st.def.rare.chance) this.gainGear(st.def.rare.id);
+    // 幸運で落とし物の確率が上がる
+    if (st.def.rare && Math.random() < st.def.rare.chance * derived().dropMul) this.gainGear(st.def.rare.id);
     // 図鑑（v0.1 は記録のみ。表示は v0.2）
     const bes = ear().bestiary;
     if (!bes.includes(st.def.kind)) bes.push(st.def.kind);
 
     // ドロップ
-    if (Math.random() < 0.1) {
+    if (Math.random() < 0.1 * derived().dropMul) {
       const it = this.drops.create(s.x, s.y, 'onigiri') as Phaser.Physics.Arcade.Image;
       it.setDepth(3);
       this.tweens.add({ targets: it, y: it.y - 4, yoyo: true, repeat: -1, duration: 400 });
@@ -831,6 +846,12 @@ export class FieldScene extends Phaser.Scene {
   private onTouchEnemy(s: Sprite): void {
     if (this.invuln > 0 || this.dead || !s.active) return;
     const st = s.getData('st') as EnemyState;
+    // 幸運で、敵の体当たりをかわすことがある（v0.2.2）
+    if (Math.random() < derived().evade) {
+      this.invuln = INVULN / 2;
+      this.popNumber(this.player.x, this.player.y - 12, 'かわした', '#cfe8ff');
+      return;
+    }
     this.hurtPlayer(contactDamage(st.def.atk * (st.enraged ? 1.3 : 1), derived().def));
   }
 
@@ -840,7 +861,7 @@ export class FieldScene extends Phaser.Scene {
     const e = ear();
     e.hp = Math.max(0, e.hp - dmg);
     this.invuln = INVULN;
-    this.popNumber(this.player.x, this.player.y - 12, `-${dmg}`, '#ff8080');
+    this.popNumber(this.player.x, this.player.y - 12, `-${fmtNum(dmg)}`, '#ff8080');
     this.cameras.main.shake(80, 0.004);
     bus.emit('hud');
     if (e.hp <= 0) this.die();
@@ -1077,7 +1098,8 @@ export class FieldScene extends Phaser.Scene {
       w.g.strokeCircle(BOSS_X, BOSS_Y, w.r);
       if (!w.hit && !this.dead && this.invuln <= 0 && waveHits(w.r, d)) {
         w.hit = true;
-        this.hurtPlayer(contactDamage(BULGE.waveAtk, derived().def));
+        // 圧の波は特殊な攻撃なので抵抗力で軽くなる（v0.2.2）
+        this.hurtPlayer(contactDamage(BULGE.waveAtk, derived().res));
       }
       if (w.r > BULGE.waveMaxR) {
         w.g.destroy();
@@ -1165,7 +1187,7 @@ export class FieldScene extends Phaser.Scene {
     this.tweens.add({ targets: b, alpha: 0, scaleY: 0.6, duration: 900, onComplete: () => b.destroy() });
     // 経験値・図鑑
     const gained = addExp(progress(), ENEMIES.bulge.exp);
-    this.popNumber(BOSS_X, BOSS_Y + 30, `EXP+${ENEMIES.bulge.exp}`, '#9fd8ff');
+    this.popNumber(BOSS_X, BOSS_Y + 30, `EXP+${fmtNum(ENEMIES.bulge.exp)}`, '#9fd8ff');
     if (gained > 0) {
       e.hp = derived().maxHp;
       bus.emit('levelUp', { level: e.level });
@@ -1173,7 +1195,7 @@ export class FieldScene extends Phaser.Scene {
     if (!e.bestiary.includes('bulge')) e.bestiary.push('bulge');
     // 研究費と「鼓膜切開刀のさや」（設計レビュー24 F4）
     e.money += ENEMIES.bulge.money;
-    this.popNumber(BOSS_X, BOSS_Y + 42, `研究費+${ENEMIES.bulge.money}`, '#ffd76a');
+    this.popNumber(BOSS_X, BOSS_Y + 42, `研究費+${fmtNum(ENEMIES.bulge.money)}`, '#ffd76a');
     this.gainGear('g_sheath');
     bus.emit('hud');
     void this.save(false);
@@ -1198,6 +1220,11 @@ export class FieldScene extends Phaser.Scene {
         lines: ['第2章「皮弁の扉」へ続く。', '（試遊版 v0.2.0 はここまでです。遊んでいただきありがとうございます！）'],
       });
     });
+  }
+
+  /** 特殊技の威力の倍率：1＋0.05×処置力（v0.2.2） */
+  private magMul(): number {
+    return 1 + MAG_SPECIAL_PER_POINT * derived().mag;
   }
 
   /** 防具・アクセサリーを手に入れる（持っていなければ） */
@@ -1323,7 +1350,7 @@ export class FieldScene extends Phaser.Scene {
   /** 明かりの半径・場所の暗さ・向きに合わせて暗幕を更新する */
   private updateLight(): void {
     const e = ear();
-    const r = lightRadius(e.stats.foc, equipmentLight(e.equipment, gearLight));
+    const r = lightRadius(e.stats.luk, equipmentLight(e.equipment, gearLight));
     if (r !== this.drawnRadius) this.drawDarkness(r);
     let d = darknessAtRow(this.player.y / TILE);
     // 戦いの間は膨隆の主の赤い光で広間が少し明るい（部屋全体が見えるように。演出）

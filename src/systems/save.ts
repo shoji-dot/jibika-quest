@@ -6,6 +6,7 @@
 //   apps.ear … 耳アプリ固有
 
 import { emptyStats, type Stats } from './progression';
+import { migrateStats } from './progression';
 
 export const SCHEMA_VERSION = 1;
 export const SAVE_CODE_PREFIX = 'JQ1';
@@ -140,6 +141,8 @@ export function migrate(raw: unknown): SaveData {
   ear.settings ??= { controlMode: 'A' };
   ear.playTimeSec ??= 0;
   ear.money ??= 0; // v0.2.1 で追加
+  // v0.2.2：能力値を7種類に。旧い振り分けはポイントに戻し、案内を出す（設計レビュー29）
+  if (migrateStats(ear)) ear.flags.statsReset = true;
   ear.ownedGear ??= [];
   ear.weaponPlus ??= {};
   d.schemaVersion = SCHEMA_VERSION;

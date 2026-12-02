@@ -1,6 +1,6 @@
 // 装備の効果・お店・武器の強化（設計レビュー24 F2〜F4）。数値はすべて仮。
 import type { GearDef } from '../data/gameData';
-import type { Derived } from './progression';
+import { CRIT_MAX, moveSpeed, type Derived } from './progression';
 
 export const PLUS_MAX = 5; // 武器の強化の上限
 export const PLUS_ATK = 2; // 強化1段ごとの攻撃の上昇
@@ -23,11 +23,12 @@ export interface GearBonus {
   maxHp: number;
   crit: number;
   bossDmg: number;
+  move: number; // 移動速度の上昇分（0.1 = ＋10%）
 }
 
 /** 防具・アクセサリーの効果の合計 */
 export function gearBonus(eq: Equip, gears: Record<string, GearDef>): GearBonus {
-  const b: GearBonus = { def: 0, atk: 0, maxHp: 0, crit: 0, bossDmg: 0 };
+  const b: GearBonus = { def: 0, atk: 0, maxHp: 0, crit: 0, bossDmg: 0, move: 0 };
   for (const id of [eq.armor, eq.acc1, eq.acc2]) {
     const g = id ? gears[id] : undefined;
     if (!g) continue;
@@ -36,6 +37,7 @@ export function gearBonus(eq: Equip, gears: Record<string, GearDef>): GearBonus 
     b.maxHp += g.maxHp ?? 0;
     b.crit += g.crit ?? 0;
     b.bossDmg += g.bossDmg ?? 0;
+    b.move += g.move ?? 0;
   }
   return b;
 }
@@ -47,7 +49,8 @@ export function applyEquipment(d: Derived, b: GearBonus, weaponPlus: number): De
     maxHp: d.maxHp + b.maxHp,
     atk: d.atk + b.atk + PLUS_ATK * Math.max(0, Math.min(PLUS_MAX, weaponPlus)),
     def: d.def + b.def,
-    crit: Math.min(0.5, d.crit + b.crit),
+    crit: Math.min(CRIT_MAX, d.crit + b.crit),
+    speed: moveSpeed(b.move),
   };
 }
 

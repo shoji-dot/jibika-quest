@@ -10,8 +10,10 @@ export const BULGE = {
   contactAtk: 16, // 接触ダメージ。v0.2.1 の判断 G1（v0.2.0 は8）
   summonAtkMult: 2, // 呼び出す起炎菌の攻撃力の倍率。G1（外耳道の起炎菌は変えない）
   exp: 80,
-  defBase: 4, // 防御 = 4 + ゲージ×0.2（4〜24）。E1（仮の値は 2＋ゲージ÷20）
-  defPerGauge: 0.2,
+  // 防御 = 5 × 1.04^ゲージ（5〜約253）。v0.2.2 で割合のダメージ計算に合わせて置き直した
+  // （v0.2.1 の 4＋ゲージ×0.2 を、攻撃21のときに近い効き方になるように）
+  defBase: 5,
+  defGrowth: 1.04,
   gaugeMax: 100,
   gaugePerSec: 2.5, // 膨隆ゲージが毎秒たまる量。E1（仮の値は4）
   gaugePerGroup: 1.5, // 生きている起炎菌1組ごとに毎秒さらにたまる量
@@ -37,10 +39,10 @@ export const BULGE = {
 /** 呼び出す起炎菌の順番（急性中耳炎の主な起炎菌：MED-AOM-02） */
 export const BULGE_SUMMONS = ['pneumo', 'hflu', 'morax'] as const;
 
-/** 今の防御：弱っている間は0、それ以外は 4＋ゲージ×0.2 */
+/** 今の防御：弱っている間は0、それ以外は 5×1.04^ゲージ */
 export function bulgeDefense(gauge: number, vulnerable: boolean): number {
   if (vulnerable) return 0;
-  return BULGE.defBase + Math.max(0, Math.min(BULGE.gaugeMax, gauge)) * BULGE.defPerGauge;
+  return BULGE.defBase * Math.pow(BULGE.defGrowth, Math.max(0, Math.min(BULGE.gaugeMax, gauge)));
 }
 
 /** 膨隆ゲージを dt 秒ぶん進める */

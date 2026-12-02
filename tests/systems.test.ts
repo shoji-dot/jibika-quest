@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  addExp, allocate, derive, emptyStats, expToNext, resetAllocation, LEVEL_CAP, type ProgressState,
-} from '../src/systems/progression';
+  addExp, allocate, derive, emptyStats, expToNext, resetAllocation, LEVEL_CAP, attackInterval, migrateStats, moveSpeed, type ProgressState } from '../src/systems/progression';
 import { attackCandidates, calcDamage, contactDamage, nearestInRange, hitChance, overhang, rollHit } from '../src/systems/combat';
 import { stickVector, knobOffset, facingFrom } from '../src/systems/input';
 import {
@@ -61,19 +60,37 @@ describe('成長：ステータス配分', () => {
   it('振り直しで全ポイントが戻る', () => {
     const p = fresh();
     p.statPoints = 3;
-    allocate(p, 'str'); allocate(p, 'str'); allocate(p, 'foc');
+    allocate(p, 'str'); allocate(p, 'str'); allocate(p, 'luk');
     resetAllocation(p);
     expect(p.statPoints).toBe(3);
     expect(p.stats).toEqual(emptyStats());
   });
   it('派生能力値', () => {
-    const d = derive(3, { vit: 2, str: 1, def: 2, agi: 1, foc: 30 });
+    const d = derive(3, { vit: 2, str: 1, aspd: 0, mag: 0, def: 2, res: 0, luk: 40 });
     expect(d.maxHp).toBe(30 + 8 + 10);
     expect(d.atk).toBe(4 + 3 + 2);
     expect(d.def).toBe(3);
-    expect(d.speed).toBe(67);
+    expect(d.speed).toBe(64); // v0.2.2：移動速度は振り分けでは上がらない
     expect(d.crit).toBe(0.5); // 上限
-    expect(d.hitBonus).toBeCloseTo(0.45);
+    expect(d.hitBonus).toBeCloseTo(0.6);
+    expect(d.evade).toBeCloseTo(0.2);
+    expect(d.dropMul).toBeCloseTo(1.8);
+    expect(d.maxSp).toBe(20);
+  });
+  it('攻撃の間隔と移動速度には上限がある（v0.2.2）', () => {
+    expect(attackInterval(0.42, 1)).toBeCloseTo(0.42);
+    expect(attackInterval(0.42, 1 + 0.03 * 10)).toBeCloseTo(0.42 / 1.3);
+    expect(attackInterval(0.42, 100)).toBe(0.15);
+    expect(moveSpeed(0)).toBe(64);
+    expect(moveSpeed(0.1)).toBeCloseTo(70.4);
+    expect(moveSpeed(5)).toBeCloseTo(64 * 1.6);
+  });
+  it('v0.2.1 以前の振り分けはポイントに戻る（v0.2.2）', () => {
+    const p = { stats: { vit: 3, str: 4, def: 1, agi: 2, foc: 2 } as Record<string, number>, statPoints: 1 };
+    expect(migrateStats(p)).toBe(true);
+    expect(p.statPoints).toBe(13);
+    expect(p.stats).toEqual(emptyStats());
+    expect(migrateStats(p)).toBe(false); // 2回目は何もしない
   });
 });
 
@@ -93,10 +110,17 @@ describe('戦闘', () => {
     const r2 = calcDamage({ atk: 1, weaponMult: 1, typeMult: 1, critRate: 0, targetDef: 99, rng: fixed(0.5) });
     expect(r2.amount).toBe(1);
   });
-  it('接触ダメージ', () => {
+  it('接触ダメージ（v0.2.2：割合）', () => {
     expect(contactDamage(4, 0)).toBe(4);
-    expect(contactDamage(4, 3)).toBe(3); // 4 - 1.5 = 2.5 → 3
+    expect(contactDamage(4, 3)).toBe(3); // 4×4÷5.5 = 2.9 → 3（v0.2.1 と同じ）
     expect(contactDamage(1, 10)).toBe(1);
+    expect(contactDamage(1e8, 2e8)).toBe(5e7); // 億の桁でも成り立つ
+  });
+  it('防御は割合で効く（v0.2.2）', () => {
+    const base = { weaponMult: 1, typeMult: 1, critRate: 0, rng: fixed(0.5) };
+    expect(calcDamage({ ...base, atk: 20, targetDef: 0 }).amount).toBe(20);
+    expect(calcDamage({ ...base, atk: 20, targetDef: 20 }).amount).toBe(10); // 同じなら半分
+    expect(calcDamage({ ...base, atk: 3e8, targetDef: 1e8 }).amount).toBe(2.25e8);
   });
   it('命中率：100%−回避＋集中×1.5%、50〜100%に制限', () => {
     expect(hitChance(0, 0, false)).toBe(1);

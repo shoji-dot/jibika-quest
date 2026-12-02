@@ -4,7 +4,7 @@ import { applyEquipment, buyGear, enhanceWeapon, gearBonus, PLUS_MAX, plusCost }
 import { derive } from '../src/systems/progression';
 import { createNewSave, migrate } from '../src/systems/save';
 
-const stats = { vit: 0, str: 0, def: 0, agi: 0, foc: 0 };
+const stats = { vit: 0, str: 0, aspd: 0, mag: 0, def: 0, res: 0, luk: 0 };
 const none = { weapon: 'w_pick', armor: null, acc1: null, acc2: null };
 
 describe('装備・お店・強化（設計レビュー24）', () => {
@@ -22,7 +22,7 @@ describe('装備・お店・強化（設計レビュー24）', () => {
     expect(r.maxHp).toBe(d.maxHp + 15);
     expect(gearBonus({ ...none, acc1: 'g_sheath' }, GEARS).bossDmg).toBeCloseTo(0.2);
     // クリティカル率は50%まで
-    const hi = derive(10, { ...stats, foc: 30 });
+    const hi = derive(10, { ...stats, luk: 40 });
     expect(applyEquipment(hi, gearBonus({ ...none, acc1: 'g_otoscope' }, GEARS), 0).crit).toBe(0.5);
   });
 
