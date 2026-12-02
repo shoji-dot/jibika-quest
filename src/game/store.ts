@@ -2,6 +2,7 @@
 import { derive, type Derived, type ProgressState } from '../systems/progression';
 import type { SaveData, EarAppData } from '../systems/save';
 import { GEARS } from '../data/gameData';
+import { BUFF_POWER } from '../data/materials';
 import { applyEquipment, gearBonus } from '../systems/equipment';
 
 type Handler<T> = (payload: T) => void;
@@ -18,8 +19,10 @@ export interface Events {
   input: { stickX: number; stickY: number };
   action: 'attack-down' | 'attack-up' | 'special' | 'swap' | 'item' | 'incise';
   /** ボスの表示（設計レビュー21 B7）。show=false で隠す */
+  /** メニューから道具を使う（v0.2.3） */
+  useItem: { id: string };
   /** 医療材料室・器械の手入れを開く（設計レビュー24） */
-  shop: { kind: 'shop' | 'smith' };
+  shop: { kind: 'shop' | 'smith' | 'exchange' };
   boss: { show: boolean; name?: string; hp?: number; max?: number; gauge?: number; incise?: boolean };
   cooldown: { special: number; specialMax: number };
   respawn: void;
@@ -58,7 +61,10 @@ export function progress(): ProgressState {
 export function derived(): Derived {
   const e = ear();
   // 能力値から求めた値に、防具・アクセサリーと武器の強化を足す（設計レビュー24）
-  return applyEquipment(derive(e.level, e.stats), gearBonus(e.equipment, GEARS), e.weaponPlus[e.equipment.weapon] ?? 0);
+  const b = gearBonus(e.equipment, GEARS);
+  // 差し入れのアメの効果中は移動速度＋25%（設計レビュー31）
+  if (e.buffs?.speed > 0) b.move += BUFF_POWER.speed;
+  return applyEquipment(derive(e.level, e.stats), b, e.weaponPlus[e.equipment.weapon] ?? 0);
 }
 
 export function itemCount(id: string): number {

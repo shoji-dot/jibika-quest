@@ -7,6 +7,8 @@ import { heroTextureKey, type HeroFrame } from '../art/hero';
 import { ARENA_BOTTOM, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearBonus } from '../systems/equipment';
+import { addMaterial, canRegrow, CERUMEN_REGROW_SEC, tickBuffs } from '../systems/exchange';
+import { BUFF_POWER, CERUMEN_MAT_CHANCE, MATERIALS } from '../data/materials';
 import { fmtNum } from '../systems/format';
 import { BULGE, BULGE_SUMMONS, bulgeDefense, canIncise, stepGauge, waveHits } from '../systems/boss';
 import { CERUMEN, ENEMIES, GEARS, ITEMS, WEAPONS, gearLight, type EnemyDef } from '../data/gameData';
@@ -59,6 +61,7 @@ const SWELL_SLOW = 0.55; // ホテリの「腫れ」を踏んだときの速度�
 // 集落の入口（扉の1つ下のタイルの上端あたり）
 const SHOP_DOOR = { x: 14 * TILE + 8, y: 126 * TILE + 2 }; // 器械室＝医療材料室
 const SMITH_DOOR = { x: 4 * TILE + 8, y: 126 * TILE + 2 }; // 診療所＝器械の手入れ
+const PHARMACIST = { x: 16 * TILE + 8, y: 132 * TILE + 8 }; // 薬剤部の調合師（設計レビュー31）
 
 export class FieldScene extends Phaser.Scene {
   private mapData!: MapData;
@@ -94,6 +97,9 @@ export class FieldScene extends Phaser.Scene {
   private nearProfessor = false;
   private onDesk = false;
   private atShop = false; // 医療材料室（器械室）の入口
+  private atPharmacist = false; // 薬剤部の調合師の近く
+  private pharmacist!: Phaser.Physics.Arcade.Image;
+  private cerumenRegrow = new Map<number, number>(); // 取り除いた耳垢が戻るまでの残り秒数
   private atSmith = false; // 診療所の入口（器械の手入れ）
   private gateShown = false;
   private bladeHintAt = -99;
@@ -115,6 +121,8 @@ export class FieldScene extends Phaser.Scene {
   private puddles!: Phaser.Physics.Arcade.Group;
   private slowMul = SWELL_SLOW;
   private hudT = 0;
+  private buffT = 0;
+  private buffShown = false;
   private unsubs: (() => void)[] = [];
 
   constructor() {
@@ -182,12 +190,20 @@ export class FieldScene extends Phaser.Scene {
     (this.professor.body as Phaser.Physics.Arcade.StaticBody).setSize(10, 8).setOffset(3, 8);
     this.physics.add.collider(this.player, this.professor);
 
+    // --- 薬剤部の調合師（設計レビュー31） ---
+    this.pharmacist = this.physics.add.staticImage(PHARMACIST.x, PHARMACIST.y, 'pharmacist');
+    (this.pharmacist.body as Phaser.Physics.Arcade.StaticBody).setSize(10, 8).setOffset(3, 8);
+    this.physics.add.collider(this.player, this.pharmacist);
+
     // --- 耳垢の塊 ---
     this.cerumens = this.physics.add.staticGroup();
-    this.mapData.cerumen.forEach((c, idx) => {
-      if (e.flags[`cerumen_${idx}`]) return; // 除去済み
-      const s = this.cerumens.create(c.tx * TILE + 8, c.ty * TILE + 8, 'cerumen') as Phaser.Physics.Arcade.Sprite;
-      s.setData('st', { idx, hp: CERUMEN.hp } satisfies CerumenState);
+    this.mapData.cerumen.forEach((_c, idx) => {
+      if (e.flags[`cerumen_${idx}`]) {
+        // 除去済み：時間がたつと元に戻る（判断 M1）
+        this.cerumenRegrow.set(idx, CERUMEN_REGROW_SEC);
+        return;
+      }
+      this.makeCerumen(idx);
     });
     this.physics.add.collider(this.player, this.cerumens, () => this.onBumpCerumen());
 
@@ -284,6 +300,7 @@ export class FieldScene extends Phaser.Scene {
         else if (a === 'item') this.useItem();
         else if (a === 'incise') this.incise();
       }),
+      bus.on('useItem', (u) => this.useItem(u.id)),
       bus.on('respawn', () => this.respawn()),
       bus.on('menuOpen', () => this.scene.pause()),
       bus.on('menuClose', () => this.scene.resume()),
@@ -338,6 +355,8 @@ export class FieldScene extends Phaser.Scene {
     } else if (this.player.y > 7 * TILE) {
       this.gateShown = false;
     }
+    tickBuffs(ear().buffs, dt);
+    this.updateCerumenRegrow(dt);
     this.handleAttack();
     this.updateEnemies(dt);
     this.updateBoss(dt);
@@ -357,6 +376,16 @@ export class FieldScene extends Phaser.Scene {
       this.hudT = 0;
       bus.emit('cooldown', { special: this.specialCd, specialMax: this.weapon().special.cooldown });
       this.emitBossUi();
+    }
+    // 時間で切れる効果があるときは、残り時間の表示を1秒ごとに更新する
+    const bf = ear().buffs;
+    if (bf.exp > 0 || bf.speed > 0 || this.buffShown) {
+      this.buffT += dt;
+      if (this.buffT >= 1) {
+        this.buffT = 0;
+        this.buffShown = bf.exp > 0 || bf.speed > 0;
+        bus.emit('hud');
+      }
     }
     this.autosaveT += dt;
     if (this.autosaveT > 30) {
@@ -565,7 +594,10 @@ export class FieldScene extends Phaser.Scene {
     this.tweens.add({ targets: s, scaleX: 0.85, scaleY: 0.85, yoyo: true, duration: 60 });
     if (st.hp <= 0) {
       ear().flags[`cerumen_${st.idx}`] = true;
+      this.cerumenRegrow.set(st.idx, CERUMEN_REGROW_SEC);
       this.puff(s.x, s.y, 0xd8a24a);
+      // 「耳垢のかたまり」（設計レビュー31）
+      if (Math.random() < CERUMEN_MAT_CHANCE * derived().dropMul) this.gainMaterial('m_cerumen', s.x, s.y);
       s.destroy();
       if (!ear().flags.firstCerumen) {
         ear().flags.firstCerumen = true;
@@ -641,9 +673,10 @@ export class FieldScene extends Phaser.Scene {
     bus.emit('hud');
   }
 
-  private useItem(): void {
+  private useItem(prefer?: string): void {
     if (this.dead) return;
-    const id = 'i_onigiri';
+    // ふつうのおにぎりを先に使い、なければ（上）を使う。メニューからは選んだ道具を使う
+    const id = prefer ?? (itemCount('i_onigiri') > 0 ? 'i_onigiri' : 'i_onigiri_plus');
     if (itemCount(id) <= 0) {
       bus.emit('toast', { text: 'おにぎりがない……', kind: 'warn' });
       return;
@@ -655,7 +688,7 @@ export class FieldScene extends Phaser.Scene {
       return;
     }
     addItem(id, -1);
-    const heal = ITEMS[id].heal ?? 0;
+    const heal = ITEMS[id].fullHeal ? max - e.hp : (ITEMS[id].heal ?? 0);
     e.hp = Math.min(max, e.hp + heal);
     this.popNumber(this.player.x, this.player.y - 12, `+${fmtNum(heal)}`, '#7dff9a');
     bus.emit('hud');
@@ -799,13 +832,15 @@ export class FieldScene extends Phaser.Scene {
     if (mates.length === 0 && st.group < SUMMON_GI0) this.groupsDead.set(st.group, this.time.now);
 
     // 経験値
-    const gained = addExp(progress(), st.def.exp);
+    const gained = addExp(progress(), Math.round(st.def.exp * this.expMul()));
     this.popNumber(s.x, s.y - 14, `EXP+${fmtNum(st.def.exp)}`, '#9fd8ff');
     if (gained > 0) {
       const e = ear();
       e.hp = derived().maxHp; // レベルアップで全回復
       bus.emit('levelUp', { level: e.level });
     }
+    // 素材（設計レビュー31）
+    if (st.def.mat && Math.random() < st.def.mat.chance * derived().dropMul) this.gainMaterial(st.def.mat.id, s.x, s.y);
     // 研究費（設計レビュー24 F2）
     ear().money += st.def.money;
     this.popNumber(s.x, s.y - 24, `研究費+${fmtNum(st.def.money)}`, '#ffd76a');
@@ -1186,7 +1221,8 @@ export class FieldScene extends Phaser.Scene {
     this.puff(BOSS_X + 20, BOSS_Y + 6, 0xffffff);
     this.tweens.add({ targets: b, alpha: 0, scaleY: 0.6, duration: 900, onComplete: () => b.destroy() });
     // 経験値・図鑑
-    const gained = addExp(progress(), ENEMIES.bulge.exp);
+    const gained = addExp(progress(), Math.round(ENEMIES.bulge.exp * this.expMul()));
+    this.gainMaterial('m_core', BOSS_X, BOSS_Y + 20);
     this.popNumber(BOSS_X, BOSS_Y + 30, `EXP+${fmtNum(ENEMIES.bulge.exp)}`, '#9fd8ff');
     if (gained > 0) {
       e.hp = derived().maxHp;
@@ -1220,6 +1256,55 @@ export class FieldScene extends Phaser.Scene {
         lines: ['第2章「皮弁の扉」へ続く。', '（試遊版 v0.2.0 はここまでです。遊んでいただきありがとうございます！）'],
       });
     });
+  }
+
+  private makeCerumen(idx: number): void {
+    const c = this.mapData.cerumen[idx];
+    const s = this.cerumens.create(c.tx * TILE + 8, c.ty * TILE + 8, 'cerumen') as Phaser.Physics.Arcade.Sprite;
+    s.setData('st', { idx, hp: CERUMEN.hp } satisfies CerumenState);
+  }
+
+  /**
+   * 取り除いた耳垢を、時間がたったら元に戻す（判断 M1）。
+   * 峡部は各列で1つは取り除いたままにする。主人公や敵が重なっている間は待つ。
+   */
+  private updateCerumenRegrow(dt: number): void {
+    const e = ear();
+    const removed = (i: number) => !!e.flags[`cerumen_${i}`];
+    for (const [idx, left] of [...this.cerumenRegrow]) {
+      const t = left - dt;
+      if (t > 0) {
+        this.cerumenRegrow.set(idx, t);
+        continue;
+      }
+      if (!canRegrow(idx, this.mapData.cerumen, removed, ISTHMUS_CERUMEN_ROWS)) {
+        this.cerumenRegrow.set(idx, 5); // 峡部の最後の1つは戻さない（あとでもう一度確かめる）
+        continue;
+      }
+      const c = this.mapData.cerumen[idx];
+      const x = c.tx * TILE + 8;
+      const y = c.ty * TILE + 8;
+      const occupied = [this.player, ...this.aliveEnemies()].some((o) => Math.abs(o.x - x) < 14 && Math.abs(o.y - y) < 14);
+      if (occupied) {
+        this.cerumenRegrow.set(idx, 1);
+        continue;
+      }
+      this.cerumenRegrow.delete(idx);
+      e.flags[`cerumen_${idx}`] = false;
+      this.makeCerumen(idx);
+      this.puff(x, y, 0xd8a24a);
+    }
+  }
+
+  /** 素材を拾う（頭上に名前を出す） */
+  private gainMaterial(id: string, x: number, y: number): void {
+    addMaterial(ear(), id);
+    this.popNumber(x, y - 34, MATERIALS[id].name, '#c8f0b0');
+  }
+
+  /** 経験値の倍率（学会の抄録集の効果中は1.5倍） */
+  private expMul(): number {
+    return ear().buffs.exp > 0 ? BUFF_POWER.exp : 1;
   }
 
   /** 特殊技の威力の倍率：1＋0.05×処置力（v0.2.2） */
@@ -1281,6 +1366,13 @@ export class FieldScene extends Phaser.Scene {
       this.nearProfessor = false;
     }
     // 医療材料室（器械室の入口）と、器械の手入れ（診療所の入口）。設計レビュー24 F2・F3
+    const dPh = Phaser.Math.Distance.Between(p.x, p.y, PHARMACIST.x, PHARMACIST.y);
+    if (dPh < 26 && !this.atPharmacist) {
+      this.atPharmacist = true;
+      bus.emit('shop', { kind: 'exchange' });
+    } else if (dPh > 40) {
+      this.atPharmacist = false;
+    }
     const dShop = Phaser.Math.Distance.Between(p.x, p.y, SHOP_DOOR.x, SHOP_DOOR.y);
     if (dShop < 14 && !this.atShop) {
       this.atShop = true;

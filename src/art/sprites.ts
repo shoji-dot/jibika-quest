@@ -57,6 +57,30 @@ export const SPRITES: Record<string, SpriteDef> = {
   },
 
   // 教授：白髪・眼鏡・ネクタイ
+  // 薬剤部の調合師（v0.2.3）。白衣に緑の帽子、手に小瓶
+  pharmacist: {
+    mirror: false,
+    palette: { k: OUTLINE, w: '#f4f4f0', s: '#f2c6a0', g: '#4a9a6a', b: '#7ac8e8', p: '#3a3a48', h: '#5a3a2a' },
+    rows: [
+      '................',
+      '.....kkkkkk.....',
+      '....kggggggk....',
+      '...kggggggggk...',
+      '...khhhhhhhhk...',
+      '...khssssssshk..',
+      '...kskkssskksk..',
+      '...kssssssssk...',
+      '....kssskssk....',
+      '...kwwwwwwwwk...',
+      '..kwwwwwwwwwwk..',
+      '..kswwwwwwwwbk..',
+      '...kwwwwwwwkbk..',
+      '...kwwwwwwwwk...',
+      '....kpk..kpk....',
+      '....kk....kk....',
+    ],
+  },
+
   professor: {
     mirror: true,
     palette: { k: OUTLINE, w: '#f4f4f0', s: '#f2c6a0', g: '#d8d8e0', r: '#c03a3a', p: '#3a3a48' },

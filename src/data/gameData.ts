@@ -70,33 +70,34 @@ export interface EnemyDef {
   boss?: boolean; // ボス（再出現しない・押し戻されない・動かない。設計レビュー21 B6）
   money: number; // 倒すと手に入る研究費（設計レビュー24 F2）
   rare?: { id: string; chance: number }; // まれに落とすアクセサリー（設計レビュー24 F5）
+  mat?: { id: string; chance: number }; // 落とす素材（設計レビュー31）
 }
 
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   hoteri: {
     kind: 'hoteri', name: 'ホテリ', motif: '炎症',
-    hp: 18, atk: 4, def: 0, evade: 0, speed: 28, wander: 14, sight: 70, exp: 6, group: 1, respawnSec: 20, money: 3, rare: { id: 'g_cotton', chance: 0.03 },
+    hp: 18, atk: 4, def: 0, evade: 0, speed: 28, wander: 14, sight: 70, exp: 6, group: 1, respawnSec: 20, money: 3, rare: { id: 'g_cotton', chance: 0.03 }, mat: { id: 'm_heat', chance: 0.3 },
     weak: { blade: 1.0, suction: 1.0 }, medicalIds: [],
   },
   pneumo: {
     kind: 'pneumo', name: 'ニューモ兄弟', motif: '肺炎球菌',
-    hp: 15, atk: 5, def: 0, evade: 0.05, speed: 42, wander: 18, sight: 80, exp: 7, group: 2, respawnSec: 25, money: 3, rare: { id: 'g_otoscope', chance: 0.02 },
+    hp: 15, atk: 5, def: 0, evade: 0.05, speed: 42, wander: 18, sight: 80, exp: 7, group: 2, respawnSec: 25, money: 3, rare: { id: 'g_otoscope', chance: 0.02 }, mat: { id: 'm_shell', chance: 0.25 },
     weak: { blade: 1.2, suction: 0.8 }, medicalIds: ['MED-AOM-02'],
   },
   hflu: {
     kind: 'hflu', name: 'ヘモフィ', motif: 'インフルエンザ菌（無莢膜型）',
-    hp: 9, atk: 3, def: 0, evade: 0.15, speed: 60, wander: 30, sight: 90, exp: 4, group: 3, respawnSec: 15, money: 2, rare: { id: 'g_otoscope', chance: 0.02 },
+    hp: 9, atk: 3, def: 0, evade: 0.15, speed: 60, wander: 30, sight: 90, exp: 4, group: 3, respawnSec: 15, money: 2, rare: { id: 'g_otoscope', chance: 0.02 }, mat: { id: 'm_feather', chance: 0.25 },
     weak: { blade: 0.9, suction: 1.5 }, medicalIds: ['MED-AOM-02'],
   },
   morax: {
     kind: 'morax', name: 'モラクセ姉妹', motif: 'モラクセラ・カタラーリス',
-    hp: 20, atk: 4, def: 1, evade: 0.05, speed: 36, wander: 16, sight: 80, exp: 7, group: 2, respawnSec: 25, money: 3, rare: { id: 'g_otoscope', chance: 0.02 },
+    hp: 20, atk: 4, def: 1, evade: 0.05, speed: 36, wander: 16, sight: 80, exp: 7, group: 2, respawnSec: 25, money: 3, rare: { id: 'g_otoscope', chance: 0.02 }, mat: { id: 'm_grain', chance: 0.25 },
     weak: { blade: 1.2, suction: 0.9 }, medicalIds: ['MED-AOM-02'],
   },
   // 中ボス（鼓膜の門）。数値は systems/boss.ts の BULGE にまとめている（設計レビュー21）
   bulge: {
     kind: 'bulge', name: BULGE.name, motif: '急性中耳炎（鼓膜の膨隆）',
-    hp: BULGE.hp, atk: BULGE.contactAtk, def: BULGE.defBase, evade: 0, speed: 0, wander: 0, sight: 0, exp: BULGE.exp, group: 1, respawnSec: 0, money: 100,
+    hp: BULGE.hp, atk: BULGE.contactAtk, def: BULGE.defBase, evade: 0, speed: 0, wander: 0, sight: 0, exp: BULGE.exp, group: 1, respawnSec: 0, money: 100, mat: { id: 'm_core', chance: 1 },
     weak: { blade: 1.0, suction: 1.0 }, medicalIds: ['MED-AOM-01', 'MED-AOM-03', 'MED-AOM-04'], size: BULGE.size, boss: true,
   },
 };
@@ -105,12 +106,14 @@ export interface ItemDef {
   id: string;
   name: string;
   desc: string;
-  heal?: number;
+  heal?: number; // 回復量（fullHeal なら全回復）
+  fullHeal?: boolean;
   price?: number; // 医療材料室での値段（研究費）
 }
 
 export const ITEMS: Record<string, ItemDef> = {
   i_onigiri: { id: 'i_onigiri', name: '当直のおにぎり', desc: 'HPを30回復する。当直室の定番', heal: 30, price: 15 },
+  i_onigiri_plus: { id: 'i_onigiri_plus', name: '当直のおにぎり（上）', desc: 'HPを全回復する。具だくさん（薬剤部の調合師と交換）', fullHeal: true },
 };
 
 /** 耳垢の塊（敵ではなく除去対象）。耳垢は本来、外耳道を守る生理的なもの */
@@ -145,6 +148,7 @@ export const GEARS: Record<string, GearDef> = {
   g_headlight: { id: 'g_headlight', name: '検査用ヘッドライト', slot: 'acc', motif: 'ヘッドライト', desc: '明かり＋16', price: 100, light: 16, medicalIds: [] },
   g_cotton: { id: 'g_cotton', name: '綿球のお守り', slot: 'acc', motif: '綿球', desc: '最大HP＋15（ホテリがまれに落とす）', maxHp: 15, medicalIds: [] },
   g_otoscope: { id: 'g_otoscope', name: '耳鏡のかけら', slot: 'acc', motif: '耳鏡', desc: 'クリティカル＋5%（起炎菌がまれに落とす）', crit: 0.05, medicalIds: [] },
+  g_shoes: { id: 'g_shoes', name: '院内シューズ', slot: 'acc', motif: '院内履き', desc: '移動速度＋10%（薬剤部の調合師と交換）', move: 0.1, medicalIds: [] },
   g_sheath: { id: 'g_sheath', name: '鼓膜切開刀のさや', slot: 'acc', motif: '鼓膜切開刀', desc: '膨隆の主に与えるダメージ＋20%（膨隆の主を倒すと手に入る）', bossDmg: 0.2, medicalIds: ['MED-AOM-04'] },
 };
 

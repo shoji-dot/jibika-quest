@@ -33,6 +33,9 @@ export interface EarAppData {
   money: number; // 研究費（設計レビュー24 F2）
   ownedGear: string[]; // 持っている防具・アクセサリー
   weaponPlus: Record<string, number>; // 武器の強化段階（F3）
+  materials: Record<string, number>; // 素材（設計レビュー31）
+  exchangeCount: Record<string, number>; // 交換した回数
+  buffs: { exp: number; speed: number }; // 時間で切れる効果の残り秒数
   skills: string[];
   areasVisited: string[];
   areasCleared: string[];
@@ -92,6 +95,9 @@ export function createNewSave(name: string, playerId: string, now: Date): SaveDa
         money: 0,
         ownedGear: [],
         weaponPlus: {},
+        materials: {},
+        exchangeCount: {},
+        buffs: { exp: 0, speed: 0 },
         skills: [],
         areasVisited: [],
         areasCleared: [],
@@ -145,6 +151,9 @@ export function migrate(raw: unknown): SaveData {
   if (migrateStats(ear)) ear.flags.statsReset = true;
   ear.ownedGear ??= [];
   ear.weaponPlus ??= {};
+  ear.materials ??= {}; // v0.2.3 で追加
+  ear.exchangeCount ??= {};
+  ear.buffs ??= { exp: 0, speed: 0 };
   d.schemaVersion = SCHEMA_VERSION;
   return d;
 }

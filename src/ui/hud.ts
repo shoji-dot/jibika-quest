@@ -3,6 +3,7 @@ import { WEAPONS } from '../data/gameData';
 import { expToNext, LEVEL_CAP } from '../systems/progression';
 import { bus, derived, ear, itemCount, store } from '../game/store';
 import { fmtNum } from '../systems/format';
+import { fmtTime } from '../systems/exchange';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -35,6 +36,12 @@ export function renderHud(): void {
   $('hud-name').textContent = store.data.series.name;
   $('hud-lv').textContent = `Lv${e.level}`;
   $('hud-hp').textContent = `${fmtNum(Math.ceil(e.hp))}/${fmtNum(d.maxHp)}`;
+  // 時間で切れる効果（設計レビュー31）
+  const bf: string[] = [];
+  if (e.buffs?.exp > 0) bf.push(`経験値×1.5 ${fmtTime(e.buffs.exp)}`);
+  if (e.buffs?.speed > 0) bf.push(`速さ＋25% ${fmtTime(e.buffs.speed)}`);
+  $('hud-buffs').hidden = bf.length === 0;
+  $('hud-buffs').textContent = bf.join('　');
   $('hud-hp-fill').style.width = `${Math.max(0, Math.min(100, (e.hp / d.maxHp) * 100))}%`;
   const need = expToNext(e.level);
   $('hud-exp-fill').style.width = e.level >= LEVEL_CAP ? '100%' : `${Math.min(100, (e.exp / need) * 100)}%`;

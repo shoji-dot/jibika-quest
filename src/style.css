@@ -208,3 +208,8 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
 
 /* v0.2.2：能力値の名前（処置力・幸運など）を1行に収める */
 .stat > span:first-child { white-space: nowrap; }
+
+/* v0.2.3：時間で切れる効果の残り時間（HP の下） */
+.hud-row.buffs { font-size: 11px; color: #c8f0b0; justify-content: flex-start; padding-top: 2px; }
+/* 交換に足りない素材 */
+.cost .short { color: #ff8a8a; }

@@ -1,9 +1,11 @@
 // メニュー（ステータス・装備・道具・セーブ・設定）
 import { GEARS, ITEMS, WEAPONS, gearLight } from '../data/gameData';
+import { EXCHANGES, MATERIALS } from '../data/materials';
+import { addBuff, exchangeBlock, payExchange } from '../systems/exchange';
 import { fmtNum } from '../systems/format';
 import { buyGear, enhanceWeapon, PLUS_ATK, PLUS_MAX, plusCost } from '../systems/equipment';
 import { equipmentLight, lightRadius } from '../systems/lighting';
-import { allocate, attackInterval, expToNext, LEVEL_CAP, STAT_KEYS, STAT_LABELS } from '../systems/progression';
+import { allocate, attackInterval, resetAllocation, expToNext, LEVEL_CAP, STAT_KEYS, STAT_LABELS } from '../systems/progression';
 import { decodeSaveCode, encodeSaveCode } from '../systems/save';
 import { bus, derived, ear, store } from '../game/store';
 import { writeSave } from '../game/storage';
@@ -20,7 +22,7 @@ const TABS: [Tab, string][] = [
 
 let tab: Tab = 'status';
 /** menu：通常のメニュー／shop：医療材料室／smith：器械の手入れ（設計レビュー24） */
-let mode: 'menu' | 'shop' | 'smith' = 'menu';
+let mode: 'menu' | 'shop' | 'smith' | 'exchange' = 'menu';
 let saveFn: () => Promise<void> = async () => {};
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -39,7 +41,7 @@ export function openMenu(): void {
   render();
 }
 
-function openShop(kind: 'shop' | 'smith'): void {
+function openShop(kind: 'shop' | 'smith' | 'exchange'): void {
   mode = kind;
   document.getElementById('menu')!.hidden = false;
   bus.emit('menuOpen');
@@ -58,9 +60,9 @@ function render(): void {
   if (mode !== 'menu') {
     el.innerHTML = `
       <button class="close-x" data-close aria-label="閉じる">✕</button>
-      <h2>${mode === 'shop' ? '医療材料室' : '器械の手入れ'}</h2>
+      <h2>${mode === 'shop' ? '医療材料室' : mode === 'smith' ? '器械の手入れ' : '薬剤部の調合師'}</h2>
       <div class="card"><div class="stat"><span>研究費</span><span class="v">${fmtNum(ear().money)}</span></div></div>
-      <div id="menu-body">${mode === 'shop' ? shopBody() : smithBody()}</div>`;
+      <div id="menu-body">${mode === 'shop' ? shopBody() : mode === 'smith' ? smithBody() : exchangeBody()}</div>`;
     el.querySelector('[data-close]')!.addEventListener('click', closeMenu);
     bindShop(el);
     return;
@@ -155,12 +157,16 @@ function body(): string {
     }
     case 'items': {
       const list = e.inventory.filter((i) => i.n > 0);
-      if (list.length === 0) return '<div class="card"><p>道具を持っていない。</p></div>';
-      return list.map((i) => {
+      const items = list.length === 0 ? '<div class="card"><p>道具を持っていない。</p></div>' : list.map((i) => {
         const it = ITEMS[i.id];
         return `<div class="card"><div class="row"><b>${esc(it?.name ?? i.id)}</b><span>×${i.n}</span><span class="spacer"></span>
           <button class="mini" data-use="${i.id}">使う</button></div><p>${esc(it?.desc ?? '')}</p></div>`;
       }).join('');
+      // 素材（設計レビュー31）
+      const mats = Object.values(MATERIALS).filter((m) => (e.materials[m.id] ?? 0) > 0);
+      const matHtml = mats.length === 0 ? '<div class="card"><p>素材を持っていない。敵を倒すと落とすことがある。</p></div>'
+        : `<div class="card">${mats.map((m) => `<div class="stat"><span>${esc(m.name)}</span><span class="note">${esc(m.desc)}</span><span class="v">${fmtNum(e.materials[m.id])}</span></div>`).join('')}</div>`;
+      return `<h3>道具</h3>${items}<h3>素材</h3>${matHtml}<p class="note">素材は集落の右下にいる「薬剤部の調合師」が交換してくれる。</p>`;
     }
     case 'save': {
       const when = new Date(store.data!.savedAt).toLocaleString('ja-JP');
@@ -190,7 +196,7 @@ function body(): string {
           <b>C：攻撃ボタン</b><p>「攻撃」ボタンを押している間だけ攻撃します。</p></div>
         <h3>この版について</h3>
         <div class="card">
-          <p>耳鼻科クエスト 試遊版 v0.2.2</p>
+          <p>耳鼻科クエスト 試遊版 v0.2.3</p>
           <p class="note">ドット絵・プログラムはすべて自作です（外部素材なし）。医学的な内容は監修中で、ゲーム上の演出は医学的事実と異なる場合があります。</p>
           <p class="note">PC：WASD/矢印で移動、J 攻撃、K 特殊、L 持替、I 道具</p>
         </div>`;
@@ -244,7 +250,7 @@ function bind(el: HTMLElement): void {
   );
   el.querySelectorAll<HTMLButtonElement>('[data-use]').forEach((b) =>
     b.addEventListener('click', () => {
-      bus.emit('action', 'item');
+      bus.emit('useItem', { id: b.dataset.use! });
       render();
     }),
   );
@@ -364,6 +370,9 @@ function bindShop(el: HTMLElement): void {
       bus.emit('hud');
     }),
   );
+  el.querySelectorAll<HTMLButtonElement>('[data-exchange]').forEach((b) =>
+    b.addEventListener('click', () => doExchange(b.dataset.exchange!)),
+  );
   el.querySelectorAll<HTMLButtonElement>('[data-enhance]').forEach((b) =>
     b.addEventListener('click', () => {
       const id = b.dataset.enhance!;
@@ -373,4 +382,55 @@ function bindShop(el: HTMLElement): void {
       bus.emit('hud');
     }),
   );
+}
+
+// ---------------- 薬剤部の調合師（設計レビュー31） ----------------
+
+function costText(x: (typeof EXCHANGES)[number]): string {
+  const e = ear();
+  const parts = Object.entries(x.cost.mats).map(([id, n]) => {
+    const have = e.materials[id] ?? 0;
+    return `<span class="${have >= n ? '' : 'short'}">${esc(MATERIALS[id].name)} ${have}/${n}</span>`;
+  });
+  if (x.cost.money > 0) parts.push(`<span class="${e.money >= x.cost.money ? '' : 'short'}">研究費 ${x.cost.money}</span>`);
+  return parts.join('・');
+}
+
+function exchangeBody(): string {
+  const e = ear();
+  const cards = EXCHANGES.map((x) => {
+    const block = exchangeBlock(e, x, (g) => e.ownedGear.includes(g));
+    const used = e.exchangeCount[x.id] ?? 0;
+    const limit = x.limit !== undefined ? `（あと ${Math.max(0, x.limit - used)} 回）` : '';
+    return `<div class="card"><div class="row"><b>${esc(x.name)}</b><span class="spacer"></span>
+      <button class="mini" data-exchange="${x.id}" ${block ? 'disabled' : ''}>交換</button></div>
+      <p>${esc(x.desc)}${limit}</p><p class="note cost">${costText(x)}</p></div>`;
+  }).join('');
+  return `<p>調合師「素材を持ってきてくれれば、役に立つものと換えてあげるよ」</p>${cards}
+    <p class="note">名前は医師の日常をモチーフにした演出です。実際の薬の効能を表すものではありません。</p>`;
+}
+
+function doExchange(id: string): void {
+  const e = ear();
+  const x = EXCHANGES.find((v) => v.id === id)!;
+  const block = exchangeBlock(e, x, (g) => e.ownedGear.includes(g));
+  if (block) {
+    toast(block, 'warn');
+    return;
+  }
+  payExchange(e, x);
+  const g = x.gain;
+  if (g.kind === 'statPoint') e.statPoints += 1;
+  else if (g.kind === 'respec') resetAllocation(e);
+  else if (g.kind === 'buff') addBuff(e.buffs, g.buff, g.sec);
+  else if (g.kind === 'gear') e.ownedGear.push(g.id);
+  else if (g.kind === 'item') {
+    const slot = e.inventory.find((v) => v.id === g.id);
+    if (slot) slot.n += 1;
+    else e.inventory.push({ id: g.id, n: 1 });
+  }
+  e.hp = Math.min(e.hp, derived().maxHp);
+  toast(`${x.name}と交換した`, 'good');
+  render();
+  bus.emit('hud');
 }
