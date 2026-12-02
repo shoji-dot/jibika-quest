@@ -22,7 +22,7 @@ export interface Events {
   /** メニューから道具を使う（v0.2.3） */
   useItem: { id: string };
   /** 医療材料室・器械の手入れを開く（設計レビュー24） */
-  shop: { kind: 'shop' | 'smith' | 'exchange' };
+  shop: { kind: 'shop' | 'smith' | 'exchange'; trader?: string };
   boss: { show: boolean; name?: string; hp?: number; max?: number; gauge?: number; incise?: boolean };
   cooldown: { special: number; specialMax: number };
   respawn: void;

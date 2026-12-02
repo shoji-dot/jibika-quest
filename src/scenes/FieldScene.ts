@@ -8,7 +8,8 @@ import { ARENA_BOTTOM, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERU
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearBonus } from '../systems/equipment';
 import { addMaterial, canRegrow, CERUMEN_REGROW_SEC, tickBuffs } from '../systems/exchange';
-import { BUFF_POWER, CERUMEN_MAT_CHANCE, MATERIALS } from '../data/materials';
+import { BUFF_POWER, CERUMEN_MAT_CHANCE, MATERIALS, TRADERS } from '../data/materials';
+import { registerMaterialIcons } from '../art/materialIcons';
 import { fmtNum } from '../systems/format';
 import { BULGE, BULGE_SUMMONS, bulgeDefense, canIncise, stepGauge, waveHits } from '../systems/boss';
 import { CERUMEN, ENEMIES, GEARS, ITEMS, WEAPONS, gearLight, type EnemyDef } from '../data/gameData';
@@ -61,7 +62,6 @@ const SWELL_SLOW = 0.55; // ホテリの「腫れ」を踏んだときの速度�
 // 集落の入口（扉の1つ下のタイルの上端あたり）
 const SHOP_DOOR = { x: 14 * TILE + 8, y: 126 * TILE + 2 }; // 器械室＝医療材料室
 const SMITH_DOOR = { x: 4 * TILE + 8, y: 126 * TILE + 2 }; // 診療所＝器械の手入れ
-const PHARMACIST = { x: 16 * TILE + 8, y: 132 * TILE + 8 }; // 薬剤部の調合師（設計レビュー31）
 
 export class FieldScene extends Phaser.Scene {
   private mapData!: MapData;
@@ -97,8 +97,7 @@ export class FieldScene extends Phaser.Scene {
   private nearProfessor = false;
   private onDesk = false;
   private atShop = false; // 医療材料室（器械室）の入口
-  private atPharmacist = false; // 薬剤部の調合師の近く
-  private pharmacist!: Phaser.Physics.Arcade.Image;
+  private atTrader: string | null = null; // 近くにいる交換 NPC
   private cerumenRegrow = new Map<number, number>(); // 取り除いた耳垢が戻るまでの残り秒数
   private atSmith = false; // 診療所の入口（器械の手入れ）
   private gateShown = false;
@@ -132,6 +131,7 @@ export class FieldScene extends Phaser.Scene {
   create(): void {
     if (!this.textures.exists('tiles')) registerArt(this);
     registerBossArt(this);
+    registerMaterialIcons(this);
     this.mapData = buildMap();
 
     // --- マップ ---
@@ -190,10 +190,21 @@ export class FieldScene extends Phaser.Scene {
     (this.professor.body as Phaser.Physics.Arcade.StaticBody).setSize(10, 8).setOffset(3, 8);
     this.physics.add.collider(this.player, this.professor);
 
-    // --- 薬剤部の調合師（設計レビュー31） ---
-    this.pharmacist = this.physics.add.staticImage(PHARMACIST.x, PHARMACIST.y, 'pharmacist');
-    (this.pharmacist.body as Phaser.Physics.Arcade.StaticBody).setSize(10, 8).setOffset(3, 8);
-    this.physics.add.collider(this.player, this.pharmacist);
+    // --- 交換できる NPC（設計レビュー31・34）。外耳道の NPC は通り抜けられる ---
+    for (const t of TRADERS) {
+      const x = t.tx * TILE + 8;
+      const y = t.ty * TILE + 8;
+      if (t.solid) {
+        const img = this.physics.add.staticImage(x, y, t.texture);
+        (img.body as Phaser.Physics.Arcade.StaticBody).setSize(10, 8).setOffset(3, 8);
+        this.physics.add.collider(this.player, img);
+        if (t.tint) img.setTint(t.tint);
+        img.setDepth(y);
+      } else {
+        const img = this.add.image(x, y, t.texture).setDepth(y);
+        if (t.tint) img.setTint(t.tint);
+      }
+    }
 
     // --- 耳垢の塊 ---
     this.cerumens = this.physics.add.staticGroup();
@@ -1300,6 +1311,24 @@ export class FieldScene extends Phaser.Scene {
   private gainMaterial(id: string, x: number, y: number): void {
     addMaterial(ear(), id);
     this.popNumber(x, y - 34, MATERIALS[id].name, '#c8f0b0');
+    // 素材の絵が飛び出し、主人公に吸い寄せられて消える（設計レビュー34 N1）
+    const ico = this.add.image(x, y, `mat_${id}`).setDepth(9500);
+    this.tweens.add({
+      targets: ico,
+      y: y - 18,
+      duration: 260,
+      ease: 'Quad.easeOut',
+      onComplete: () =>
+        this.tweens.add({
+          targets: ico,
+          x: { getEnd: () => this.player.x },
+          y: { getEnd: () => this.player.y - 6 },
+          scale: 0.5,
+          duration: 320,
+          ease: 'Quad.easeIn',
+          onComplete: () => ico.destroy(),
+        }),
+    });
   }
 
   /** 経験値の倍率（学会の抄録集の効果中は1.5倍） */
@@ -1366,12 +1395,18 @@ export class FieldScene extends Phaser.Scene {
       this.nearProfessor = false;
     }
     // 医療材料室（器械室の入口）と、器械の手入れ（診療所の入口）。設計レビュー24 F2・F3
-    const dPh = Phaser.Math.Distance.Between(p.x, p.y, PHARMACIST.x, PHARMACIST.y);
-    if (dPh < 26 && !this.atPharmacist) {
-      this.atPharmacist = true;
-      bus.emit('shop', { kind: 'exchange' });
-    } else if (dPh > 40) {
-      this.atPharmacist = false;
+    // 交換できる NPC（近づくと、その NPC の品が並ぶ画面が開く）
+    if (this.atTrader) {
+      const t = TRADERS.find((v) => v.id === this.atTrader)!;
+      if (Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) > 40) this.atTrader = null;
+    } else {
+      for (const t of TRADERS) {
+        if (Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < 26) {
+          this.atTrader = t.id;
+          bus.emit('shop', { kind: 'exchange', trader: t.id });
+          break;
+        }
+      }
     }
     const dShop = Phaser.Math.Distance.Between(p.x, p.y, SHOP_DOOR.x, SHOP_DOOR.y);
     if (dShop < 14 && !this.atShop) {

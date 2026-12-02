@@ -61,6 +61,10 @@ export const EXCHANGES: ExchangeDef[] = [
     cost: { mats: { m_feather: 10 }, money: 0 }, gain: { kind: 'gear', id: 'g_shoes' }, limit: 1,
   },
   {
+    id: 'x_onigiri', name: '当直のおにぎり', desc: 'HPを30回復する（道具）',
+    cost: { mats: {}, money: 15 }, gain: { kind: 'item', id: 'i_onigiri' },
+  },
+  {
     id: 'x_onigiri_plus', name: '当直のおにぎり（上）', desc: 'HPを全回復する（道具）',
     cost: { mats: { m_cerumen: 3 }, money: 0 }, gain: { kind: 'item', id: 'i_onigiri_plus' },
   },
@@ -70,3 +74,54 @@ export const EXCHANGES: ExchangeDef[] = [
 export const BUFF_POWER: Record<BuffKind, number> = { exp: 1.5, speed: 0.25 };
 /** 残り時間の上限（秒） */
 export const BUFF_MAX_SEC = 1800;
+
+// ---------------- 交換できる NPC（設計レビュー34） ----------------
+
+/** 素材を研究費に換えるときの値段（1つあたり）。膨隆の核は換えない */
+export const SELL_PRICE = 3;
+export const UNSELLABLE = ['m_core'];
+
+export interface TraderDef {
+  id: string;
+  name: string;
+  /** 絵（既存の絵に色をのせて区別する） */
+  texture: string;
+  tint?: number;
+  tx: number;
+  ty: number;
+  /** 扱う交換品（EXCHANGES の id）。回数の上限は NPC をまたいで共有 */
+  stock: string[];
+  /** 素材を研究費に換えられる */
+  sell?: boolean;
+  /** 主人公とぶつかる（集落の調合師だけ。外耳道の NPC は通り抜けられる） */
+  solid?: boolean;
+  greeting: string;
+}
+
+export const TRADERS: TraderDef[] = [
+  {
+    id: 't_pharmacist', name: '薬剤部の調合師', texture: 'pharmacist', tx: 16, ty: 132, solid: true,
+    stock: ['x_notebook', 'x_review', 'x_abstracts', 'x_candy', 'x_shoes', 'x_onigiri_plus'],
+    greeting: '調合師「素材を持ってきてくれれば、役に立つものと換えてあげるよ」',
+  },
+  {
+    id: 't_elder', name: '響きの民の長老', texture: 'hibiki0', tint: 0xffd27a, tx: 2, ty: 136, solid: true,
+    stock: [], sell: true,
+    greeting: '長老「余った素材は、わしが研究費に換えてやろう。村の研究のためにな」',
+  },
+  {
+    id: 't_hairwood', name: '毛の林の番人', texture: 'pharmacist', tint: 0xb8e6a0, tx: 17, ty: 103,
+    stock: ['x_abstracts', 'x_candy', 'x_onigiri'],
+    greeting: '番人「ここまで来て腹が減ったろう。集落まで戻らなくても、ここで換えていけ」',
+  },
+  {
+    id: 't_cleaner', name: '峡部の耳垢掃除屋', texture: 'pharmacist', tint: 0xe8c890, tx: 17, ty: 81,
+    stock: ['x_onigiri_plus', 'x_review'],
+    greeting: '掃除屋「耳垢のかたまりなら、いい物と換えてやるよ。この先は狭いからね」',
+  },
+  {
+    id: 't_watch', name: '骨部の見張り', texture: 'pharmacist', tint: 0xa8c8f0, tx: 14, ty: 72,
+    stock: ['x_notebook', 'x_shoes'],
+    greeting: '見張り「この先の骨部は皮膚が薄い。奥へ行く前に、しっかり鍛えていけ」',
+  },
+];

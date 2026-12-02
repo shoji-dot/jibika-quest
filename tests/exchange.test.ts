@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BUFF_MAX_SEC, EXCHANGES, MATERIALS } from '../src/data/materials';
+import { BUFF_MAX_SEC, EXCHANGES, MATERIALS, TRADERS, UNSELLABLE } from '../src/data/materials';
+import { T } from '../src/data/map';
 import { ENEMIES, GEARS, ITEMS } from '../src/data/gameData';
 import { addBuff, addMaterial, canRegrow, exchangeBlock, fmtTime, payExchange, tickBuffs } from '../src/systems/exchange';
 import { buildMap, ISTHMUS_CERUMEN_ROWS } from '../src/data/map';
@@ -71,5 +72,28 @@ describe('素材と交換（設計レビュー31）', () => {
     // 峡部以外は、いつでも戻る
     const other = c.findIndex((v) => !(ISTHMUS_CERUMEN_ROWS as readonly number[]).includes(v.ty));
     expect(canRegrow(other, c, isRemoved, ISTHMUS_CERUMEN_ROWS)).toBe(true);
+  });
+
+  it('交換できる NPC（設計レビュー34）：品は実在し、床の上に立ち、耳垢と重ならない', () => {
+    const m = buildMap();
+    const ce = new Set(m.cerumen.map((c) => `${c.tx},${c.ty}`));
+    const floors = [T.SKIN_FLOOR, T.BONE_FLOOR, T.HAIR, T.VILLAGE_FLOOR] as number[];
+    expect(TRADERS.length).toBe(5);
+    for (const t of TRADERS) {
+      for (const id of t.stock) expect(EXCHANGES.find((x) => x.id === id)).toBeDefined();
+      expect(floors).toContain(m.tiles[t.ty][t.tx]);
+      expect(ce.has(`${t.tx},${t.ty}`)).toBe(false);
+    }
+    expect(TRADERS.filter((t) => t.sell).map((t) => t.id)).toEqual(['t_elder']);
+    expect(UNSELLABLE).toContain('m_core');
+  });
+  it('研修の手帳の回数の上限は、どの NPC で交換しても共通', () => {
+    const s = st();
+    s.money = 9999;
+    for (const m of ['m_heat', 'm_shell', 'm_feather', 'm_grain']) addMaterial(s, m, 100);
+    // 調合師で3回、見張りで2回 → 合わせて5回で上限
+    for (let i = 0; i < 5; i++) payExchange(s, x('x_notebook'));
+    expect(exchangeBlock(s, x('x_notebook'))).toBe('これ以上は交換できない');
+    expect(TRADERS.filter((t) => t.stock.includes('x_notebook')).length).toBe(2);
   });
 });

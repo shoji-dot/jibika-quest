@@ -213,3 +213,6 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
 .hud-row.buffs { font-size: 11px; color: #c8f0b0; justify-content: flex-start; padding-top: 2px; }
 /* 交換に足りない素材 */
 .cost .short { color: #ff8a8a; }
+
+/* v0.2.4：素材の小さな絵 */
+.mat-ico { width: 18px; height: 18px; image-rendering: pixelated; vertical-align: -4px; margin-right: 4px; }
