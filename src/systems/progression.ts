@@ -92,7 +92,7 @@ export interface Derived {
   def: number;
   res: number; // 抵抗力（特殊な攻撃への強さ）
   mag: number; // 処置力
-  maxSp: number; // 処置ポイントの最大値（魔法は v0.2.4 から）
+  maxSp: number; // 処置ポイントの最大値（魔法は v0.2.5 から）
   aspdMul: number; // 攻撃の速さの倍率（1以上）
   speed: number; // px/秒
   crit: number; // 0〜1

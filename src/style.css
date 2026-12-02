@@ -216,3 +216,35 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
 
 /* v0.2.4：素材の小さな絵 */
 .mat-ico { width: 18px; height: 18px; image-rendering: pixelated; vertical-align: -4px; margin-right: 4px; }
+
+/* v0.2.5：処置ポイントのバーと魔法の枠（設計レビュー37） */
+.bars { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bars .bar { flex: none; }
+.bar.sp { height: 11px; }
+.bar.sp i { background: linear-gradient(#8ac8ff, #3a7ad8); }
+.bar.sp span { font-size: 9px; line-height: 9px; }
+#magic {
+  position: absolute; right: calc(12px + var(--safe-right)); bottom: calc(80px + var(--safe-bottom));
+  display: flex; gap: 10px; pointer-events: none;
+}
+.mbtn {
+  position: relative; width: 48px; height: 48px; padding: 0; border-radius: 50%; pointer-events: auto;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  background: rgba(30,56,104,0.62); border: 2px solid rgba(130,184,255,0.8); touch-action: none; overflow: hidden;
+  text-shadow: 0 1px 2px #000; --cd: 0;
+}
+.mbtn::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(rgba(0,0,0,0.62) calc(var(--cd) * 360deg), transparent 0);
+}
+.mbtn .mname { font-size: 12px; font-weight: 700; line-height: 1.1; }
+.mbtn .mcost { font-size: 9px; color: #b8dcff; line-height: 1.1; }
+.mbtn.pressed { background: rgba(50,90,150,0.85); transform: translateY(1px); }
+.mbtn.dim { opacity: 0.5; }
+.mbtn.empty { opacity: 0.3; border-style: dashed; }
+/* 魔法の枠があるときは、ボスの表示をその上へ */
+#controls.has-magic #boss-bar { bottom: calc(138px + var(--safe-bottom)); }
+/* メニューの魔法タブ：枠を選ぶボタン */
+.slot-btns { display: flex; gap: 6px; margin-top: 8px; }
+.slot-btns .mini.on { border-color: var(--accent); color: var(--accent); }
+.card.locked { opacity: 0.55; }

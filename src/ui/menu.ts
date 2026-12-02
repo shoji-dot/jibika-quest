@@ -11,11 +11,13 @@ import { decodeSaveCode, encodeSaveCode } from '../systems/save';
 import { bus, derived, ear, store } from '../game/store';
 import { writeSave } from '../game/storage';
 import { toast } from './hud';
+import { learnSpell, setSlot, SLOT_COUNT, SPELL_IDS, SPELLS, spRegen, type SpellId } from '../systems/magic';
 
-type Tab = 'status' | 'equip' | 'items' | 'save' | 'settings';
+type Tab = 'status' | 'equip' | 'magic' | 'items' | 'save' | 'settings';
 const TABS: [Tab, string][] = [
   ['status', 'ステータス'],
   ['equip', '装備'],
+  ['magic', '魔法'],
   ['items', '道具'],
   ['save', 'セーブ'],
   ['settings', '設定'],
@@ -160,6 +162,33 @@ function body(): string {
         <h3>アクセサリー（2つまで）</h3>${accs.length ? accs.map(gearCard).join('') : '<div class="card"><p>持っていない。器械室で買えるほか、敵がまれに落とす。</p></div>'}
         <p class="note">ゲーム上の効果は演出で、実際の器具・材料の性能を表すものではありません。医学的な説明は監修のうえ追加します。</p>`;
     }
+    case 'magic': {
+      // 魔法（設計レビュー37）：覚えた魔法を枠1〜3にセットする
+      const slotLine = e.magicSlots
+        .map((id, i) => `<div class="stat"><span>枠${i + 1}</span><span class="v">${id ? esc(SPELLS[id].name) : '—'}</span></div>`)
+        .join('');
+      const cards = SPELL_IDS.map((id) => {
+        const sp = SPELLS[id];
+        const known = e.skills.includes(id);
+        const btns = known
+          ? `<div class="slot-btns">${Array.from({ length: SLOT_COUNT }, (_, i) =>
+              `<button class="mini ${e.magicSlots[i] === id ? 'on' : ''}" data-slot="${i}" data-spell="${id}">枠${i + 1}</button>`).join('')}</div>`
+          : '';
+        return `<div class="card ${known ? '' : 'locked'}">
+          <div class="row"><b>${esc(sp.name)}</b><span class="spacer"></span><span>${known ? `処置ポイント ${sp.cost}・待ち ${sp.cooldown}秒` : '未習得'}</span></div>
+          ${known ? `<p>ゲーム効果：${esc(sp.desc)}</p>
+          <p>モチーフ：${esc(sp.motif)}</p>
+          <p class="note">医学的な説明は監修のうえ追加します（台帳 ${esc(sp.ledger)}）。</p>` : `<p>覚え方：${esc(sp.learn)}</p>`}
+          ${btns}</div>`;
+      }).join('');
+      return `<div class="card">
+          <div class="stat"><span>処置ポイント</span><span class="v">${fmtNum(Math.floor(e.sp))} / ${fmtNum(d.maxSp)}</span></div>
+          <div class="stat"><span>回復</span><span class="v">毎秒 ${spRegen(d.mag).toFixed(1)}</span></div>
+          ${slotLine}</div>
+        <p class="note">枠のボタンを押すとセットします。同じ枠をもう一度押すと外します。魔法は右下の丸いボタンで使います（PC：1・2・3キー）。</p>
+        ${cards}
+        <p class="note">ゲーム上の効果は演出で、実際の器具の性能を表すものではありません。</p>`;
+    }
     case 'items': {
       const list = e.inventory.filter((i) => i.n > 0);
       const items = list.length === 0 ? '<div class="card"><p>道具を持っていない。</p></div>' : list.map((i) => {
@@ -201,9 +230,9 @@ function body(): string {
           <b>C：攻撃ボタン</b><p>「攻撃」ボタンを押している間だけ攻撃します。</p></div>
         <h3>この版について</h3>
         <div class="card">
-          <p>耳鼻科クエスト 試遊版 v0.2.4</p>
+          <p>耳鼻科クエスト 試遊版 v0.2.5</p>
           <p class="note">ドット絵・プログラムはすべて自作です（外部素材なし）。医学的な内容は監修中で、ゲーム上の演出は医学的事実と異なる場合があります。</p>
-          <p class="note">PC：WASD/矢印で移動、J 攻撃、K 特殊、L 持替、I 道具</p>
+          <p class="note">PC：WASD/矢印で移動、J 攻撃、K 特殊、L 持替、I 道具、1・2・3 魔法</p>
         </div>`;
     }
   }
@@ -251,6 +280,13 @@ function bind(el: HTMLElement): void {
       if (eq.acc1 === id) eq.acc1 = null;
       if (eq.acc2 === id) eq.acc2 = null;
       afterGearChange();
+    }),
+  );
+  el.querySelectorAll<HTMLButtonElement>('[data-slot]').forEach((b) =>
+    b.addEventListener('click', () => {
+      setSlot(ear().magicSlots, Number(b.dataset.slot), b.dataset.spell as SpellId);
+      render();
+      bus.emit('hud');
     }),
   );
   el.querySelectorAll<HTMLButtonElement>('[data-use]').forEach((b) =>
@@ -425,7 +461,7 @@ function exchangeBody(): string {
   const stock = EXCHANGES.filter((x) => t.stock.includes(x.id));
   const sell = t.sell ? sellBody() : '';
   const cards = stock.map((x) => {
-    const block = exchangeBlock(e, x, (g) => e.ownedGear.includes(g));
+    const block = exchangeBlock(e, x, (g) => e.ownedGear.includes(g), (sp) => e.skills.includes(sp));
     const used = e.exchangeCount[x.id] ?? 0;
     const limit = x.limit !== undefined ? `（あと ${Math.max(0, x.limit - used)} 回）` : '';
     return `<div class="card"><div class="row"><b>${esc(x.name)}</b><span class="spacer"></span>
@@ -452,7 +488,7 @@ function sellBody(): string {
 function doExchange(id: string): void {
   const e = ear();
   const x = EXCHANGES.find((v) => v.id === id)!;
-  const block = exchangeBlock(e, x, (g) => e.ownedGear.includes(g));
+  const block = exchangeBlock(e, x, (g) => e.ownedGear.includes(g), (sp) => e.skills.includes(sp));
   if (block) {
     toast(block, 'warn');
     return;
@@ -463,13 +499,14 @@ function doExchange(id: string): void {
   else if (g.kind === 'respec') resetAllocation(e);
   else if (g.kind === 'buff') addBuff(e.buffs, g.buff, g.sec);
   else if (g.kind === 'gear') e.ownedGear.push(g.id);
+  else if (g.kind === 'spell') learnSpell(e.skills, e.magicSlots, g.id);
   else if (g.kind === 'item') {
     const slot = e.inventory.find((v) => v.id === g.id);
     if (slot) slot.n += 1;
     else e.inventory.push({ id: g.id, n: 1 });
   }
   e.hp = Math.min(e.hp, derived().maxHp);
-  toast(`${x.name}と交換した`, 'good');
+  toast(g.kind === 'spell' ? `魔法「${SPELLS[g.id].name}」を覚えた！（メニューの「魔法」で枠を選べます）` : `${x.name}と交換した`, 'good');
   render();
   bus.emit('hud');
 }

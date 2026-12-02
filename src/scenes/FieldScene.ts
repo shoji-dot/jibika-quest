@@ -18,6 +18,10 @@ import { pixelZoom } from '../systems/view';
 import { attackCandidates, calcDamage, contactDamage, hitChance, nearestInRange, overhang, rollHit } from '../systems/combat';
 import { addExp, attackInterval, MAG_SPECIAL_PER_POINT } from '../systems/progression';
 import { facingFrom, type Facing } from '../systems/input';
+import {
+  CAUTERY_RADIUS, CAUTERY_RANGE, CAUTERY_SEC, CAUTERY_TICK, castBlock, INCISED_MULT, INCISED_SEC, INCISION_HALF_ANGLE,
+  INCISION_LEVEL, INCISION_RADIUS, inCone, learnSpell, SPELLS, spellPower, spRegen, type SpellId,
+} from '../systems/magic';
 import { addItem, bus, derived, ear, itemCount, progress, store } from '../game/store';
 import { writeSave } from '../game/storage';
 
@@ -34,6 +38,17 @@ interface EnemyState {
   stun: number;
   enraged: boolean;
   dropT: number; // ホテリの「腫れ」を残す間隔
+  incisedT: number; // 魔法「切開線」の「切開」の状態の残り秒数（受けるダメージ＋25%。設計レビュー37）
+  regenBlockT: number; // 魔法「焼灼」で再生が止まっている残り秒数（再生する敵は第2章から）
+}
+
+/** 魔法「焼灼」の円（設計レビュー37） */
+interface Burn {
+  x: number;
+  y: number;
+  t: number; // 残り秒数
+  tick: number; // 次にダメージを与えるまでの秒数
+  g: Phaser.GameObjects.Graphics;
 }
 
 interface CerumenState {
@@ -123,6 +138,10 @@ export class FieldScene extends Phaser.Scene {
   private buffT = 0;
   private buffShown = false;
   private unsubs: (() => void)[] = [];
+  // 魔法（設計レビュー37）
+  private spellCd: Record<SpellId, number> = { incision: 0, cautery: 0 };
+  private burns: Burn[] = [];
+  private markG!: Phaser.GameObjects.Graphics; // 「切開」の状態の印
 
   constructor() {
     super('field');
@@ -294,12 +313,17 @@ export class FieldScene extends Phaser.Scene {
 
     // --- 入力 ---
     const kb = this.input.keyboard!;
-    this.keys = kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,J,K,L,I') as Record<string, Phaser.Input.Keyboard.Key>;
+    this.keys = kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,J,K,L,I,ONE,TWO,THREE') as Record<string, Phaser.Input.Keyboard.Key>;
     this.keys.J.on('down', () => (this.attackHeld = true));
     this.keys.J.on('up', () => (this.attackHeld = false));
     this.keys.K.on('down', () => this.useSpecial());
     this.keys.L.on('down', () => this.swapWeapon());
     this.keys.I.on('down', () => this.useItem());
+    // 魔法の枠1〜3（PC）
+    this.keys.ONE.on('down', () => this.cast(0));
+    this.keys.TWO.on('down', () => this.cast(1));
+    this.keys.THREE.on('down', () => this.cast(2));
+    this.markG = this.add.graphics().setDepth(9997);
 
     this.unsubs.push(
       bus.on('input', (v) => this.stick.set(v.stickX, v.stickY)),
@@ -312,6 +336,7 @@ export class FieldScene extends Phaser.Scene {
         else if (a === 'incise') this.incise();
       }),
       bus.on('useItem', (u) => this.useItem(u.id)),
+      bus.on('cast', (c) => this.cast(c.slot)),
       bus.on('respawn', () => this.respawn()),
       bus.on('menuOpen', () => this.scene.pause()),
       bus.on('menuClose', () => this.scene.resume()),
@@ -356,6 +381,7 @@ export class FieldScene extends Phaser.Scene {
     this.attackCd = Math.max(0, this.attackCd - dt);
     this.specialCd = Math.max(0, this.specialCd - dt);
     this.invuln = Math.max(0, this.invuln - dt);
+    this.updateMagic(dt);
 
     this.movePlayer(dt);
     this.updateRegion(false);
@@ -386,6 +412,7 @@ export class FieldScene extends Phaser.Scene {
     if (this.hudT > 0.1) {
       this.hudT = 0;
       bus.emit('cooldown', { special: this.specialCd, specialMax: this.weapon().special.cooldown });
+      this.emitMagicUi();
       this.emitBossUi();
     }
     // 時間で切れる効果があるときは、残り時間の表示を1秒ごとに更新する
@@ -565,22 +592,33 @@ export class FieldScene extends Phaser.Scene {
     const r = calcDamage({
       atk: dv.atk,
       // 「鼓膜切開刀のさや」を装備していると膨隆の主へのダメージが増える
-      weaponMult: w.mult * multScale * (vuln ? BULGE.vulnMult : 1) * (isBoss ? 1 + gearBonus(ear().equipment, GEARS).bossDmg : 1),
+      weaponMult:
+        w.mult * multScale * (vuln ? BULGE.vulnMult : 1) * (isBoss ? 1 + gearBonus(ear().equipment, GEARS).bossDmg : 1) *
+        (st.incisedT > 0 ? INCISED_MULT : 1),
       typeMult: st.def.weak[w.type] ?? 1,
       critRate: dv.crit,
       // 膨隆の主の防御は膨隆ゲージで変わる（切開後に弱っている間は0）
       targetDef: isBoss ? bulgeDefense(this.gauge, vuln) : st.def.def,
       rng: Math.random,
     });
-    st.hp -= r.amount;
+    // ノックバック（吸引は手前に引く）。ボスは動かない
+    this.applyHit(s, r.amount, r.crit, '#ffffff', w.type === 'suction' ? -70 : 110);
+  }
+
+  /**
+   * ダメージを与えたあとの共通の処理（数字・ノックバック・光る・倒れる）。
+   * 通常の攻撃・特殊技・魔法で共通（v0.2.5 で hitEnemy から切り出した。動きは同じ）
+   */
+  private applyHit(s: Sprite, amount: number, crit: boolean, color: string, push: number): void {
+    const st = s.getData('st') as EnemyState;
+    const isBoss = !!st.def.boss;
+    st.hp -= amount;
     // ボスは数字を当たった場所（主人公に近い縁）に出す
     const nx = isBoss ? (s.x + this.player.x) / 2 : s.x;
     const ny = isBoss ? Math.max(s.y + 10, this.player.y - 18) : s.y - 8;
-    this.popNumber(nx, ny, r.crit ? `${fmtNum(r.amount)}!` : fmtNum(r.amount), r.crit ? '#ffe066' : '#ffffff');
-    if (!isBoss) {
-      // ノックバック（吸引は手前に引く）。ボスは動かない
+    this.popNumber(nx, ny, crit ? `${fmtNum(amount)}!` : fmtNum(amount), crit ? '#ffe066' : color);
+    if (!isBoss && push !== 0) {
       const dir = new Phaser.Math.Vector2(s.x - this.player.x, s.y - this.player.y).normalize();
-      const push = w.type === 'suction' ? -70 : 110;
       (s.body as Body).setVelocity(dir.x * push, dir.y * push);
       st.stun = 0.18;
     }
@@ -684,6 +722,163 @@ export class FieldScene extends Phaser.Scene {
     bus.emit('hud');
   }
 
+  // ---------------- 魔法（v0.2.5：設計レビュー37） ----------------
+
+  /** 処置ポイントの回復・待ち時間・切開の状態・焼灼の円を進める */
+  private updateMagic(dt: number): void {
+    const e = ear();
+    const dv = derived();
+    e.sp = Math.min(dv.maxSp, e.sp + spRegen(dv.mag) * dt);
+    for (const k of Object.keys(this.spellCd) as SpellId[]) this.spellCd[k] = Math.max(0, this.spellCd[k] - dt);
+    // 「切開」の状態の残り時間と印
+    this.markG.clear();
+    for (const t of this.targets()) {
+      const st = t.getData('st') as EnemyState;
+      st.regenBlockT = Math.max(0, st.regenBlockT - dt);
+      if (st.incisedT <= 0) continue;
+      st.incisedT = Math.max(0, st.incisedT - dt);
+      // 印：敵の上（ボスは主人公に近い下の縁）に赤い短い線
+      const big = (st.def.size ?? 16) > 16;
+      const mx = big ? Phaser.Math.Clamp(this.player.x, t.x - 30, t.x + 30) : t.x;
+      const my = big ? t.y + 18 : t.y - 11;
+      this.markG.lineStyle(1.5, 0xff4a5a, 0.9);
+      this.markG.lineBetween(mx - 4, my + 1, mx + 4, my - 1);
+    }
+    this.updateBurns(dt);
+  }
+
+  /** 枠 slot の魔法を使う */
+  private cast(slot: number): void {
+    if (this.dead) return;
+    const e = ear();
+    const id = e.magicSlots[slot];
+    if (!id) return;
+    const def = SPELLS[id];
+    const block = castBlock(e.sp, this.spellCd[id], def);
+    if (block) {
+      if (block !== 'まだ使えない') bus.emit('toast', { text: block, kind: 'warn' });
+      return;
+    }
+    if (id === 'incision' && !this.castIncision()) return;
+    if (id === 'cautery' && !this.castCautery()) return;
+    e.sp -= def.cost;
+    this.spellCd[id] = def.cooldown;
+    this.emitMagicUi();
+  }
+
+  /** 魔法の当たり：必中。魔法の強さ×倍率で、敵の防御は割合で効く（攻撃と同じ計算） */
+  private spellHit(s: Sprite, mult: number, push: number): void {
+    if (!s.active) return;
+    const st = s.getData('st') as EnemyState;
+    if (st.hp <= 0) return;
+    const e = ear();
+    const isBoss = !!st.def.boss;
+    const vuln = isBoss && this.vulnT > 0;
+    const pow = spellPower(e.level, derived().mag);
+    const r = calcDamage({
+      atk: pow,
+      weaponMult:
+        mult * (vuln ? BULGE.vulnMult : 1) * (isBoss ? 1 + gearBonus(e.equipment, GEARS).bossDmg : 1) *
+        (st.incisedT > 0 ? INCISED_MULT : 1),
+      typeMult: 1,
+      critRate: derived().crit,
+      targetDef: isBoss ? bulgeDefense(this.gauge, vuln) : st.def.def,
+      rng: Math.random,
+    });
+    this.applyHit(s, r.amount, r.crit, '#9ad8ff', push);
+  }
+
+  /** 切開線：向いている方向の扇形。近くに敵がいれば、その方を向いてから切る。何も使わなかったら false */
+  private castIncision(): boolean {
+    const px = this.player.x;
+    const py = this.player.y;
+    const near = nearestInRange(px, py, INCISION_RADIUS, this.attackTargets(INCISION_RADIUS), this.enemyExtra);
+    if (near) {
+      this.facing.set(near.x - px, near.y - py).normalize();
+      this.dir = facingFrom(this.facing.x, this.facing.y, this.dir, 0);
+      this.applyDirSprite(this.player.anims.isPlaying);
+    }
+    // 見た目：扇形の弧を2本、外へ広がりながら消える
+    const ang = Math.atan2(this.facing.y, this.facing.x);
+    const g = this.add.graphics().setDepth(9999).setPosition(px, py);
+    g.lineStyle(2, 0xe8f4ff, 0.95);
+    g.beginPath();
+    g.arc(0, 0, INCISION_RADIUS * 0.75, ang - INCISION_HALF_ANGLE, ang + INCISION_HALF_ANGLE);
+    g.strokePath();
+    g.lineStyle(1, 0x9ad8ff, 0.8);
+    g.beginPath();
+    g.arc(0, 0, INCISION_RADIUS, ang - INCISION_HALF_ANGLE, ang + INCISION_HALF_ANGLE);
+    g.strokePath();
+    this.tweens.add({ targets: g, alpha: 0, scale: 1.15, duration: 260, onComplete: () => g.destroy() });
+    for (const t of this.targets()) {
+      if (!inCone(px, py, this.facing.x, this.facing.y, t.x, t.y, INCISION_RADIUS, INCISION_HALF_ANGLE, this.enemyExtra(t))) continue;
+      const st = t.getData('st') as EnemyState;
+      this.spellHit(t, SPELLS.incision.mult, 80);
+      if (t.active) st.incisedT = INCISED_SEC;
+    }
+    return true;
+  }
+
+  /** 焼灼：一番近い敵（射程80）の足元に円を出す。敵がいなければ使わない */
+  private castCautery(): boolean {
+    const px = this.player.x;
+    const py = this.player.y;
+    const t = nearestInRange(px, py, CAUTERY_RANGE, this.attackTargets(CAUTERY_RANGE), this.enemyExtra);
+    if (!t) {
+      bus.emit('toast', { text: '近くに焼く相手がいない' });
+      return false;
+    }
+    // ボスは主人公に近い縁に出す（大きい敵の中心は遠いため）
+    const st = t.getData('st') as EnemyState;
+    const big = (st.def.size ?? 16) > 16;
+    const x = big ? Phaser.Math.Clamp(px, t.x - 30, t.x + 30) : t.x;
+    const y = big ? t.y + 18 : t.y;
+    const g = this.add.graphics().setDepth(3);
+    this.burns.push({ x, y, t: CAUTERY_SEC, tick: 0, g });
+    return true;
+  }
+
+  private updateBurns(dt: number): void {
+    for (const b of this.burns) {
+      b.t -= dt;
+      b.tick -= dt;
+      // 見た目：ゆらめく橙の円
+      const flick = 0.25 + 0.1 * Math.sin(this.time.now / 60);
+      b.g.clear();
+      b.g.fillStyle(0xff8a3a, flick * Math.min(1, b.t / 0.4));
+      b.g.fillCircle(b.x, b.y, CAUTERY_RADIUS);
+      b.g.lineStyle(1, 0xffd27a, 0.7 * Math.min(1, b.t / 0.4));
+      b.g.strokeCircle(b.x, b.y, CAUTERY_RADIUS);
+      if (b.tick <= 0 && b.t > 0) {
+        b.tick = CAUTERY_TICK;
+        for (const s of this.targets()) {
+          const d = Math.hypot(s.x - b.x, s.y - b.y);
+          if (d - this.enemyExtra(s) > CAUTERY_RADIUS) continue;
+          const st = s.getData('st') as EnemyState;
+          st.regenBlockT = CAUTERY_TICK + 0.1; // 円の中にいる間は再生が止まる
+          this.spellHit(s, SPELLS.cautery.mult, 0);
+        }
+        this.puff(b.x + (Math.random() - 0.5) * CAUTERY_RADIUS, b.y + (Math.random() - 0.5) * CAUTERY_RADIUS, 0xffb060);
+      }
+    }
+    for (const b of this.burns.filter((v) => v.t <= 0)) b.g.destroy();
+    this.burns = this.burns.filter((v) => v.t > 0);
+  }
+
+  private clearBurns(): void {
+    for (const b of this.burns) b.g.destroy();
+    this.burns = [];
+  }
+
+  private emitMagicUi(): void {
+    const e = ear();
+    bus.emit('magic', {
+      sp: e.sp,
+      maxSp: derived().maxSp,
+      cds: e.magicSlots.map((id) => (id ? this.spellCd[id] / SPELLS[id].cooldown : 0)),
+    });
+  }
+
   private useItem(prefer?: string): void {
     if (this.dead) return;
     // ふつうのおにぎりを先に使い、なければ（上）を使う。メニューからは選んだ道具を使う
@@ -725,6 +920,8 @@ export class FieldScene extends Phaser.Scene {
         stun: 0,
         enraged: false,
         dropT: 2 + Math.random() * 2,
+        incisedT: 0,
+        regenBlockT: 0,
       } satisfies EnemyState);
       // ぷるぷる動く
       this.tweens.add({
@@ -848,7 +1045,9 @@ export class FieldScene extends Phaser.Scene {
     if (gained > 0) {
       const e = ear();
       e.hp = derived().maxHp; // レベルアップで全回復
+      e.sp = derived().maxSp;
       bus.emit('levelUp', { level: e.level });
+      this.hintIncision();
     }
     // 素材（設計レビュー31）
     if (st.def.mat && Math.random() < st.def.mat.chance * derived().dropMul) this.gainMaterial(st.def.mat.id, s.x, s.y);
@@ -935,6 +1134,8 @@ export class FieldScene extends Phaser.Scene {
       s.destroy();
     }
     this.groupSpawn.forEach((sp, gi) => this.spawnGroup(gi, sp));
+    this.clearBurns();
+    e.sp = derived().maxSp;
     this.resetBoss();
     this.cameras.main.flash(300, 255, 255, 255);
     bus.emit('hud');
@@ -992,6 +1193,8 @@ export class FieldScene extends Phaser.Scene {
       stun: 0,
       enraged: false,
       dropT: 0,
+      incisedT: 0,
+      regenBlockT: 0,
     } satisfies EnemyState);
     this.boss = b;
     this.physics.add.collider(this.player, b, () => this.onTouchEnemy(b));
@@ -1237,6 +1440,7 @@ export class FieldScene extends Phaser.Scene {
     this.popNumber(BOSS_X, BOSS_Y + 30, `EXP+${fmtNum(ENEMIES.bulge.exp)}`, '#9fd8ff');
     if (gained > 0) {
       e.hp = derived().maxHp;
+      e.sp = derived().maxSp;
       bus.emit('levelUp', { level: e.level });
     }
     if (!e.bestiary.includes('bulge')) e.bestiary.push('bulge');
@@ -1427,6 +1631,7 @@ export class FieldScene extends Phaser.Scene {
     if (dDesk < 20 && !this.onDesk) {
       this.onDesk = true;
       ear().hp = derived().maxHp;
+      ear().sp = derived().maxSp; // 処置ポイントも満タン（設計レビュー37 O1）
       void this.save(true);
       bus.emit('hud');
     } else if (dDesk > 36) {
@@ -1453,9 +1658,43 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
+  /** Lv3 になったら、教授が切開線を教えてくれることを知らせる（1回だけ） */
+  private hintIncision(): void {
+    const e = ear();
+    if (e.level < INCISION_LEVEL || e.skills.includes('incision') || e.flags.incisionHint) return;
+    e.flags.incisionHint = true;
+    bus.emit('toast', { text: '教授が新しい技を教えてくれるらしい。集落の診療所へ', kind: 'good' });
+  }
+
+  /** 教授が魔法「切開線」を教える（Lv3 以上。設計レビュー37 O4） */
+  private teachIncision(): void {
+    const e = ear();
+    bus.emit('dialog', {
+      speaker: '教授',
+      lines: [
+        'だいぶ腕が上がってきたな。そろそろ剪刀の使い方を教えよう。',
+        '剪刀、つまり手術用のはさみだ。',
+        'この世界では、振るえば目の前を扇形に切り払える。切られた相手はしばらく傷つきやすくなる。',
+        '魔法は処置ポイントを使う。ポイントは時間で戻るし、机に触れれば満タンだ。',
+      ],
+      onClose: () => {
+        if (learnSpell(e.skills, e.magicSlots, 'incision')) {
+          e.sp = derived().maxSp;
+          bus.emit('toast', { text: '魔法「切開線」を覚えた！（右下の丸いボタン）', kind: 'good' });
+          bus.emit('hud');
+          void this.save(false);
+        }
+      },
+    });
+  }
+
   private professorTalk(): void {
     const e = ear();
     if (!e.flags.intro) return;
+    if (e.level >= INCISION_LEVEL && !e.skills.includes('incision')) {
+      this.teachIncision();
+      return;
+    }
     let lines: string[];
     if (e.flags.bulgeDefeated) {
       lines = ['よく膨隆の主を鎮めたな。', 'だが、鼓膜の上の方のへこみ……あれは放っておけない。手術の準備を進めている。'];

@@ -9,9 +9,15 @@ export interface ExchangeState {
 }
 
 /** 交換できない理由（できるなら null） */
-export function exchangeBlock(s: ExchangeState, x: ExchangeDef, owned?: (gearId: string) => boolean): string | null {
+export function exchangeBlock(
+  s: ExchangeState,
+  x: ExchangeDef,
+  owned?: (gearId: string) => boolean,
+  knows?: (spellId: string) => boolean,
+): string | null {
   if (x.limit !== undefined && (s.exchangeCount[x.id] ?? 0) >= x.limit) return 'これ以上は交換できない';
   if (x.gain.kind === 'gear' && owned?.(x.gain.id)) return 'もう持っている';
+  if (x.gain.kind === 'spell' && knows?.(x.gain.id)) return 'もう覚えている';
   for (const [id, n] of Object.entries(x.cost.mats)) if ((s.materials[id] ?? 0) < n) return '素材が足りない';
   if (s.money < x.cost.money) return '研究費が足りない';
   return null;

@@ -4,6 +4,7 @@ import { expToNext, LEVEL_CAP } from '../systems/progression';
 import { bus, derived, ear, itemCount, store } from '../game/store';
 import { fmtNum } from '../systems/format';
 import { fmtTime } from '../systems/exchange';
+import { learnedSpells, SPELLS } from '../systems/magic';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -23,6 +24,17 @@ export function initHud(): void {
     if (b.name) $('boss-name').textContent = b.name;
     if (b.hp !== undefined && b.max) $('boss-hp-fill').style.width = `${Math.max(0, (b.hp / b.max) * 100)}%`;
     if (b.gauge !== undefined) $('boss-gauge-fill').style.width = `${Math.max(0, Math.min(100, b.gauge))}%`;
+  });
+  // 処置ポイントと魔法の待ち時間（設計レビュー37）
+  bus.on('magic', ({ sp, maxSp, cds }) => {
+    $('hud-sp').textContent = `${fmtNum(Math.floor(sp))}/${fmtNum(maxSp)}`;
+    $('hud-sp-fill').style.width = `${Math.max(0, Math.min(100, (sp / Math.max(1, maxSp)) * 100))}%`;
+    const slots = store.data ? ear().magicSlots : [];
+    document.querySelectorAll<HTMLElement>('#magic .mbtn').forEach((b, i) => {
+      b.style.setProperty('--cd', String(cds[i] ?? 0));
+      const id = slots[i];
+      b.classList.toggle('dim', !!id && (sp < SPELLS[id].cost || (cds[i] ?? 0) > 0));
+    });
   });
   bus.on('cooldown', ({ special, specialMax }) => {
     $('special-cd').style.height = specialMax > 0 ? `${(special / specialMax) * 100}%` : '0';
@@ -51,6 +63,19 @@ export function renderHud(): void {
   $('special-label').textContent = w?.special.name ?? '特殊';
   $('item-count').textContent = String(itemCount('i_onigiri'));
   $('hud-points').hidden = e.statPoints <= 0;
+  // 魔法（覚えるまでは処置ポイントのバーと枠を出さない）
+  const hasMagic = learnedSpells(e.skills).length > 0;
+  $('hud-sp-bar').hidden = !hasMagic;
+  $('magic').hidden = !hasMagic;
+  $('controls').classList.toggle('has-magic', hasMagic);
+  document.querySelectorAll<HTMLElement>('#magic .mbtn').forEach((b, i) => {
+    const id = e.magicSlots[i];
+    b.classList.toggle('empty', !id);
+    b.querySelector('.mname')!.textContent = id ? SPELLS[id].short : '—';
+    b.querySelector('.mcost')!.textContent = id ? `${SPELLS[id].cost}` : '';
+  });
+  $('hud-sp').textContent = `${fmtNum(Math.floor(e.sp))}/${fmtNum(d.maxSp)}`;
+  $('hud-sp-fill').style.width = `${Math.max(0, Math.min(100, (e.sp / Math.max(1, d.maxSp)) * 100))}%`;
   const modeC = e.settings.controlMode === 'C';
   $('btn-attack').hidden = !modeC;
 }

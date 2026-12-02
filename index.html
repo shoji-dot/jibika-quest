@@ -19,7 +19,11 @@
         <div class="hud-row">
           <span id="hud-name">ヒビキ</span>
           <span id="hud-lv">Lv1</span>
-          <div class="bar hp"><i id="hud-hp-fill"></i><span id="hud-hp">30/30</span></div>
+          <div class="bars">
+            <div class="bar hp"><i id="hud-hp-fill"></i><span id="hud-hp">30/30</span></div>
+            <!-- 処置ポイント（魔法を覚えると表示。設計レビュー37） -->
+            <div class="bar sp" id="hud-sp-bar" hidden><i id="hud-sp-fill"></i><span id="hud-sp">20/20</span></div>
+          </div>
           <button id="btn-menu" aria-label="メニュー">☰<b id="hud-points" hidden>!</b></button>
         </div>
         <div class="hud-row sub">
@@ -42,6 +46,12 @@
           <div id="boss-name">膨隆の主</div>
           <div class="boss-track hp"><i id="boss-hp-fill"></i></div>
           <div class="boss-gauge-row"><span>膨隆</span><div class="boss-track gauge"><i id="boss-gauge-fill"></i><b class="mark"></b></div></div>
+        </div>
+        <!-- 魔法の枠（3つ。設計レビュー37 O2） -->
+        <div id="magic" hidden>
+          <button class="mbtn" data-slot="0"><span class="mname"></span><span class="mcost"></span></button>
+          <button class="mbtn" data-slot="1"><span class="mname"></span><span class="mcost"></span></button>
+          <button class="mbtn" data-slot="2"><span class="mname"></span><span class="mcost"></span></button>
         </div>
         <div id="buttons">
           <button id="btn-incise" class="btn big incise" hidden>切開</button>

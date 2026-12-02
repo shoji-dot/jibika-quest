@@ -25,6 +25,10 @@ export interface Events {
   shop: { kind: 'shop' | 'smith' | 'exchange'; trader?: string };
   boss: { show: boolean; name?: string; hp?: number; max?: number; gauge?: number; incise?: boolean };
   cooldown: { special: number; specialMax: number };
+  /** 魔法の枠を使う（設計レビュー37） */
+  cast: { slot: number };
+  /** 処置ポイントと魔法の待ち時間の表示（0.1秒ごと） */
+  magic: { sp: number; maxSp: number; cds: number[] };
   respawn: void;
   stateReplaced: void;
 }

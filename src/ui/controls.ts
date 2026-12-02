@@ -80,6 +80,19 @@ export function initControls(): void {
   press('btn-swap', () => bus.emit('action', 'swap'));
   press('btn-item', () => bus.emit('action', 'item'));
   press('btn-incise', () => bus.emit('action', 'incise')); // ボス戦のときだけ現れる（設計レビュー21 3-3）
+  // 魔法の枠（設計レビュー37）
+  document.querySelectorAll<HTMLElement>('#magic .mbtn').forEach((el) => {
+    const slot = Number(el.dataset.slot);
+    el.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      el.classList.add('pressed');
+      bus.emit('cast', { slot });
+    });
+    const up = () => el.classList.remove('pressed');
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('pointerleave', up);
+  });
 
   // iOS でページ全体が引っ張られる動き（ゴムのように伸びて戻る）を止める。
   // スクロールが必要なパネル（メニュー等）と入力欄の中だけは止めない。

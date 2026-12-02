@@ -1,6 +1,7 @@
 // 素材と交換品（設計レビュー31。数値はすべて仮）。
 // 素材の名前は演出で、医学的な事実を表すものではない。交換品の名前は医師の日常をモチーフにした演出で、
 // 実際の薬の名前や効能はゲームの効果に使わない（Instruction 6-4）。
+import type { SpellId } from '../systems/magic';
 
 export interface MaterialDef {
   id: string;
@@ -26,7 +27,8 @@ export type ExchangeGain =
   | { kind: 'respec' } // 能力値の振り直し
   | { kind: 'buff'; buff: BuffKind; sec: number } // 時間で切れる効果
   | { kind: 'gear'; id: string } // 装備
-  | { kind: 'item'; id: string }; // 道具
+  | { kind: 'item'; id: string } // 道具
+  | { kind: 'spell'; id: SpellId }; // 魔法を覚える（設計レビュー37）
 
 export type BuffKind = 'exp' | 'speed';
 
@@ -68,6 +70,10 @@ export const EXCHANGES: ExchangeDef[] = [
     id: 'x_onigiri_plus', name: '当直のおにぎり（上）', desc: 'HPを全回復する（道具）',
     cost: { mats: { m_cerumen: 3 }, money: 0 }, gain: { kind: 'item', id: 'i_onigiri_plus' },
   },
+  {
+    id: 'x_tech_cautery', name: '技術書：焼灼', desc: '魔法「焼灼」を覚える',
+    cost: { mats: { m_heat: 10 }, money: 100 }, gain: { kind: 'spell', id: 'cautery' }, limit: 1,
+  },
 ];
 
 /** 時間で切れる効果の強さ */
@@ -101,7 +107,7 @@ export interface TraderDef {
 export const TRADERS: TraderDef[] = [
   {
     id: 't_pharmacist', name: '薬剤部の調合師', texture: 'pharmacist', tx: 16, ty: 132, solid: true,
-    stock: ['x_notebook', 'x_review', 'x_abstracts', 'x_candy', 'x_shoes', 'x_onigiri_plus'],
+    stock: ['x_notebook', 'x_review', 'x_abstracts', 'x_candy', 'x_shoes', 'x_onigiri_plus', 'x_tech_cautery'],
     greeting: '調合師「素材を持ってきてくれれば、役に立つものと換えてあげるよ」',
   },
   {

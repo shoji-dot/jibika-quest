@@ -7,6 +7,7 @@
 
 import { emptyStats, type Stats } from './progression';
 import { migrateStats } from './progression';
+import { emptySlots, type SpellId } from './magic';
 
 export const SCHEMA_VERSION = 1;
 export const SAVE_CODE_PREFIX = 'JQ1';
@@ -36,6 +37,8 @@ export interface EarAppData {
   materials: Record<string, number>; // 素材（設計レビュー31）
   exchangeCount: Record<string, number>; // 交換した回数
   buffs: { exp: number; speed: number }; // 時間で切れる効果の残り秒数
+  sp: number; // 処置ポイント（設計レビュー37）
+  magicSlots: (SpellId | null)[]; // 魔法の枠（3つ）
   skills: string[];
   areasVisited: string[];
   areasCleared: string[];
@@ -98,6 +101,8 @@ export function createNewSave(name: string, playerId: string, now: Date): SaveDa
         materials: {},
         exchangeCount: {},
         buffs: { exp: 0, speed: 0 },
+        sp: 20,
+        magicSlots: emptySlots(),
         skills: [],
         areasVisited: [],
         areasCleared: [],
@@ -154,6 +159,8 @@ export function migrate(raw: unknown): SaveData {
   ear.materials ??= {}; // v0.2.3 で追加
   ear.exchangeCount ??= {};
   ear.buffs ??= { exp: 0, speed: 0 };
+  ear.sp ??= 20; // v0.2.5 で追加
+  ear.magicSlots ??= emptySlots();
   d.schemaVersion = SCHEMA_VERSION;
   return d;
 }
