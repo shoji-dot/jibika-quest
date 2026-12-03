@@ -4,7 +4,7 @@ import { EXCHANGES, MATERIALS, SELL_PRICE, TRADERS, UNSELLABLE } from '../data/m
 import { materialIconURL } from '../art/materialIcons';
 import { addBuff, exchangeBlock, payExchange } from '../systems/exchange';
 import { fmtNum } from '../systems/format';
-import { buyGear, enhanceWeapon, PLUS_ATK, PLUS_MAX, plusCost } from '../systems/equipment';
+import { accExpToNext, accMul, ACC_LV_MAX, ARMOR_PLUS_MAT, armorPlusDef, buyGear, enhanceArmor, enhanceWeapon, PLUS_ATK, PLUS_MAX, plusCost, plusMatCost, WEAPON_PLUS_MAT } from '../systems/equipment';
 import { equipmentLight, lightRadius } from '../systems/lighting';
 import { allocate, attackInterval, resetAllocation, expToNext, LEVEL_CAP, STAT_KEYS, STAT_LABELS } from '../systems/progression';
 import { decodeSaveCode, encodeSaveCode } from '../systems/save';
@@ -153,9 +153,10 @@ function body(): string {
         const g = GEARS[id];
         const on = e.equipment.armor === id || e.equipment.acc1 === id || e.equipment.acc2 === id;
         return `<div class="card ${on ? 'selected' : ''}">
-          <div class="row"><b>${esc(g.name)}</b><span class="spacer"></span>
+          <div class="row"><b>${esc(g.name)}${g.slot === 'armor' && (e.armorPlus[id] ?? 0) > 0 ? ` ＋${e.armorPlus[id]}` : ''}</b><span class="spacer"></span>
             ${on ? `<button class="mini" data-unequip-gear="${id}">外す</button>` : `<button class="mini" data-equip-gear="${id}">装備する</button>`}</div>
           <p>ゲーム効果：${esc(g.desc)}</p>
+          ${g.slot === 'acc' ? accLine(id) : ''}
           <p>モチーフ：${esc(g.motif)}</p>
         </div>`;
       };
@@ -259,7 +260,7 @@ function body(): string {
           <b>C：攻撃ボタン</b><p>「攻撃」ボタンを押している間だけ攻撃します。</p></div>
         <h3>この版について</h3>
         <div class="card">
-          <p>耳鼻科クエスト 試遊版 v0.2.7</p>
+          <p>耳鼻科クエスト 試遊版 v0.2.8</p>
           <p class="note">ドット絵・プログラムはすべて自作です（外部素材なし）。</p>
           <p class="note">このゲームは医師の監修を受けていません。医学的な説明は公開されている資料の要約で、正確さを保証するものではありません。診察や治療の判断には使わないでください。ゲームの中の効果は演出です。</p>
           <p class="note">PC：WASD/矢印で移動、J 攻撃、K 特殊、L 持替、I 道具、1・2・3 魔法</p>
@@ -412,18 +413,34 @@ function shopBody(): string {
     <p class="note">買った装備は、メニューの「装備」で付けてください。ゲーム上の効果は演出です。</p>`;
 }
 
+/** アクセサリーのレベルの1行（v0.2.8：設計レビュー41 R6） */
+function accLine(id: string): string {
+  const a = ear().accLv[id] ?? { level: 1, exp: 0 };
+  const next = a.level >= ACC_LV_MAX ? '最大' : `次まで ${fmtNum(accExpToNext(a.level) - a.exp)}`;
+  return `<p>Lv${a.level}（効果 ×${accMul(a.level).toFixed(1)}・${next}）　着けていると経験値でレベルが上がる</p>`;
+}
+
 function smithBody(): string {
   const e = ear();
-  const cards = e.ownedWeapons.map((id) => {
-    const w = WEAPONS[id];
-    const now = e.weaponPlus[id] ?? 0;
+  // 強化の1枚：研究費と素材（v0.2.8：設計レビュー41 R5）
+  const card = (name: string, now: number, mat: string, attr: string, effect: string) => {
     const max = now >= PLUS_MAX;
     const cost = plusCost(now + 1);
-    return `<div class="card"><div class="row"><b>${esc(w.name)} ＋${now}</b><span class="spacer"></span>
-      ${max ? '<span class="note">最大まで強化済み</span>' : `<span>${cost}</span><button class="mini" data-enhance="${id}" ${e.money >= cost ? '' : 'disabled'}>＋${now + 1} に強化</button>`}</div>
-      <p>強化1段ごとに攻撃＋${PLUS_ATK}（最大 ＋${PLUS_MAX}）</p></div>`;
-  }).join('');
-  return `<p>教授「器械の手入れは医者の基本だ。研究費をかければ、そのぶん切れ味が上がる」</p>${cards}`;
+    const need = plusMatCost(now + 1);
+    const have = e.materials[mat] ?? 0;
+    const ok = e.money >= cost && have >= need;
+    return `<div class="card"><div class="row"><b>${esc(name)} ＋${now}</b><span class="spacer"></span>
+      ${max ? '<span class="note">最大まで強化済み</span>' : `<button class="mini" ${attr} ${ok ? '' : 'disabled'}>＋${now + 1} に強化</button>`}</div>
+      ${max ? '' : `<p class="cost">研究費 ${fmtNum(cost)}（所持 ${fmtNum(e.money)}）・${icon(mat)}${esc(MATERIALS[mat].name)} ${need}（所持 ${have}）</p>`}
+      <p>${effect}（最大 ＋${PLUS_MAX}）</p></div>`;
+  };
+  const weapons = e.ownedWeapons.map((id) =>
+    card(WEAPONS[id].name, e.weaponPlus[id] ?? 0, WEAPON_PLUS_MAT, `data-enhance="${id}"`, `強化1段ごとに攻撃＋${PLUS_ATK}`)).join('');
+  const armors = e.ownedGear.filter((id) => GEARS[id]?.slot === 'armor').map((id) =>
+    card(GEARS[id].name, e.armorPlus[id] ?? 0, ARMOR_PLUS_MAT, `data-enhance-armor="${id}"`, `強化1段ごとに防御＋${armorPlusDef(GEARS[id].def ?? 0)}`)).join('');
+  return `<p>教授「器械の手入れは医者の基本だ。研究費と素材をかければ、そのぶん良くなる」</p>
+    <h3>武器</h3>${weapons}
+    <h3>防具</h3>${armors || '<div class="card"><p>持っていない。器械室（医療材料室）で買える。</p></div>'}`;
 }
 
 function bindShop(el: HTMLElement): void {
@@ -469,6 +486,15 @@ function bindShop(el: HTMLElement): void {
       const id = b.dataset.enhance!;
       const err = enhanceWeapon(ear(), id);
       toast(err ?? `${WEAPONS[id].name}を ＋${ear().weaponPlus[id]} に強化した`, err ? 'warn' : 'good');
+      render();
+      bus.emit('hud');
+    }),
+  );
+  el.querySelectorAll<HTMLButtonElement>('[data-enhance-armor]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const id = b.dataset.enhanceArmor!;
+      const err = enhanceArmor(ear(), id);
+      toast(err ?? `${GEARS[id].name}を ＋${ear().armorPlus[id]} に強化した`, err ? 'warn' : 'good');
       render();
       bus.emit('hud');
     }),

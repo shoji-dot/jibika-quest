@@ -68,16 +68,21 @@ export function progress(): ProgressState {
 export function derived(): Derived {
   const e = ear();
   // 能力値から求めた値に、防具・アクセサリーと武器の強化を足す（設計レビュー24）
-  const b = gearBonus(e.equipment, GEARS);
+  const b = curGearBonus();
   // 差し入れのアメの効果中は移動速度＋25%（設計レビュー31）
   if (e.buffs?.speed > 0) b.move += BUFF_POWER.speed;
   return applyEquipment(derive(e.level, effectiveStats()), b, e.weaponPlus[e.equipment.weapon] ?? 0);
 }
 
+/** 今の装備の効果（アクセサリーのレベル・防具の強化つき：v0.2.8） */
+export function curGearBonus() {
+  const e = ear();
+  return gearBonus(e.equipment, GEARS, e.accLv, e.armorPlus);
+}
+
 /** しまっている仲間に入る割合（待機所のクッションで上がる：設計レビュー41 R4） */
 export function petStowedRate(): number {
-  const e = ear();
-  return stowedRate(gearBonus(e.equipment, GEARS).petRest);
+  return stowedRate(curGearBonus().petRest);
 }
 
 /** 振り分けた能力値に、連れている仲間の分を足したもの（設計レビュー39 2-3） */

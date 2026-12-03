@@ -36,14 +36,16 @@ describe('装備・お店・強化（設計レビュー24）', () => {
     expect(buyGear({ money: 9999, ownedGear: [] }, GEARS.g_cotton)).toBe('お店では売っていない');
   });
 
-  it('強化：＋1は40、＋5は200。最大＋5', () => {
+  it('強化：＋1は40、＋5は200。最大＋5（v0.2.8 から青い殻のかけらも ＋n で n 個）', () => {
     expect([1, 2, 3, 4, 5].map(plusCost)).toEqual([40, 80, 120, 160, 200]);
-    const e = { money: 1000, weaponPlus: {} as Record<string, number> };
+    const e = { money: 1000, weaponPlus: {} as Record<string, number>, materials: { m_shell: 15 } as Record<string, number> };
     for (let i = 0; i < PLUS_MAX; i++) expect(enhanceWeapon(e, 'w_pick')).toBeNull();
     expect(e.weaponPlus.w_pick).toBe(5);
     expect(e.money).toBe(1000 - 600);
+    expect(e.materials.m_shell).toBe(0);
     expect(enhanceWeapon(e, 'w_pick')).toBe('これ以上は強化できない');
-    expect(enhanceWeapon({ money: 10, weaponPlus: {} }, 'w_pick')).toBe('研究費が足りない');
+    expect(enhanceWeapon({ money: 10, weaponPlus: {}, materials: { m_shell: 9 } }, 'w_pick')).toBe('研究費が足りない');
+    expect(enhanceWeapon({ money: 999, weaponPlus: {}, materials: {} }, 'w_pick')).toBe('素材が足りない');
   });
 
   it('敵の落とし物は実在する装備を指し、店で売らない物である', () => {

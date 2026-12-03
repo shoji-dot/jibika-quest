@@ -6,7 +6,7 @@ import { WorldPainter } from '../art/world';
 import { heroTextureKey, type HeroFrame } from '../art/hero';
 import { ARENA_BOTTOM, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
-import { gearBonus } from '../systems/equipment';
+import { gearLightWithLevel, giveAccExp } from '../systems/equipment';
 import { addMaterial, canRegrow, CERUMEN_REGROW_SEC, tickBuffs } from '../systems/exchange';
 import { BUFF_POWER, CERUMEN_MAT_CHANCE, MATERIALS, TRADERS } from '../data/materials';
 import { registerMaterialIcons } from '../art/materialIcons';
@@ -17,7 +17,7 @@ import {
 } from '../systems/companions';
 import { fmtNum } from '../systems/format';
 import { BULGE, BULGE_SUMMONS, bulgeDefense, canIncise, stepGauge, waveHits } from '../systems/boss';
-import { CERUMEN, ENEMIES, GEARS, ITEMS, WEAPONS, gearLight, type EnemyDef } from '../data/gameData';
+import { CERUMEN, ENEMIES, GEARS, ITEMS, WEAPONS, type EnemyDef } from '../data/gameData';
 import { darknessAtRow, equipmentLight, lightRadius } from '../systems/lighting';
 import { pixelZoom } from '../systems/view';
 import { attackCandidates, calcDamage, contactDamage, hitChance, nearestInRange, overhang, rollHit } from '../systems/combat';
@@ -27,7 +27,7 @@ import {
   CAUTERY_RADIUS, CAUTERY_RANGE, CAUTERY_SEC, CAUTERY_TICK, castBlock, INCISED_MULT, INCISED_SEC, INCISION_HALF_ANGLE,
   INCISION_LEVEL, INCISION_RADIUS, inCone, learnSpell, SPELLS, spellPower, spRegen, type SpellId,
 } from '../systems/magic';
-import { addItem, bus, derived, ear, itemCount, petStowedRate, progress, store } from '../game/store';
+import { addItem, bus, curGearBonus, derived, ear, itemCount, petStowedRate, progress, store } from '../game/store';
 import { writeSave } from '../game/storage';
 
 type Body = Phaser.Physics.Arcade.Body;
@@ -619,7 +619,7 @@ export class FieldScene extends Phaser.Scene {
       atk: dv.atk,
       // 「鼓膜切開刀のさや」を装備していると膨隆の主へのダメージが増える
       weaponMult:
-        w.mult * multScale * (vuln ? BULGE.vulnMult : 1) * (isBoss ? 1 + gearBonus(ear().equipment, GEARS).bossDmg : 1) *
+        w.mult * multScale * (vuln ? BULGE.vulnMult : 1) * (isBoss ? 1 + curGearBonus().bossDmg : 1) *
         (st.incisedT > 0 ? INCISED_MULT : 1),
       typeMult: st.def.weak[w.type] ?? 1,
       critRate: dv.crit,
@@ -753,6 +753,10 @@ export class FieldScene extends Phaser.Scene {
   /** 連れている仲間に経験値を渡す */
   private companionExp(amount: number): void {
     const e = ear();
+    // 着けているアクセサリーも同じだけ経験値を得る（設計レビュー41 R6）
+    for (const id of giveAccExp(e.accLv, [e.equipment.acc1, e.equipment.acc2], amount)) {
+      bus.emit('toast', { text: `${GEARS[id].name}が Lv${e.accLv[id].level} になった`, kind: 'good' });
+    }
     for (const kind of giveCompanionExp(e.companions, e.party, amount, e.petsOut, petStowedRate())) {
       const c = e.companions.find((v) => v.kind === kind)!;
       bus.emit('toast', { text: `${COMPANIONS[kind].name}が Lv${c.level} になった`, kind: 'good' });
@@ -991,7 +995,7 @@ export class FieldScene extends Phaser.Scene {
     const r = calcDamage({
       atk: pow,
       weaponMult:
-        mult * (vuln ? BULGE.vulnMult : 1) * (isBoss ? 1 + gearBonus(e.equipment, GEARS).bossDmg : 1) *
+        mult * (vuln ? BULGE.vulnMult : 1) * (isBoss ? 1 + curGearBonus().bossDmg : 1) *
         (st.incisedT > 0 ? INCISED_MULT : 1),
       typeMult: 1,
       critRate: derived().crit,
@@ -1939,7 +1943,7 @@ export class FieldScene extends Phaser.Scene {
   /** 明かりの半径・場所の暗さ・向きに合わせて暗幕を更新する */
   private updateLight(): void {
     const e = ear();
-    const r = lightRadius(e.stats.luk, equipmentLight(e.equipment, gearLight));
+    const r = lightRadius(e.stats.luk, equipmentLight(e.equipment, gearLightWithLevel(GEARS, e.accLv)));
     if (r !== this.drawnRadius) this.drawDarkness(r);
     let d = darknessAtRow(this.player.y / TILE);
     // 戦いの間は膨隆の主の赤い光で広間が少し明るい（部屋全体が見えるように。演出）
