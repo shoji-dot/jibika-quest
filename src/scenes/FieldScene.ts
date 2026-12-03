@@ -675,7 +675,7 @@ export class FieldScene extends Phaser.Scene {
     const isBoss = !!st.def.boss;
     const big = isBoss || !!st.def.miniBoss;
     if (st.def.miniBoss) {
-      // 洞窟の主の硬い殻：体力が半分を切るまで、吸引の杖以外のダメージは半分（v0.2.11）
+      // 洞窟の主の硬い殻：体力が半分を切るまで、吸引の杖以外のダメージは3割（v0.2.11。v0.2.11.1 で半分から変更）
       const before = amount;
       amount = shellDamage(amount, st.hp, st.def.hp, suction);
       if (amount < before && !ear().flags.plugShellHint) {

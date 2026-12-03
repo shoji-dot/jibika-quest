@@ -44,12 +44,13 @@ describe('主の決まり', () => {
     expect(d.mat).toEqual({ id: 'm_cerumen', chance: 1 });
     expect(d.medicalIds).toEqual(['MED-CER-01', 'MED-CER-02', 'MED-CER-03', 'MED-OE-02']);
   });
-  it('殻：体力が半分より多いうちは、吸引の杖以外のダメージが半分（最低1）', () => {
+  it('殻：体力が半分より多いうちは、吸引の杖以外のダメージが3割（最低1。v0.2.11.1 で半分から変更）', () => {
     const max = PLUG.hp;
+    expect(PLUG.shellMult).toBe(0.3);
     expect(shellDamage(40, max, max, true)).toBe(40);
-    expect(shellDamage(40, max, max, false)).toBe(20);
+    expect(shellDamage(40, max, max, false)).toBe(12);
     expect(shellDamage(1, max, max, false)).toBe(1);
-    expect(shellDamage(41, max * 0.51, max, false)).toBe(21);
+    expect(shellDamage(45, max * 0.51, max, false)).toBe(14);
   });
   it('体力が半分以下で殻が割れ、どの武器でも普通に効く', () => {
     const max = PLUG.hp;

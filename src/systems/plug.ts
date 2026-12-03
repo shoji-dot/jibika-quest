@@ -11,7 +11,7 @@ export const PLUG = {
   exp: 120,
   money: 60,
   size: 48, // 絵の一辺（ドット）
-  shellMult: 0.5, // 殻があるうち、吸引の杖以外のダメージの倍率
+  shellMult: 0.3, // 殻があるうち、吸引の杖以外のダメージの倍率（v0.2.11.1：0.5→0.3。レポート48 W1 案C）
   crackAt: 0.5, // 体力がこの割合以下になると殻が割れる
   summonEvery: 10, // 呼び出しの間隔（秒）
   maxSummons: 3, // 呼び出した菌の同時最大数（匹）
@@ -29,7 +29,7 @@ export function shellCracked(hp: number, maxHp: number): boolean {
 
 /**
  * 殻の効き目をかけたダメージ。
- * 殻があるうちは、吸引の杖以外（刃・特殊技の刃・魔法・仲間）のダメージが半分になる。最低1
+ * 殻があるうちは、吸引の杖以外（刃・特殊技の刃・魔法・仲間）のダメージが3割になる。最低1
  */
 export function shellDamage(amount: number, hp: number, maxHp: number, suction: boolean): number {
   if (suction || shellCracked(hp, maxHp)) return amount;
