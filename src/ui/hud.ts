@@ -23,6 +23,8 @@ export function initHud(): void {
     $('btn-incise').hidden = !(b.show && b.incise);
     if (!b.show) return;
     if (b.name) $('boss-name').textContent = b.name;
+    // 洞窟の主（v0.2.11）にはゲージがない
+    document.querySelector<HTMLElement>('#boss-bar .boss-gauge-row')!.hidden = !!b.noGauge;
     if (b.hp !== undefined && b.max) $('boss-hp-fill').style.width = `${Math.max(0, (b.hp / b.max) * 100)}%`;
     if (b.gauge !== undefined) $('boss-gauge-fill').style.width = `${Math.max(0, Math.min(100, b.gauge))}%`;
   });

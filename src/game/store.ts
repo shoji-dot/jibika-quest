@@ -24,7 +24,7 @@ export interface Events {
   useItem: { id: string };
   /** 医療材料室・器械の手入れを開く（設計レビュー24） */
   shop: { kind: 'shop' | 'smith' | 'exchange' | 'board'; trader?: string };
-  boss: { show: boolean; name?: string; hp?: number; max?: number; gauge?: number; incise?: boolean };
+  boss: { show: boolean; name?: string; hp?: number; max?: number; gauge?: number; incise?: boolean; noGauge?: boolean };
   cooldown: { special: number; specialMax: number };
   /** 魔法の枠を使う（設計レビュー37） */
   cast: { slot: number };

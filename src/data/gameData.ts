@@ -4,6 +4,7 @@
 
 import type { WeaponType } from '../systems/combat';
 import { BULGE } from '../systems/boss';
+import { PLUG } from '../systems/plug';
 
 export interface WeaponDef {
   id: string;
@@ -48,7 +49,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
   },
 };
 
-export type EnemyKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge' | 'aeru' | 'staph' | 'niger';
+export type EnemyKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge' | 'aeru' | 'staph' | 'niger' | 'plug';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -68,6 +69,7 @@ export interface EnemyDef {
   medicalIds: string[];
   size?: number; // 絵の大きさ（ドット）。省略時は16（設計レビュー21 B1）
   boss?: boolean; // ボス（再出現しない・押し戻されない・動かない。設計レビュー21 B6）
+  miniBoss?: boolean; // 洞窟の主（決まった場所に戻る・動かない・押し戻されない。v0.2.11 設計レビュー46 V4）
   money: number; // 倒すと手に入る研究費（設計レビュー24 F2）
   rare?: { id: string; chance: number }; // まれに落とすアクセサリー（設計レビュー24 F5）
   mat?: { id: string; chance: number }; // 落とす素材（設計レビュー31）
@@ -110,6 +112,12 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'niger', name: 'ニゲル', motif: 'アスペルギルス（外耳道真菌症）',
     hp: 70, atk: 7, def: 3, evade: 0, speed: 0, wander: 0, sight: 100, exp: 18, group: 1, respawnSec: 30, money: 7, mat: { id: 'm_spore', chance: 0.3 },
     weak: { blade: 0.8, suction: 1.3 }, medicalIds: ['MED-OM-01'],
+  },
+  // 耳垢の洞窟の最奥の主（v0.2.11：設計レビュー46 V4）。数値は systems/plug.ts の PLUG にまとめている
+  plug: {
+    kind: 'plug', name: PLUG.name, motif: '耳垢栓塞',
+    hp: PLUG.hp, atk: PLUG.contactAtk, def: PLUG.def, evade: 0, speed: 0, wander: 0, sight: 0, exp: PLUG.exp, group: 1, respawnSec: PLUG.respawnSec, money: PLUG.money, mat: { id: 'm_cerumen', chance: 1 },
+    weak: { blade: 1.0, suction: 1.0 }, medicalIds: ['MED-CER-01', 'MED-CER-02', 'MED-CER-03', 'MED-OE-02'], size: PLUG.size, miniBoss: true,
   },
   // 中ボス（鼓膜の門）。数値は systems/boss.ts の BULGE にまとめている（設計レビュー21）
   bulge: {
@@ -156,6 +164,7 @@ export interface GearDef {
   bossDmg?: number; // 膨隆の主に与えるダメージの倍率への加算（0.2 = ＋20%）
   move?: number; // 移動速度の上昇分（0.1 = ＋10%）
   petRest?: number; // しまっている仲間に入る割合への加算（0.3 = ＋30%。設計レビュー41 R4）
+  drop?: number; // 素材が落ちる確率の倍率への加算（0.1 = ＋10%。v0.2.11 設計レビュー46 V4）
   medicalIds: string[];
 }
 
@@ -169,6 +178,8 @@ export const GEARS: Record<string, GearDef> = {
   g_shoes: { id: 'g_shoes', name: '院内シューズ', slot: 'acc', motif: '院内履き', desc: '移動速度＋10%（薬剤部の調合師と交換）', move: 0.1, medicalIds: [] },
   // 設計レビュー41 R4（ユーザー追加）：しまっている仲間に入る経験値・能力値を増やす
   g_cushion: { id: 'g_cushion', name: '待機所のクッション', slot: 'acc', motif: 'クッション', desc: 'しまっている仲間に入る経験値・能力値 50%→80%（毛の林の番人と交換）', petRest: 0.3, medicalIds: [] },
+  // v0.2.11（設計レビュー46 V4）：固まった大耳垢を初めて倒すと手に入る
+  g_gland: { id: 'g_gland', name: '耳垢腺のしずく', slot: 'acc', motif: '耳垢腺', desc: '素材が落ちる確率＋10%（固まった大耳垢を初めて倒すと手に入る）', drop: 0.1, medicalIds: [] },
   g_sheath: { id: 'g_sheath', name: '鼓膜切開刀のさや', slot: 'acc', motif: '鼓膜切開刀', desc: '膨隆の主に与えるダメージ＋20%（膨隆の主を倒すと手に入る）', bossDmg: 0.2, medicalIds: ['MED-AOM-04'] },
 };
 

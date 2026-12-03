@@ -51,8 +51,8 @@ describe('地図', () => {
     expect(darknessAtRow(160)).toBeCloseTo(0.6);
     expect(darknessAtRow(160)).toBeGreaterThan(darknessAtRow(100));
   });
-  it('洞窟の出現エリアは2つ（stage: cave）', () => {
-    expect(SPAWN_ZONES.filter((z) => z.stage === 'cave').map((z) => z.id)).toEqual(['cave_entry', 'cave_hall']);
+  it('洞窟の出現エリアは3つ（stage: cave。v0.2.11 で最奥の間を追加）', () => {
+    expect(SPAWN_ZONES.filter((z) => z.stage === 'cave').map((z) => z.id)).toEqual(['cave_entry', 'cave_hall', 'cave_lair']);
   });
 });
 

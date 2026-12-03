@@ -3,7 +3,7 @@
 
 import { expToNext, LEVEL_CAP, type StatKey } from './progression';
 
-export type CompanionKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge' | 'aeru' | 'staph' | 'niger';
+export type CompanionKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge' | 'aeru' | 'staph' | 'niger' | 'plug';
 
 export interface CompanionDef {
   kind: CompanionKind;
@@ -24,9 +24,11 @@ export const COMPANIONS: Record<CompanionKind, CompanionDef> = {
   aeru: { kind: 'aeru', name: 'おだやかなアエルギ', stat: 'str', how: '耳垢の洞窟のアエルギを倒すと、まれに仲間になる' },
   staph: { kind: 'staph', name: 'おだやかなスタフィ', stat: 'luk', how: '耳垢の洞窟のスタフィ房を倒すと、まれに仲間になる' },
   niger: { kind: 'niger', name: 'おだやかなニゲル', stat: 'mag', how: '耳垢の洞窟のニゲルを倒すと、まれに仲間になる' },
+  // 洞窟の最奥の主（v0.2.11：設計レビュー46 V4）
+  plug: { kind: 'plug', name: 'やわらいだ大耳垢', stat: 'def', how: '固まった大耳垢を初めて倒すと仲間になる' },
 };
 
-export const COMPANION_KINDS: readonly CompanionKind[] = ['hoteri', 'pneumo', 'hflu', 'morax', 'bulge', 'aeru', 'staph', 'niger'];
+export const COMPANION_KINDS: readonly CompanionKind[] = ['hoteri', 'pneumo', 'hflu', 'morax', 'bulge', 'aeru', 'staph', 'niger', 'plug'];
 
 export const RECRUIT_CHANCE = 0.02; // 雑魚：倒したときの確率（×落とし物の倍率）
 export const PARTY_SIZE = 3; // 連れて歩けるのは3匹まで（J3）
@@ -63,6 +65,8 @@ export const PET_BEHAVIOR: Record<CompanionKind, PetBehavior> = {
   aeru: { style: 'charger', styleName: '突撃（近づいてぬめりで打つ）', range: 90, speed: 60, reach: 9, mult: 0.9, interval: 0.9 },
   staph: { style: 'guard', styleName: '護衛（主人公のそばで素早く打つ）', range: 44, speed: 40, reach: 9, mult: 0.6, interval: 0.8 },
   niger: { style: 'fixed', styleName: '不動（置いた場所から胞子を飛ばす）', range: 64, speed: 0, reach: 64, mult: 0.8, interval: 1.6, shot: true },
+  // v0.2.11（数値は仮）
+  plug: { style: 'fixed', styleName: '不動（置いた場所のまわりを押しつぶす）', range: 40, speed: 0, reach: 40, mult: 0.7, interval: 2.2, aoe: true },
 };
 
 /** 仲間の強さ：4＋2×仲間のレベル（主人公の能力値とは別） */

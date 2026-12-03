@@ -17,8 +17,8 @@ describe('出現エリア（設計レビュー17 R2）', () => {
     }
   });
 
-  it('組の数は外耳道18組（v0.2.0 で鼓膜の門の守り4組をなくした）＋耳垢の洞窟7組（v0.2.10）、エリアごとの内訳は設計どおり', () => {
-    expect(m.spawns.length).toBe(25);
+  it('組の数は外耳道18組（v0.2.0 で鼓膜の門の守り4組をなくした）＋耳垢の洞窟7組（v0.2.10）＋最奥の主1組（v0.2.11）、エリアごとの内訳は設計どおり', () => {
+    expect(m.spawns.length).toBe(26);
     const count = (zoneId: string) => {
       const zi = SPAWN_ZONES.findIndex((z) => z.id === zoneId);
       const c: Record<string, number> = {};
@@ -31,6 +31,7 @@ describe('出現エリア（設計レビュー17 R2）', () => {
     expect(count('bony_deep')).toEqual({ pneumo: 2, morax: 2, hoteri: 2, hflu: 2 });
     expect(count('cave_entry')).toEqual({ aeru: 1, staph: 1 });
     expect(count('cave_hall')).toEqual({ niger: 3, aeru: 1, staph: 1 });
+    expect(count('cave_lair')).toEqual({ plug: 1 });
   });
 
   it('再出現までの時間 ＝ 基本時間 × ステージの倍率', () => {

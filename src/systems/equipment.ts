@@ -79,6 +79,7 @@ export interface GearBonus {
   bossDmg: number;
   move: number; // 移動速度の上昇分（0.1 = ＋10%）
   petRest: number; // しまっている仲間に入る割合への加算（設計レビュー41 R4）
+  drop: number; // 素材が落ちる確率の倍率への加算（v0.2.11）
 }
 
 /**
@@ -91,7 +92,7 @@ export function gearBonus(
   acc: Record<string, AccLevel> = {},
   armorPlus: Record<string, number> = {},
 ): GearBonus {
-  const b: GearBonus = { def: 0, atk: 0, maxHp: 0, crit: 0, bossDmg: 0, move: 0, petRest: 0 };
+  const b: GearBonus = { def: 0, atk: 0, maxHp: 0, crit: 0, bossDmg: 0, move: 0, petRest: 0, drop: 0 };
   for (const id of [eq.armor, eq.acc1, eq.acc2]) {
     const g = id ? gears[id] : undefined;
     if (!g) continue;
@@ -103,6 +104,7 @@ export function gearBonus(
     b.bossDmg += (g.bossDmg ?? 0) * m;
     b.move += (g.move ?? 0) * m;
     b.petRest += (g.petRest ?? 0) * m;
+    b.drop += (g.drop ?? 0) * m;
     if (g.slot === 'armor') b.def += armorPlusDef(g.def ?? 0) * Math.max(0, Math.min(PLUS_MAX, armorPlus[g.id] ?? 0));
   }
   return b;

@@ -4,7 +4,7 @@ import { registerArt } from '../art/art';
 import { registerBossArt } from '../art/boss';
 import { WorldPainter } from '../art/world';
 import { heroTextureKey, type HeroFrame } from '../art/hero';
-import { ARENA_BOTTOM, CAVE_MIN_LEVEL, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
+import { ARENA_BOTTOM, CAVE_MIN_LEVEL, LAIR_BOTTOM, LAIR_TOP, PLUG_TILE, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearLightWithLevel, giveAccExp } from '../systems/equipment';
 import { addMaterial, canRegrow, CERUMEN_REGROW_SEC, tickBuffs } from '../systems/exchange';
@@ -18,6 +18,7 @@ import {
 } from '../systems/companions';
 import { fmtNum } from '../systems/format';
 import { BULGE, BULGE_SUMMONS, bulgeDefense, canIncise, stepGauge, waveHits } from '../systems/boss';
+import { canSummon, PLUG, PLUG_SUMMONS, shellCracked, shellDamage } from '../systems/plug';
 import { CERUMEN, ENEMIES, GEARS, ITEMS, WEAPONS, type EnemyDef } from '../data/gameData';
 import { darknessAtRow, equipmentLight, lightRadius } from '../systems/lighting';
 import { pixelZoom } from '../systems/view';
@@ -87,6 +88,7 @@ const BOSS_X = canalCenter(2) * TILE + 8; // 鼓膜の門の中心
 const BOSS_Y = BULGE.height / 2; // 絵の上端を行0にそろえる
 const INCISE_Y = BOSS_Y + 26; // 切開する場所（膨らみの下端）
 const SUMMON_GI0 = 1000; // 呼び出した起炎菌の組番号はここから（再出現しない）
+const PLUG_GI0 = 2000; // 洞窟の主が呼び出した菌の組番号はここから（再出現しない。v0.2.11）
 const ARENA_DARK = 0.35; // 戦いの間（膨隆の主の赤い光）と撃破後（光錐の戻った鼓膜）は広間が少し明るい（演出）
 const SWELL_SLOW = 0.55; // ホテリの「腫れ」を踏んだときの速度の倍率（v0.1 から）
 // 集落の入口（扉の1つ下のタイルの上端あたり）
@@ -165,6 +167,10 @@ export class FieldScene extends Phaser.Scene {
   private markG!: Phaser.GameObjects.Graphics; // 「切開」の状態の印
   // 仲間（設計レビュー39・41）：出している仲間
   private pets = new Map<CompanionKind, Pet>();
+  // 洞窟の主「固まった大耳垢」（v0.2.11：設計レビュー46 V4）
+  private plugSummonT = 0;
+  private plugSummonIdx = 0;
+  private nextPlugGi = PLUG_GI0;
   private petToggleAt = 0; // 出す・しまうの連打の防止（この時刻まで押せない。performance.now）
 
   constructor() {
@@ -302,6 +308,13 @@ export class FieldScene extends Phaser.Scene {
     this.physics.add.collider(this.enemies, this.layer);
     this.physics.add.collider(this.enemies, this.cerumens);
     this.physics.add.overlap(this.player, this.enemies, (_p, en) => this.onTouchEnemy(en as Sprite));
+    // 洞窟の主は通り抜けられない（ぶつかるとダメージ）
+    this.physics.add.collider(
+      this.player,
+      this.enemies,
+      (_p, en) => this.onTouchEnemy(en as Sprite),
+      (_p, en) => !!((en as Sprite).getData('st') as EnemyState | undefined)?.def.miniBoss,
+    );
 
     // --- 腫れ・ドロップ ---
     this.swells = this.physics.add.group({ allowGravity: false });
@@ -650,22 +663,32 @@ export class FieldScene extends Phaser.Scene {
       rng: Math.random,
     });
     // ノックバック（吸引は手前に引く）。ボスは動かない
-    this.applyHit(s, r.amount, r.crit, '#ffffff', w.type === 'suction' ? -70 : 110);
+    this.applyHit(s, r.amount, r.crit, '#ffffff', w.type === 'suction' ? -70 : 110, w.type === 'suction');
   }
 
   /**
    * ダメージを与えたあとの共通の処理（数字・ノックバック・光る・倒れる）。
    * 通常の攻撃・特殊技・魔法で共通（v0.2.5 で hitEnemy から切り出した。動きは同じ）
    */
-  private applyHit(s: Sprite, amount: number, crit: boolean, color: string, push: number): void {
+  private applyHit(s: Sprite, amount: number, crit: boolean, color: string, push: number, suction = false): void {
     const st = s.getData('st') as EnemyState;
     const isBoss = !!st.def.boss;
+    const big = isBoss || !!st.def.miniBoss;
+    if (st.def.miniBoss) {
+      // 洞窟の主の硬い殻：体力が半分を切るまで、吸引の杖以外のダメージは半分（v0.2.11）
+      const before = amount;
+      amount = shellDamage(amount, st.hp, st.def.hp, suction);
+      if (amount < before && !ear().flags.plugShellHint) {
+        ear().flags.plugShellHint = true;
+        bus.emit('toast', { text: '殻が硬くて効きにくい。吸引の杖なら削れる！', kind: 'warn' });
+      }
+    }
     st.hp -= amount;
     // ボスは数字を当たった場所（主人公に近い縁）に出す
     const nx = isBoss ? (s.x + this.player.x) / 2 : s.x;
-    const ny = isBoss ? Math.max(s.y + 10, this.player.y - 18) : s.y - 8;
+    const ny = isBoss ? Math.max(s.y + 10, this.player.y - 18) : big ? s.y - 18 : s.y - 8;
     this.popNumber(nx, ny, crit ? `${fmtNum(amount)}!` : fmtNum(amount), crit ? '#ffe066' : color);
-    if (!isBoss && push !== 0) {
+    if (!big && push !== 0) {
       const dir = new Phaser.Math.Vector2(s.x - this.player.x, s.y - this.player.y).normalize();
       (s.body as Body).setVelocity(dir.x * push, dir.y * push);
       st.stun = 0.18;
@@ -694,7 +717,7 @@ export class FieldScene extends Phaser.Scene {
       this.cerumenRegrow.set(st.idx, CERUMEN_REGROW_SEC);
       this.puff(s.x, s.y, 0xd8a24a);
       // 「耳垢のかたまり」（設計レビュー31）
-      if (Math.random() < CERUMEN_MAT_CHANCE * derived().dropMul) this.gainMaterial('m_cerumen', s.x, s.y);
+      if (Math.random() < CERUMEN_MAT_CHANCE * this.matMul()) this.gainMaterial('m_cerumen', s.x, s.y);
       s.destroy();
       this.questNotice(onCerumen(ear().questLog));
       if (!ear().flags.firstCerumen) {
@@ -746,8 +769,8 @@ export class FieldScene extends Phaser.Scene {
         const d = Math.hypot(dx, dy);
         if (d - this.enemyExtra(s) > R || d < 1) continue;
         const st = s.getData('st') as EnemyState;
-        if (!st.def.boss) {
-          // ボスは引き寄せない
+        if (!st.def.boss && !st.def.miniBoss) {
+          // ボス・洞窟の主は引き寄せない
           st.stun = 0.5;
           (s.body as Body).setVelocity((dx / d) * 150, (dy / d) * 150);
         }
@@ -1168,14 +1191,22 @@ export class FieldScene extends Phaser.Scene {
 
   // ---------------- 敵 ----------------
 
-  private spawnGroup(gi: number, sp: Spawn): void {
+  /** 組を出す。count を渡すとその数だけ（洞窟の主の呼び出しは1匹ずつ） */
+  private spawnGroup(gi: number, sp: Spawn, count?: number): void {
     const def = ENEMIES[sp.kind];
-    for (let i = 0; i < def.group; i++) {
-      const x = sp.tx * TILE + 8 + (i - (def.group - 1) / 2) * 12;
+    const n = count ?? def.group;
+    for (let i = 0; i < n; i++) {
+      const x = sp.tx * TILE + 8 + (i - (n - 1) / 2) * 12;
       const y = sp.ty * TILE + 8 + (i % 2) * 6;
-      const s = this.enemies.create(x, y, def.kind) as Sprite;
+      const s = this.enemies.create(x, y, def.miniBoss ? 'plug0' : def.kind) as Sprite;
       const b = s.body as Body;
-      b.setSize(10, 9).setOffset(3, 5);
+      if (def.miniBoss) {
+        // 洞窟の主（48×48）：当たり判定は絵より一回り小さく、動かない
+        b.setSize(38, 30).setOffset(5, 10);
+        b.setImmovable(true);
+      } else {
+        b.setSize(10, 9).setOffset(3, 5);
+      }
       s.setData('st', {
         def,
         hp: def.hp,
@@ -1189,17 +1220,18 @@ export class FieldScene extends Phaser.Scene {
         incisedT: 0,
         regenBlockT: 0,
       } satisfies EnemyState);
-      // ぷるぷる動く
+      // ぷるぷる動く（洞窟の主はゆっくり、小さく）
       this.tweens.add({
         targets: s,
-        scaleY: 0.88,
-        scaleX: 1.08,
+        scaleY: def.miniBoss ? 0.97 : 0.88,
+        scaleX: def.miniBoss ? 1.02 : 1.08,
         yoyo: true,
         repeat: -1,
-        duration: 380 + Math.random() * 200,
+        duration: def.miniBoss ? 1400 : 380 + Math.random() * 200,
         ease: 'Sine.easeInOut',
       });
     }
+    if (def.miniBoss) this.plugSummonT = 3;
     this.groupsDead.delete(gi);
   }
 
@@ -1210,10 +1242,11 @@ export class FieldScene extends Phaser.Scene {
       const st = s.getData('st') as EnemyState;
       const b = s.body as Body;
       s.setDepth(s.y);
-      // 動かない敵（ニゲル）は押されても動かない
+      // 動かない敵（ニゲル・洞窟の主）は押されても動かない
       if (st.def.speed === 0 && !st.def.boss) {
         b.setVelocity(0, 0);
-        this.updateNiger(s, st, dt);
+        if (st.def.miniBoss) this.updatePlug(s, st, dt);
+        else this.updateNiger(s, st, dt);
         continue;
       }
       if (st.stun > 0) {
@@ -1297,6 +1330,96 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
+  // ---------------- 洞窟の主「固まった大耳垢」（v0.2.11：設計レビュー46 V4） ----------------
+
+  /** 主人公が最奥の大耳垢の間にいるか */
+  private inLair(): boolean {
+    const row = Math.floor(this.player.y / TILE);
+    return row >= LAIR_TOP && row <= LAIR_BOTTOM;
+  }
+
+  /** 生きている洞窟の主 */
+  private plugSprite(): Sprite | null {
+    return this.aliveEnemies().find((s) => (s.getData('st') as EnemyState).def.miniBoss) ?? null;
+  }
+
+  /** 洞窟の主が呼び出した菌のうち、生きている数（匹） */
+  private plugSummonsAlive(): number {
+    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).group >= PLUG_GI0).length;
+  }
+
+  /** 殻が割れる・菌を呼び出す（主人公が同じ部屋にいる間だけ） */
+  private updatePlug(s: Sprite, st: EnemyState, _dt: number): void {
+    if (shellCracked(st.hp, st.def.hp) && s.texture.key !== 'plug1') {
+      s.setTexture('plug1');
+      this.puff(s.x, s.y, 0xe8c890);
+      this.cameras.main.shake(140, 0.004);
+      this.popNumber(s.x, s.y - 26, '殻が割れた！', '#ffe9a0');
+      bus.emit('toast', { text: '大耳垢の殻が割れた！ どの武器でも効く！', kind: 'good' });
+    }
+    if (!this.inLair() || this.dead) return;
+    if (!ear().flags.plugSeen) {
+      ear().flags.plugSeen = true;
+      bus.emit('toast', { text: '奥をふさぐ、固まった大耳垢……菌が住みついている！', kind: 'warn' });
+    }
+    this.plugSummonT -= _dt;
+    if (this.plugSummonT > 0) return;
+    this.plugSummonT = PLUG.summonEvery;
+    if (canSummon(this.plugSummonsAlive())) this.plugSummon();
+  }
+
+  /** 部屋の上の方（主から離れた所）に、ニゲルとアエルギを交互に1匹ずつ呼び出す */
+  private plugSummon(): void {
+    for (let i = 0; i < 20; i++) {
+      const tx = 4 + Math.floor(Math.random() * 11);
+      const ty = LAIR_TOP + 1 + Math.floor(Math.random() * 4);
+      if (!WALKABLE.has(this.mapData.tiles[ty]?.[tx] ?? -1)) continue;
+      const x = tx * TILE + 8;
+      const y = ty * TILE + 8;
+      if (Math.hypot(x - this.player.x, y - this.player.y) < 40) continue;
+      const kind = PLUG_SUMMONS[this.plugSummonIdx++ % PLUG_SUMMONS.length];
+      this.spawnGroup(this.nextPlugGi++, { kind, tx, ty, zone: -1 }, 1);
+      this.puff(x, y, 0xc8a060);
+      return;
+    }
+  }
+
+  /** 洞窟の主が呼び出した菌を消す（主が倒れたとき） */
+  private clearPlugSummons(): void {
+    for (const s of this.aliveEnemies()) {
+      if ((s.getData('st') as EnemyState).group >= PLUG_GI0) {
+        this.tweens.killTweensOf(s);
+        this.puff(s.x, s.y, 0xffffff);
+        s.destroy();
+      }
+    }
+  }
+
+  /** 洞窟の主を倒したとき：初めてならアクセサリー・仲間・医学メモ（2回目からは研究費と素材だけ） */
+  private defeatPlug(s: Sprite): void {
+    this.clearPlugSummons();
+    // 素材を多めに（耳垢のかたまり）
+    for (let i = 0; i < 2; i++) this.gainMaterial('m_cerumen', s.x + (i ? 10 : -10), s.y + 8);
+    const e = ear();
+    if (e.flags.plugDefeated) return;
+    e.flags.plugDefeated = true;
+    this.gainGear('g_gland');
+    this.joinCompanion('plug', s.x, s.y);
+    this.time.delayedCall(900, () => {
+      bus.emit('dialog', {
+        speaker: '医学メモ',
+        lines: [
+          // 設計レビュー39：ゲーム内に出すのは等級Aの記述だけ（台帳 MED-OE-02・MED-CER-01〜03）。処置の方法・適応は書かない
+          '耳垢には、外耳道を守る役目があります。酸性の環境をつくり、細菌や真菌が増えるのを抑えます。',
+          '耳垢は通常、あごの動きで自然に外へ出されます。この仕組みがうまく働かないと、耳垢がたまります。',
+          '症状を起こしたり、必要な耳の診察を妨げたりするほどたまった耳垢を、耳垢栓塞（Cerumen impaction）と呼びます。たまった耳垢には、細菌や真菌が住みつきやすくなります。',
+          '※ゲームの中の効果（硬い殻・菌の呼び出し・殻が割れるなど）は演出で、実際の耳垢や処置の性質を表すものではありません。このゲームは医師の監修を受けていません。出典：StatPearls「Otitis Externa」「Cerumen Impaction」「Cerumen Impaction Removal」',
+        ],
+      });
+      bus.emit('dialog', { speaker: '教授（伝声管）', lines: ['よくやった。奥の部屋の大耳垢は、時間がたつとまた固まるようだ。素材集めに来るといい。'] });
+    });
+  }
+
   /** 響きの民：集落の中をゆっくり歩き回る（集落の外へは出ない） */
   private updateNpcs(dt: number): void {
     const top = (VILLAGE_ROW + 1) * TILE;
@@ -1339,7 +1462,7 @@ export class FieldScene extends Phaser.Scene {
         bus.emit('toast', { text: `相方がやられて${st.def.name}が怒った！`, kind: 'warn' });
       }
     }
-    // 呼び出された起炎菌（ボス戦）は再出現しない
+    // 呼び出された起炎菌（ボス戦・洞窟の主）は再出現しない
     if (mates.length === 0 && st.group < SUMMON_GI0) this.groupsDead.set(st.group, this.time.now);
 
     // 経験値
@@ -1355,11 +1478,11 @@ export class FieldScene extends Phaser.Scene {
     this.companionExp(Math.round(st.def.exp * this.expMul()));
     this.questNotice(onKill(ear().questLog, st.def.kind, ear().petsOut.some((k) => ear().party.includes(k))));
     // まれに仲間になる（設計レビュー39 Q1）
-    if (isCompanionKind(st.def.kind) && !st.def.boss && Math.random() < recruitChance(derived().dropMul)) {
+    if (isCompanionKind(st.def.kind) && !st.def.boss && !st.def.miniBoss && Math.random() < recruitChance(derived().dropMul)) {
       this.joinCompanion(st.def.kind, s.x, s.y);
     }
     // 素材（設計レビュー31）
-    if (st.def.mat && Math.random() < st.def.mat.chance * derived().dropMul) this.gainMaterial(st.def.mat.id, s.x, s.y);
+    if (st.def.mat && Math.random() < st.def.mat.chance * this.matMul()) this.gainMaterial(st.def.mat.id, s.x, s.y);
     // 研究費（設計レビュー24 F2）
     ear().money += st.def.money;
     this.popNumber(s.x, s.y - 24, `研究費+${fmtNum(st.def.money)}`, '#ffd76a');
@@ -1369,6 +1492,8 @@ export class FieldScene extends Phaser.Scene {
     // 図鑑（v0.1 は記録のみ。表示は v0.2）
     const bes = ear().bestiary;
     if (!bes.includes(st.def.kind)) bes.push(st.def.kind);
+    // 洞窟の主：呼び出した菌を消し、初めてなら報酬（仲間は経験値を配ったあとに加える。膨隆の主と同じ順番）
+    if (st.def.miniBoss) this.defeatPlug(s);
 
     // ドロップ
     if (Math.random() < 0.1 * derived().dropMul) {
@@ -1390,6 +1515,14 @@ export class FieldScene extends Phaser.Scene {
       const sp = this.groupSpawn.get(gi)!;
       const sec = respawnSeconds(ENEMIES[sp.kind].respawnSec, SPAWN_ZONES[sp.zone]);
       if (now - t < sec * 1000) continue;
+      if (ENEMIES[sp.kind].miniBoss) {
+        // 洞窟の主は決まった場所に戻る。主人公が部屋にいる間・近くにいる間は待つ（v0.2.11）
+        const x = PLUG_TILE.tx * TILE + 8;
+        const y = PLUG_TILE.ty * TILE + 8;
+        if (this.inLair() || Math.hypot(x - this.player.x, y - this.player.y) < PLUG.respawnAway) continue;
+        this.spawnGroup(gi, sp);
+        continue;
+      }
       const at = pickRespawnTile(this.zoneCands[sp.zone] ?? [], this.player.x, this.player.y, TILE, Math.random);
       if (!at) continue;
       this.spawnGroup(gi, { ...sp, tx: at.tx, ty: at.ty });
@@ -1442,7 +1575,11 @@ export class FieldScene extends Phaser.Scene {
       this.tweens.killTweensOf(s);
       s.destroy();
     }
-    this.groupSpawn.forEach((sp, gi) => this.spawnGroup(gi, sp));
+    // 倒して戻るのを待っている洞窟の主は、そのまま待たせる（倒れて戻っても早く戻らない）
+    this.groupSpawn.forEach((sp, gi) => {
+      if (ENEMIES[sp.kind].miniBoss && this.groupsDead.has(gi)) return;
+      this.spawnGroup(gi, sp);
+    });
     this.clearBurns();
     e.sp = derived().maxSp;
     this.resetBoss();
@@ -1471,7 +1608,7 @@ export class FieldScene extends Phaser.Scene {
     const gs = new Set<number>();
     for (const s of this.aliveEnemies()) {
       const g = (s.getData('st') as EnemyState).group;
-      if (g >= SUMMON_GI0) gs.add(g);
+      if (g >= SUMMON_GI0 && g < PLUG_GI0) gs.add(g);
     }
     return gs.size;
   }
@@ -1696,6 +1833,13 @@ export class FieldScene extends Phaser.Scene {
   private emitBossUi(): void {
     const b = this.boss;
     if (!b?.active || !this.bossActive) {
+      // 洞窟の主の部屋にいる間は、主の体力を出す（ゲージはない。v0.2.11）
+      const p = this.inLair() ? this.plugSprite() : null;
+      if (p) {
+        const pst = p.getData('st') as EnemyState;
+        bus.emit('boss', { show: true, name: PLUG.name, hp: pst.hp, max: pst.def.hp, noGauge: true });
+        return;
+      }
       bus.emit('boss', { show: false });
       return;
     }
@@ -1709,7 +1853,8 @@ export class FieldScene extends Phaser.Scene {
     this.puddles.clear(true, true);
     // 呼び出された起炎菌は消える
     for (const s of this.aliveEnemies()) {
-      if ((s.getData('st') as EnemyState).group >= SUMMON_GI0) {
+      const g = (s.getData('st') as EnemyState).group;
+      if (g >= SUMMON_GI0 && g < PLUG_GI0) {
         this.tweens.killTweensOf(s);
         this.puff(s.x, s.y, 0xffffff);
         s.destroy();
@@ -1850,6 +1995,11 @@ export class FieldScene extends Phaser.Scene {
   }
 
   /** 経験値の倍率（学会の抄録集の効果中は1.5倍） */
+  /** 素材が落ちる確率の倍率：幸運の倍率×（1＋耳垢腺のしずく）（v0.2.11） */
+  private matMul(): number {
+    return derived().dropMul * (1 + curGearBonus().drop);
+  }
+
   private expMul(): number {
     return ear().buffs.exp > 0 ? BUFF_POWER.exp : 1;
   }

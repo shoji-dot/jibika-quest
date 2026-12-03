@@ -79,7 +79,14 @@ export const SPAWN_ZONES: SpawnZone[] = [
   // 耳垢の洞窟（v0.2.10）
   { id: 'cave_entry', label: '洞窟・湿った通路', stage: 'cave', top: 144, bottom: 150 },
   { id: 'cave_hall', label: '洞窟・黒いカビの広間', stage: 'cave', top: 158, bottom: 169 },
+  // 最奥の大耳垢の間（v0.2.11）。主は決まった場所に戻る（このエリアの再出現の候補は使わない）
+  { id: 'cave_lair', label: '洞窟・最奥の大耳垢の間', stage: 'cave', top: 176, bottom: 186 },
 ];
+
+/** 最奥の大耳垢の間（v0.2.11：設計レビュー46 V4）の行の範囲と、主の位置（タイル） */
+export const LAIR_TOP = 176;
+export const LAIR_BOTTOM = 186;
+export const PLUG_TILE = { tx: 9, ty: 183 } as const;
 
 /** 洞窟の入口（外耳道の軟骨部の壁。設計レビュー46 V2）の行 */
 export const CAVE_MOUTH_ROW = 96;
@@ -187,8 +194,8 @@ export function buildMap(seed = 20261123): MapData {
   }
   floor(14, V + 5, T.DOOR);
 
-  // --- 耳垢の洞窟（行142〜174。設計レビュー46）---
-  // 入口の湿った通路 → 細い道 → 黒いカビの広間 → 奥への道（v0.2.11 で最奥の間をつなぐ）
+  // --- 耳垢の洞窟（行142〜186。設計レビュー46）---
+  // 入口の湿った通路 → 細い道 → 黒いカビの広間 → 奥への道 → 最奥の大耳垢の間（v0.2.11）
   const caveFloor = (x: number, y: number) => floor(x, y, T.SKIN_FLOOR);
   for (let y = 142; y <= 150; y++) {
     const j = Math.floor(rnd() * 2);
@@ -208,6 +215,13 @@ export function buildMap(seed = 20261123): MapData {
     for (let y = py; y <= py + 1; y++) for (let x = px; x <= px + 1; x++) tiles[y][x] = T.VOID;
   }
   for (let y = 171; y <= 174; y++) for (let x = 9; x <= 10; x++) caveFloor(x, y);
+  // 最奥の大耳垢の間（v0.2.11）。マップの乱数を使わない（ほかの場所の形・敵の位置を変えないため）
+  for (let x = 9; x <= 10; x++) caveFloor(x, 175);
+  for (let y = LAIR_TOP; y <= LAIR_BOTTOM; y++) {
+    // 角を少し丸める
+    const inset = y === LAIR_TOP || y === LAIR_BOTTOM ? 1 : 0;
+    for (let x = 2 + inset; x <= 16 - inset; x++) caveFloor(x, y);
+  }
   // 外耳道の壁のくぼみ（洞窟の入口）：手前のタイルを耳垢がふさぐ
   const mouthCx = canalCenter(CAVE_MOUTH_ROW);
   const mouthHw = canalHalfWidth(CAVE_MOUTH_ROW);
@@ -271,6 +285,8 @@ export function buildMap(seed = 20261123): MapData {
     { kind: 'aeru', tx: 11, ty: 164, zone: 5 },
     { kind: 'staph', tx: 6, ty: 168, zone: 5 },
     { kind: 'niger', tx: 13, ty: 168, zone: 5 },
+    // 最奥の主（v0.2.11）
+    { kind: 'plug', tx: PLUG_TILE.tx, ty: PLUG_TILE.ty, zone: 6 },
   ];
 
   return {

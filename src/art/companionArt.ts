@@ -149,6 +149,24 @@ const ART: Record<CompanionKind, { palette: Record<string, string>; rows: string
       '............',
     ],
   },
+  // やわらいだ大耳垢（v0.2.11）：やわらかく丸くなった耳垢のかたまり。閉じた目
+  plug: {
+    palette: { k: '#4a2c10', o: '#c8862e', O: '#e8b060', y: '#f6d898', K: '#4a2c10', r: '#e89a7a' },
+    rows: [
+      '............',
+      '............',
+      '....kkkk....',
+      '..kkOyyOkk..',
+      '.kOOyyyyOOk.',
+      '.kOKKOOKKOk.',
+      'kOOOOOOOOOOk',
+      'kOrOOOOOOrOk',
+      'koOOOOOOOOok',
+      '.kooooooook.',
+      '..kkkkkkkk..',
+      '............',
+    ],
+  },
 };
 
 function draw(kind: CompanionKind, scale = 1): HTMLCanvasElement {
