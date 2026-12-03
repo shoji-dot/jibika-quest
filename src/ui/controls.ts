@@ -22,7 +22,9 @@ export function initControls(): void {
   centerBase();
 
   zone.addEventListener('pointerdown', (ev) => {
-    if (pointerId !== null) return;
+    // 前の指の「離した」が届かず、つかんだままになっていた場合（v0.2.8 の不具合）：
+    // 新しく最初の指（isPrimary）が触れたら、前の指はもう離れているので取り直す
+    if (pointerId !== null && !(ev.isPrimary && ev.pointerId !== pointerId)) return;
     ev.preventDefault();
     pointerId = ev.pointerId;
     zone.setPointerCapture(ev.pointerId);
@@ -56,6 +58,27 @@ export function initControls(): void {
   zone.addEventListener('pointerup', end);
   zone.addEventListener('pointercancel', end);
   zone.addEventListener('lostpointercapture', end);
+  // 予備：指を離した知らせが別の要素（会話の枠など）に届いた場合も受け取る
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+
+  /** スティックを離した状態に戻す（会話・メニューが開いたとき、アプリが裏に回ったとき） */
+  const reset = () => {
+    if (pointerId === null) return;
+    try {
+      if (zone.hasPointerCapture(pointerId)) zone.releasePointerCapture(pointerId);
+    } catch {
+      // 指がもう無い場合は何もしない
+    }
+    pointerId = null;
+    centerBase();
+    bus.emit('input', { stickX: 0, stickY: 0 });
+  };
+  bus.on('menuOpen', reset);
+  window.addEventListener('blur', reset);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) reset();
+  });
 
   // ボタン：押した瞬間に反応（指を離すまで待たない）
   const press = (id: string, onDown: () => void, onUp?: () => void) => {

@@ -12,7 +12,7 @@ import { BUFF_POWER, CERUMEN_MAT_CHANCE, MATERIALS, TRADERS } from '../data/mate
 import { registerMaterialIcons } from '../art/materialIcons';
 import { registerCompanionArt } from '../art/companionArt';
 import {
-  COMPANIONS, FIXED_STOW_DIST, giveCompanionExp, isCompanionKind, PET_BEHAVIOR, petPower, pickPetTarget, recruit,
+  COMPANIONS, giveCompanionExp, isCompanionKind, PET_BEHAVIOR, petPower, pickPetTarget, recruit,
   recruitChance, RETURN_DIST, TOGGLE_COOLDOWN, toggleOut, type CompanionKind,
 } from '../systems/companions';
 import { fmtNum } from '../systems/format';
@@ -834,14 +834,7 @@ export class FieldScene extends Phaser.Scene {
       const body = p.s.body as Body;
       const fixed = b.style === 'fixed';
       p.cd = Math.max(0, p.cd - dt);
-      // 不動の仲間は、主人公が遠く離れたら自動でしまう
-      if (fixed && Math.hypot(this.player.x - p.ax, this.player.y - p.ay) > FIXED_STOW_DIST) {
-        e.petsOut = e.petsOut.filter((k) => k !== kind);
-        this.removePet(p);
-        bus.emit('toast', { text: `離れたので${COMPANIONS[kind].name}をしまった` });
-        bus.emit('hud');
-        return;
-      }
+      // 不動の仲間は、主人公が離れても置いた場所に残る（勝手にしまわない：2026-12-03 ユーザー）
       // 行動範囲の中心：不動は置き場所、それ以外は主人公
       const cx = fixed ? p.ax : this.player.x;
       const cy = fixed ? p.ay : this.player.y;

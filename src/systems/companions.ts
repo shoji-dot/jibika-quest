@@ -64,7 +64,6 @@ export function petPower(level: number): number {
 
 export const TOGGLE_COOLDOWN = 1; // 出す・しまうのあとに押せない秒数
 export const RETURN_DIST = 160; // これより離れて動けないときは主人公のそばへ移る
-export const FIXED_STOW_DIST = 240; // 不動の仲間は、主人公がこれより離れると自動でしまう
 
 /** 行動範囲の中で、いちばん近い相手の番号（いなければ -1）。extra は大きい敵のはみ出し分 */
 export function pickPetTarget(cx: number, cy: number, range: number, targets: readonly { x: number; y: number; extra: number }[]): number {
