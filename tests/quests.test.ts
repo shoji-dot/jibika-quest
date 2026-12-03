@@ -8,7 +8,7 @@ import { createNewSave, migrate } from '../src/systems/save';
 import { ENEMIES, ITEMS } from '../src/data/gameData';
 import { MATERIALS, TRADERS } from '../src/data/materials';
 
-const CTX = { isthmusOpen: true, hasPet: true };
+const CTX = { isthmusOpen: true, hasPet: true, level: 10 };
 const q = (id: string) => questDef(id)!;
 
 describe('受ける', () => {
@@ -28,6 +28,8 @@ describe('受ける', () => {
     const log = emptyQuestLog();
     expect(acceptBlock(log, q('q_bacteria'), { isthmusOpen: false, hasPet: true })).toBe('峡部の先へ行けるようになってから');
     expect(acceptBlock(log, q('q_petpatrol'), { isthmusOpen: true, hasPet: false })).toBe('仲間ができてから');
+    expect(acceptBlock(log, q('q_cave'), { isthmusOpen: true, hasPet: true, level: 4 })).toBe('Lv5 になってから');
+    expect(acceptBlock(log, q('q_cave'), { isthmusOpen: true, hasPet: true, level: 5 })).toBeNull();
   });
 });
 

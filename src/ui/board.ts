@@ -63,7 +63,7 @@ function giveReward(r: QuestReward): void {
 
 function ctx() {
   const e = ear();
-  return { isthmusOpen: !!e.flags.isthmusOpen, hasPet: e.companions.length > 0 };
+  return { isthmusOpen: !!e.flags.isthmusOpen, hasPet: e.companions.length > 0, level: e.level };
 }
 
 // 教授の質問を表示中のとき

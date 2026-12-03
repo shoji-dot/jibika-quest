@@ -3,7 +3,7 @@
 
 import { expToNext, LEVEL_CAP, type StatKey } from './progression';
 
-export type CompanionKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge';
+export type CompanionKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge' | 'aeru' | 'staph' | 'niger';
 
 export interface CompanionDef {
   kind: CompanionKind;
@@ -20,9 +20,13 @@ export const COMPANIONS: Record<CompanionKind, CompanionDef> = {
   hflu: { kind: 'hflu', name: 'おだやかなヘモフィ', stat: 'aspd', how: 'ヘモフィを倒すと、まれに仲間になる' },
   morax: { kind: 'morax', name: 'おだやかなモラクセ', stat: 'res', how: 'モラクセ姉妹を倒すと、まれに仲間になる' },
   bulge: { kind: 'bulge', name: 'しずまった膨隆の主', stat: 'vit', how: '膨隆の主を倒すと仲間になる' },
+  // 耳垢の洞窟（v0.2.10：設計レビュー46 V3）
+  aeru: { kind: 'aeru', name: 'おだやかなアエルギ', stat: 'str', how: '耳垢の洞窟のアエルギを倒すと、まれに仲間になる' },
+  staph: { kind: 'staph', name: 'おだやかなスタフィ', stat: 'luk', how: '耳垢の洞窟のスタフィ房を倒すと、まれに仲間になる' },
+  niger: { kind: 'niger', name: 'おだやかなニゲル', stat: 'mag', how: '耳垢の洞窟のニゲルを倒すと、まれに仲間になる' },
 };
 
-export const COMPANION_KINDS: readonly CompanionKind[] = ['hoteri', 'pneumo', 'hflu', 'morax', 'bulge'];
+export const COMPANION_KINDS: readonly CompanionKind[] = ['hoteri', 'pneumo', 'hflu', 'morax', 'bulge', 'aeru', 'staph', 'niger'];
 
 export const RECRUIT_CHANCE = 0.02; // 雑魚：倒したときの確率（×落とし物の倍率）
 export const PARTY_SIZE = 3; // 連れて歩けるのは3匹まで（J3）
@@ -55,6 +59,10 @@ export const PET_BEHAVIOR: Record<CompanionKind, PetBehavior> = {
   pneumo: { style: 'guard', styleName: '護衛（主人公のそばを守る）', range: 40, speed: 45, reach: 9, mult: 1.0, interval: 1.2 },
   morax: { style: 'shooter', styleName: '射撃（少し離れて粒を飛ばす）', range: 56, speed: 30, reach: 56, mult: 0.7, interval: 1.4, shot: true },
   bulge: { style: 'fixed', styleName: '不動（出した場所から動かない）', range: 48, speed: 0, reach: 48, mult: 0.6, interval: 2.5, aoe: true },
+  // 耳垢の洞窟の仲間（v0.2.10。数値は仮）
+  aeru: { style: 'charger', styleName: '突撃（近づいてぬめりで打つ）', range: 90, speed: 60, reach: 9, mult: 0.9, interval: 0.9 },
+  staph: { style: 'guard', styleName: '護衛（主人公のそばで素早く打つ）', range: 44, speed: 40, reach: 9, mult: 0.6, interval: 0.8 },
+  niger: { style: 'fixed', styleName: '不動（置いた場所から胞子を飛ばす）', range: 64, speed: 0, reach: 64, mult: 0.8, interval: 1.6, shot: true },
 };
 
 /** 仲間の強さ：4＋2×仲間のレベル（主人公の能力値とは別） */

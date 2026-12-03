@@ -28,7 +28,7 @@ export interface QuestDef {
   reward: QuestReward;
   repeat: boolean;
   /** 受けられる条件 */
-  req?: 'isthmus' | 'pet';
+  req?: 'isthmus' | 'pet' | 'cave';
   /** 依頼主（掲示板に出す名前） */
   from: string;
 }
@@ -66,6 +66,18 @@ export const QUESTS: QuestDef[] = [
     desc: '仲間を出したまま、敵を20体鎮めておくれ（仲間が鎮めた敵も数える）。', need: { any: 20 },
     reward: { statPoint: 1 }, repeat: false, req: 'pet',
   },
+  // 耳垢の洞窟（v0.2.10：設計レビュー46 6章。数値は仮）
+  {
+    id: 'q_cave', name: '洞窟の調査', kind: 'hunt', from: '教授',
+    desc: '軟骨部の壁の奥に洞窟があるらしい。アエルギ・スタフィ房・ニゲルを5体ずつ鎮めて、様子を見てきてくれ。',
+    need: { aeru: 5, staph: 5, niger: 5 },
+    reward: { money: 200, exp: 150 }, repeat: false, req: 'cave',
+  },
+  {
+    id: 'q_spores', name: '黒い胞子の採取', kind: 'deliver', from: '薬剤部の調合師',
+    desc: '調べものに使うから、黒い胞子を5つ届けてほしい。', need: {}, give: { m_spore: 5 },
+    reward: { money: 70, exp: 30 }, repeat: true, req: 'cave',
+  },
 ];
 
 export const QUEST_ACTIVE_MAX = 3; // 同時に受けられる依頼の数
@@ -91,7 +103,12 @@ export function questDef(id: string): QuestDef | undefined {
 export interface QuestCtx {
   isthmusOpen: boolean;
   hasPet: boolean;
+  /** 主人公のレベル（洞窟の依頼は Lv5 から） */
+  level?: number;
 }
+
+/** 洞窟の依頼を受けられるレベル（洞窟に入れるレベルと同じ：設計レビュー46 V2） */
+export const QUEST_CAVE_LEVEL = 5;
 
 /** 受けられない理由（受けられるなら null） */
 export function acceptBlock(log: QuestLog, q: QuestDef, ctx: QuestCtx): string | null {
@@ -99,6 +116,7 @@ export function acceptBlock(log: QuestLog, q: QuestDef, ctx: QuestCtx): string |
   if (!q.repeat && (log.done[q.id] ?? 0) > 0) return '終えた';
   if (q.req === 'isthmus' && !ctx.isthmusOpen) return '峡部の先へ行けるようになってから';
   if (q.req === 'pet' && !ctx.hasPet) return '仲間ができてから';
+  if (q.req === 'cave' && (ctx.level ?? 0) < QUEST_CAVE_LEVEL) return `Lv${QUEST_CAVE_LEVEL} になってから`;
   if (log.active.length >= QUEST_ACTIVE_MAX) return `同時に受けられるのは${QUEST_ACTIVE_MAX}つまで`;
   return null;
 }

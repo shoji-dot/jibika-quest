@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 140;
+export const MAP_H = 190; // v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -48,6 +48,8 @@ export const REGIONS: Region[] = [
   { id: 'isthmus', name: '外耳道・峡部', en: 'Isthmus', y0: 74, y1: 79, canal: true },
   { id: 'cart', name: '外耳道・軟骨部', en: 'Cartilaginous part', y0: 80, y1: 119, canal: true },
   { id: 'village', name: 'コンカの集落', en: 'Concha village', y0: 120, y1: 139, canal: false },
+  // 耳垢の洞窟（v0.2.10）。地図の上では集落の下に置くが、行き来は外耳道の軟骨部の入口から（実際の耳に脇道の洞窟はない：演出）
+  { id: 'cave', name: '耳垢の洞窟', en: 'Cerumen cave', y0: 140, y1: 189, canal: false },
 ];
 
 export function regionAtRow(row: number): Region {
@@ -74,7 +76,15 @@ export const SPAWN_ZONES: SpawnZone[] = [
   { id: 'cart_inner', label: '軟骨部・奥側', stage: 'cart', top: 84, bottom: 103 },
   { id: 'bony_near', label: '骨部・手前', stage: 'bony', top: 50, bottom: 70 },
   { id: 'bony_deep', label: '骨部・奥', stage: 'bony', top: 10, bottom: 49 },
+  // 耳垢の洞窟（v0.2.10）
+  { id: 'cave_entry', label: '洞窟・湿った通路', stage: 'cave', top: 144, bottom: 150 },
+  { id: 'cave_hall', label: '洞窟・黒いカビの広間', stage: 'cave', top: 158, bottom: 169 },
 ];
+
+/** 洞窟の入口（外耳道の軟骨部の壁。設計レビュー46 V2）の行 */
+export const CAVE_MOUTH_ROW = 96;
+/** 洞窟に入れるレベル */
+export const CAVE_MIN_LEVEL = 5;
 
 /** 行が属する出現エリアの添字（どこにも属さなければ -1） */
 export function zoneOfRow(row: number): number {
@@ -88,6 +98,14 @@ export interface MapData {
   playerStart: { tx: number; ty: number };
   saveDesk: { tx: number; ty: number };
   professor: { tx: number; ty: number };
+  /** 外耳道の壁の洞窟の入口（ここに触れると洞窟へ）。手前は耳垢でふさがれている */
+  caveMouth: { tx: number; ty: number };
+  /** 洞窟に入ったときに立つ場所 */
+  caveEntry: { tx: number; ty: number };
+  /** 洞窟の出口（ここに触れると外耳道へ） */
+  caveExit: { tx: number; ty: number };
+  /** 洞窟から出たときに立つ場所（外耳道） */
+  caveReturn: { tx: number; ty: number };
 }
 
 /** 再現性のある乱数（マップを毎回同じにする） */
@@ -151,7 +169,7 @@ export function buildMap(seed = 20261123): MapData {
   // --- 集落（行120〜139）---
   const V = 120; // 集落の先頭行
   for (let x = 6; x <= 14; x++) floor(x, V, T.VILLAGE_FLOOR);
-  for (let y = V + 1; y <= MAP_H - 2; y++) {
+  for (let y = V + 1; y <= 138; y++) {
     for (let x = 1; x <= 18; x++) floor(x, y, rnd() < 0.06 ? T.FLOWER : T.VILLAGE_FLOOR);
   }
   // 診療所（屋根1行＋壁2行、扉つき）
@@ -168,6 +186,33 @@ export function buildMap(seed = 20261123): MapData {
     floor(x, V + 5, T.HOUSE_WALL);
   }
   floor(14, V + 5, T.DOOR);
+
+  // --- 耳垢の洞窟（行142〜174。設計レビュー46）---
+  // 入口の湿った通路 → 細い道 → 黒いカビの広間 → 奥への道（v0.2.11 で最奥の間をつなぐ）
+  const caveFloor = (x: number, y: number) => floor(x, y, T.SKIN_FLOOR);
+  for (let y = 142; y <= 150; y++) {
+    const j = Math.floor(rnd() * 2);
+    for (let x = 5 + j; x <= 14 - Math.floor(rnd() * 2); x++) caveFloor(x, y);
+  }
+  for (let y = 151; y <= 156; y++) {
+    const c = 9 + Math.round(Math.sin(y * 0.9));
+    for (let x = c - 1; x <= c + 1; x++) caveFloor(x, y);
+  }
+  for (let y = 157; y <= 170; y++) {
+    const l = 2 + Math.floor(rnd() * 2);
+    const r = 17 - Math.floor(rnd() * 2);
+    for (let x = l; x <= r; x++) caveFloor(x, y);
+  }
+  // 広間の柱（通れない岩）
+  for (const [px, py] of [[6, 162], [13, 162], [9, 166]] as const) {
+    for (let y = py; y <= py + 1; y++) for (let x = px; x <= px + 1; x++) tiles[y][x] = T.VOID;
+  }
+  for (let y = 171; y <= 174; y++) for (let x = 9; x <= 10; x++) caveFloor(x, y);
+  // 外耳道の壁のくぼみ（洞窟の入口）：手前のタイルを耳垢がふさぐ
+  const mouthCx = canalCenter(CAVE_MOUTH_ROW);
+  const mouthHw = canalHalfWidth(CAVE_MOUTH_ROW);
+  floor(mouthCx - mouthHw - 1, CAVE_MOUTH_ROW, T.SKIN_FLOOR);
+  floor(mouthCx - mouthHw - 2, CAVE_MOUTH_ROW, T.SKIN_FLOOR);
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -199,6 +244,8 @@ export function buildMap(seed = 20261123): MapData {
   }
   cerumen.push({ tx: canalCenter(110) - 3, ty: 110 });
   cerumen.push({ tx: canalCenter(100) + 3, ty: 100 });
+  // 洞窟の入口をふさぐ耳垢（v0.2.10。番号は既存の耳垢の後ろ）
+  cerumen.push({ tx: mouthCx - mouthHw - 1, ty: CAVE_MOUTH_ROW });
 
   // --- 敵の出現位置 ---
   const spawnAt = (kind: EnemyKind, row: number, dx?: number): Spawn => {
@@ -216,6 +263,14 @@ export function buildMap(seed = 20261123): MapData {
     spawnAt('pneumo', 47), spawnAt('morax', 42), spawnAt('hoteri', 37), spawnAt('hflu', 31),
     spawnAt('pneumo', 26), spawnAt('morax', 20), spawnAt('hoteri', 15), spawnAt('hflu', 11),
     // v0.2.0：鼓膜の門の守り（4組）はなくした。中ボス「膨隆の主」が起炎菌を呼び出す（設計レビュー21 D3）
+    // 耳垢の洞窟（v0.2.10：設計レビュー46 V3）
+    { kind: 'aeru', tx: 8, ty: 147, zone: 4 },
+    { kind: 'staph', tx: 11, ty: 149, zone: 4 },
+    { kind: 'niger', tx: 4, ty: 159, zone: 5 },
+    { kind: 'niger', tx: 15, ty: 159, zone: 5 },
+    { kind: 'aeru', tx: 11, ty: 164, zone: 5 },
+    { kind: 'staph', tx: 6, ty: 168, zone: 5 },
+    { kind: 'niger', tx: 13, ty: 168, zone: 5 },
   ];
 
   return {
@@ -225,5 +280,9 @@ export function buildMap(seed = 20261123): MapData {
     playerStart: { tx: 10, ty: 132 },
     saveDesk: { tx: 3, ty: 127 },
     professor: { tx: 6, ty: 127 },
+    caveMouth: { tx: mouthCx - mouthHw - 2, ty: CAVE_MOUTH_ROW },
+    caveEntry: { tx: 10, ty: 145 },
+    caveExit: { tx: 10, ty: 142 },
+    caveReturn: { tx: mouthCx - mouthHw + 1, ty: CAVE_MOUTH_ROW },
   };
 }

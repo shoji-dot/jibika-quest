@@ -95,6 +95,60 @@ const ART: Record<CompanionKind, { palette: Record<string, string>; rows: string
       '............',
     ],
   },
+  // おだやかなアエルギ（v0.2.10）
+  aeru: {
+    palette: { k: '#1a3a1a', g: '#3aa05a', G: '#9ae89a', K: '#1a3a1a', r: '#e88aa8', s: '#5ac06a' },
+    rows: [
+      '............',
+      '............',
+      '............',
+      '..kkkkkkkk..',
+      '.kgGGGGGGgk.',
+      'kgGKKGGKKGgk',
+      'kgGGGGGGGGgk',
+      'kgrGGGGGGrgk',
+      '.kggggggggk.',
+      '..kkkkkkkk..',
+      '....s..s....',
+      '............',
+    ],
+  },
+  // おだやかなスタフィ（v0.2.10）
+  staph: {
+    palette: { k: '#5a4010', y: '#e8b830', Y: '#ffe680', K: '#5a4010' },
+    rows: [
+      '............',
+      '....kkkk....',
+      '...kyYYyk...',
+      '...kKKyKKk..',
+      '...kyyyyk...',
+      '.kkkkkkkkkk.',
+      'kyYYykkyYYyk',
+      'kyyyykkyyyyk',
+      '.kkkk..kkkk.',
+      '............',
+      '............',
+      '............',
+    ],
+  },
+  // おだやかなニゲル（v0.2.10）
+  niger: {
+    palette: { k: '#0a0a10', b: '#3a3a48', B: '#6a6a7a', K: '#d8d8e0', w: '#f0f0f0', s: '#b8b8c0' },
+    rows: [
+      '............',
+      '...kkkkkk...',
+      '..kbbBBbbk..',
+      '.kbBbbbbbbk.',
+      '.kbKKbbKKbk.',
+      '.kbbbbbbbbk.',
+      '..kbbbbbbk..',
+      '...kkkkkk...',
+      '.....ws.....',
+      '....w.ws....',
+      '...ssssss...',
+      '............',
+    ],
+  },
 };
 
 function draw(kind: CompanionKind, scale = 1): HTMLCanvasElement {

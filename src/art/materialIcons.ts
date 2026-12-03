@@ -42,6 +42,30 @@ const ICONS: Record<string, { palette: Record<string, string>; rows: string[] }>
       'kyyydyyyydk.', 'kdyyyyydyyk.', '.kddyyyyddk.', '..kkdddddk..', '....kkkkk...', '............',
     ],
   },
+  // 緑のぬめり：緑のしずく
+  m_slime: {
+    palette: { k: '#1a3a1a', g: '#3aa05a', l: '#9ae89a', d: '#2a7a3a' },
+    rows: [
+      '.....kk.....', '....kgk.....', '....kggk....', '...kgglgk...', '..kgglllgk..', '..kgggllgk..',
+      '.kggggggggk.', '.kdggggggdk.', '.kddggggddk.', '..kddddddk..', '...kkkkkk...', '............',
+    ],
+  },
+  // 黄色い粒：黄色い粒の小さな房
+  m_cluster: {
+    palette: { k: '#5a4010', y: '#e8b830', l: '#ffe680' },
+    rows: [
+      '............', '....kkk.....', '...klyyk....', '...kyyyk....', '.kkkkkkkkk..', 'klyyk.klyyk.',
+      'kyyyk.kyyyk.', '.kkkkkkkk...', '...klyyk....', '...kyyyk....', '....kkk.....', '............',
+    ],
+  },
+  // 黒い胞子：黒い小さな粒がいくつか
+  m_spore: {
+    palette: { k: '#0a0a10', b: '#3a3a48', l: '#8a8a9a' },
+    rows: [
+      '............', '..kk....kk..', '.kblk..kblk.', '.kbbk..kbbk.', '..kk.kk.kk..', '.....kblk...',
+      '.....kbbk...', '.kk...kk..kk', 'kblk.....kbl', 'kbbk......kk', '.kk.........', '............',
+    ],
+  },
   // 膨隆の核：赤く光る丸い核
   m_core: {
     palette: { k: '#4a0a18', r: '#d02a48', l: '#ff8a9a', w: '#ffe0e4', d: '#901830' },

@@ -28,6 +28,9 @@ const GLAND: RGB = [230, 190, 90];
 const GLAND_DARK: RGB = [170, 120, 50];
 const BONE_LINE: RGB = [150, 130, 100];
 const LIP: RGB = [255, 230, 220];
+// 耳垢の洞窟（v0.2.10）の色
+const CAVE_FLOOR: RGB = [200, 150, 80];
+const CAVE_WALL: RGB = [120, 80, 36];
 
 export class WorldPainter {
   readonly w = MAP_W * TILE;
@@ -75,6 +78,7 @@ export class WorldPainter {
           this.rect(x0, y0, TILE, TILE, COLORS.void);
         } else if (WALKABLE.has(tile)) {
           if (reg === 'village') this.paintVillageFloor(x0, y0, tile === T.FLOWER);
+          else if (reg === 'cave') this.paintCaveFloor(x0, y0);
           else this.paintCanalFloor(x0, y0, ty, reg);
         } else if (tile === T.SKIN_WALL || tile === T.BONE_WALL) {
           this.paintWall(tx, ty, reg);
@@ -111,6 +115,26 @@ export class WorldPainter {
     }
   }
 
+  /** 耳垢の洞窟の床（v0.2.10）：黄土色で湿ったつや、ところどころ黒い点（カビの演出） */
+  private paintCaveFloor(x0: number, y0: number): void {
+    const base = CAVE_FLOOR;
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        const n = this.r();
+        let c = base;
+        if (n < 0.06) c = mix(base, [90, 60, 20], 0.25);
+        else if (n < 0.11) c = mix(base, WHITE, 0.2); // 湿ったつや
+        this.put(x0 + x, y0 + y, c);
+      }
+    }
+    if (this.r() < 0.12) {
+      const sx = x0 + 3 + Math.floor(this.r() * 10);
+      const sy = y0 + 3 + Math.floor(this.r() * 10);
+      this.put(sx, sy, [40, 40, 48]);
+      this.put(sx + 1, sy + 1, [40, 40, 48]);
+    }
+  }
+
   private paintVillageFloor(x0: number, y0: number, flower: boolean): void {
     const base = COLORS.villageFloor;
     for (let y = 0; y < TILE; y++) {
@@ -129,8 +153,8 @@ export class WorldPainter {
   private paintWall(tx: number, ty: number, reg: string): void {
     const x0 = tx * TILE;
     const y0 = ty * TILE;
-    const base = reg === 'village' ? COLORS.villageWall : wallColorAt(ty);
-    const bony = reg !== 'village' && bonyness(ty) > 0.5;
+    const base = reg === 'village' ? COLORS.villageWall : reg === 'cave' ? CAVE_WALL : wallColorAt(ty);
+    const bony = reg !== 'village' && reg !== 'cave' && bonyness(ty) > 0.5;
     const below = this.walk(tx, ty + 1);
     const above = this.walk(tx, ty - 1);
     const left = this.walk(tx - 1, ty);

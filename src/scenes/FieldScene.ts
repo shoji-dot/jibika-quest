@@ -4,7 +4,7 @@ import { registerArt } from '../art/art';
 import { registerBossArt } from '../art/boss';
 import { WorldPainter } from '../art/world';
 import { heroTextureKey, type HeroFrame } from '../art/hero';
-import { ARENA_BOTTOM, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
+import { ARENA_BOTTOM, CAVE_MIN_LEVEL, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearLightWithLevel, giveAccExp } from '../systems/equipment';
 import { addMaterial, canRegrow, CERUMEN_REGROW_SEC, tickBuffs } from '../systems/exchange';
@@ -93,6 +93,10 @@ const SWELL_SLOW = 0.55; // ホテリの「腫れ」を踏んだときの速度�
 const SHOP_DOOR = { x: 14 * TILE + 8, y: 126 * TILE + 2 }; // 器械室＝医療材料室
 const SMITH_DOOR = { x: 4 * TILE + 8, y: 126 * TILE + 2 }; // 診療所＝器械の手入れ
 const BOARD_POS = { x: 10 * TILE + 8, y: 128 * TILE + 8 }; // 依頼の掲示板（設計レビュー44）
+// ニゲル（v0.2.10）：体力の戻り（毎秒・最大体力の割合）、胞子の間隔と威力（数値は仮）
+const NIGER_REGEN = 0.02;
+const NIGER_SPORE_SEC = 3;
+const NIGER_SPORE_MUL = 0.7;
 
 export class FieldScene extends Phaser.Scene {
   private mapData!: MapData;
@@ -231,6 +235,13 @@ export class FieldScene extends Phaser.Scene {
     this.physics.add.collider(this.player, this.professor);
 
     // --- 交換できる NPC（設計レビュー31・34）。外耳道の NPC は通り抜けられる ---
+    {
+      // 耳垢の洞窟の入口と出口（設計レビュー46 V2）：暗い穴と、外へ続く明るい穴
+      const m = this.mapData.caveMouth;
+      this.add.image(m.tx * TILE + 8, m.ty * TILE + 8, 'cave_hole').setDepth(1);
+      const x = this.mapData.caveExit;
+      this.add.image(x.tx * TILE + 8, x.ty * TILE + 8, 'cave_exit').setDepth(1);
+    }
     {
       // 依頼の掲示板（設計レビュー44 T2）
       const board = this.physics.add.staticImage(BOARD_POS.x, BOARD_POS.y, 'board');
@@ -1199,6 +1210,12 @@ export class FieldScene extends Phaser.Scene {
       const st = s.getData('st') as EnemyState;
       const b = s.body as Body;
       s.setDepth(s.y);
+      // 動かない敵（ニゲル）は押されても動かない
+      if (st.def.speed === 0 && !st.def.boss) {
+        b.setVelocity(0, 0);
+        this.updateNiger(s, st, dt);
+        continue;
+      }
       if (st.stun > 0) {
         st.stun -= dt;
         b.velocity.scale(0.9);
@@ -1235,18 +1252,49 @@ export class FieldScene extends Phaser.Scene {
       }
       if (Math.abs(b.velocity.x) > 2) s.setFlipX(b.velocity.x < 0);
 
-      // ホテリは通った跡に「腫れ」を残す（移動が遅くなる）
-      if (st.def.kind === 'hoteri') {
+      // ホテリは通った跡に「腫れ」を、アエルギは「緑の水たまり」を残す（移動が遅くなる。v0.2.10）
+      if (st.def.kind === 'hoteri' || st.def.kind === 'aeru') {
         st.dropT -= dt;
         if (st.dropT <= 0) {
-          st.dropT = 3;
+          st.dropT = st.def.kind === 'aeru' ? 2.5 : 3;
           const sw = this.swells.create(s.x, s.y + 4, 'fx_swell') as Phaser.Physics.Arcade.Image;
+          if (st.def.kind === 'aeru') sw.setTint(0x6ad07a);
           sw.setDepth(2);
           (sw.body as Body).setSize(14, 14).setOffset(3, 3);
           this.tweens.add({ targets: sw, alpha: 0, delay: 1800, duration: 700, onComplete: () => sw.destroy() });
         }
       }
     }
+  }
+
+  /**
+   * ニゲル（v0.2.10：設計レビュー46 V3）：動かず、近くに主人公がいると胞子を飛ばす。
+   * 時間で体力が戻る（焼灼の円の中にいる間は戻らない）。すべて演出
+   */
+  private updateNiger(s: Sprite, st: EnemyState, dt: number): void {
+    if (st.regenBlockT <= 0 && st.hp < st.def.hp) st.hp = Math.min(st.def.hp, st.hp + st.def.hp * NIGER_REGEN * dt);
+    st.dropT -= dt;
+    const d = Phaser.Math.Distance.Between(s.x, s.y, this.player.x, this.player.y);
+    if (st.dropT > 0 || d > st.def.sight || this.dead) return;
+    st.dropT = NIGER_SPORE_SEC;
+    const spore = this.add.circle(s.x, s.y - 6, 2.5, 0x2a2a34).setStrokeStyle(1, 0xb8b8c0).setDepth(9998);
+    const tx = this.player.x;
+    const ty = this.player.y;
+    const len = Math.max(1, Math.hypot(tx - s.x, ty - s.y));
+    const far = 1.4 * 70; // 1.4秒で70px/秒
+    this.tweens.add({
+      targets: spore,
+      x: s.x + ((tx - s.x) / len) * far,
+      y: s.y + ((ty - s.y) / len) * far,
+      duration: 1400,
+      onUpdate: () => {
+        if (spore.active && Phaser.Math.Distance.Between(spore.x, spore.y, this.player.x, this.player.y) < 8) {
+          this.hurtPlayer(contactDamage(st.def.atk * NIGER_SPORE_MUL, derived().res));
+          spore.destroy();
+        }
+      },
+      onComplete: () => spore.destroy(),
+    });
   }
 
   /** 響きの民：集落の中をゆっくり歩き回る（集落の外へは出ない） */
@@ -1836,7 +1884,10 @@ export class FieldScene extends Phaser.Scene {
     const e = ear();
     if (!e.areasVisited.includes(r.id)) {
       e.areasVisited.push(r.id);
-      if (r.id !== 'village' && !force) {
+      if (r.id === 'cave' && !force) {
+        // 洞窟は実際の解剖にない場所（演出）なので、解剖学には数えない
+        bus.emit('toast', { text: `${r.name}に入った。湿っていて、カビのにおいがする`, kind: 'good' });
+      } else if (r.id !== 'village' && !force) {
         store.data!.series.proficiency.anatomy += 1;
         bus.emit('toast', { text: `${r.name}（${r.en}）に到達　解剖学 +1`, kind: 'good' });
       }
@@ -1855,8 +1906,31 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
+  /** 洞窟の入口・出口（設計レビュー46 V2）。入るのは Lv5 から */
+  private checkCaveDoors(): void {
+    const p = this.player;
+    const e = ear();
+    const at = (t: { tx: number; ty: number }) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < 9;
+    const go = (t: { tx: number; ty: number }) => {
+      p.setPosition(t.tx * TILE + 8, t.ty * TILE + 8);
+      (p.body as Body).setVelocity(0, 0);
+      this.cameras.main.flash(180, 20, 10, 0);
+    };
+    if (at(this.mapData.caveMouth)) {
+      if (e.level < CAVE_MIN_LEVEL) {
+        go(this.mapData.caveReturn);
+        bus.emit('toast', { text: `教授「その奥はまだ危ない。Lv${CAVE_MIN_LEVEL} になってからにしなさい」`, kind: 'warn' });
+      } else {
+        go(this.mapData.caveEntry);
+      }
+    } else if (at(this.mapData.caveExit)) {
+      go(this.mapData.caveReturn);
+    }
+  }
+
   private checkProximity(): void {
     const p = this.player;
+    this.checkCaveDoors();
     const dProf = Phaser.Math.Distance.Between(p.x, p.y, this.professor.x, this.professor.y);
     if (dProf < 22 && !this.nearProfessor) {
       this.nearProfessor = true;
@@ -2062,6 +2136,7 @@ export class FieldScene extends Phaser.Scene {
         const tx = Math.floor(x / TILE);
         const ty = Math.floor(y / TILE);
         if (ty < 0 || ty >= MAP_H || tx < 0 || tx >= MAP_W || !WALKABLE.has(this.mapData.tiles[ty][tx])) continue;
+        if (regionAtRow(ty).id === 'cave') continue; // 音の通り道ではない洞窟には出さない（v0.2.10）
         n.setPosition(x, y).setData('x0', x).setData('phase', Math.random() * 6);
         life = 3 + Math.random() * 2;
         n.setData('max', life);

@@ -75,7 +75,8 @@ describe('主人公の強化', () => {
     const list: Companion[] = (['hoteri', 'pneumo', 'hflu'] as CompanionKind[]).map((kind) => ({ kind, level: 3, exp: 0 }));
     expect(companionBonus(list, ['hoteri', 'pneumo', 'hflu'])).toEqual({ str: 9 });
     COMPANION_KINDS.forEach((k, i) => (COMPANIONS[k].stat = saved[i]));
-    expect(new Set(COMPANION_KINDS.map((k) => COMPANIONS[k].stat)).size).toBe(5);
+    // 第1章の外耳道の5種類は得意がすべて違う（耳垢の洞窟の仲間：v0.2.10 からは重なりがある）
+    expect(new Set(COMPANION_KINDS.slice(0, 5).map((k) => COMPANIONS[k].stat)).size).toBe(5);
   });
 });
 

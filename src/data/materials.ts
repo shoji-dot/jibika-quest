@@ -16,6 +16,10 @@ export const MATERIALS: Record<string, MaterialDef> = {
   m_grain: { id: 'm_grain', name: '桃色の粒', desc: 'モラクセ姉妹が落とす' },
   m_cerumen: { id: 'm_cerumen', name: '耳垢のかたまり', desc: '吸引で取り除いた耳垢' },
   m_core: { id: 'm_core', name: '膨隆の核', desc: '膨隆の主を鎮めた記念。使い道は第2章以降' },
+  // 耳垢の洞窟（v0.2.10：設計レビュー46）
+  m_slime: { id: 'm_slime', name: '緑のぬめり', desc: 'アエルギが落とす（耳垢の洞窟）' },
+  m_cluster: { id: 'm_cluster', name: '黄色い粒', desc: 'スタフィ房が落とす（耳垢の洞窟）' },
+  m_spore: { id: 'm_spore', name: '黒い胞子', desc: 'ニゲルが落とす（耳垢の洞窟）' },
 };
 
 /** 耳垢を取り除いたときに「耳垢のかたまり」が出る確率 */

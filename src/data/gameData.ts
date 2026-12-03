@@ -48,7 +48,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
   },
 };
 
-export type EnemyKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge';
+export type EnemyKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge' | 'aeru' | 'staph' | 'niger';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -93,6 +93,23 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'morax', name: 'モラクセ姉妹', motif: 'モラクセラ・カタラーリス',
     hp: 20, atk: 4, def: 1, evade: 0.05, speed: 36, wander: 16, sight: 80, exp: 7, group: 2, respawnSec: 25, money: 3, rare: { id: 'g_otoscope', chance: 0.02 }, mat: { id: 'm_grain', chance: 0.25 },
     weak: { blade: 1.2, suction: 0.9 }, medicalIds: ['MED-AOM-02'],
+  },
+  // ---- 耳垢の洞窟（v0.2.10：設計レビュー46 V3）。外耳道の約2倍の強さ。数値は仮 ----
+  aeru: {
+    kind: 'aeru', name: 'アエルギ', motif: '緑膿菌（外耳炎）',
+    hp: 40, atk: 8, def: 1, evade: 0.1, speed: 55, wander: 28, sight: 90, exp: 14, group: 2, respawnSec: 20, money: 6, mat: { id: 'm_slime', chance: 0.25 },
+    weak: { blade: 1.0, suction: 1.2 }, medicalIds: ['MED-OE-01'],
+  },
+  staph: {
+    kind: 'staph', name: 'スタフィ房', motif: '黄色ブドウ球菌（外耳炎）',
+    hp: 22, atk: 6, def: 2, evade: 0, speed: 34, wander: 16, sight: 80, exp: 8, group: 4, respawnSec: 25, money: 4, mat: { id: 'm_cluster', chance: 0.2 },
+    weak: { blade: 1.2, suction: 0.8 }, medicalIds: ['MED-OE-01'],
+  },
+  // 動かない。胞子を飛ばし、時間で体力が戻る（焼灼の円の中では戻らない）
+  niger: {
+    kind: 'niger', name: 'ニゲル', motif: 'アスペルギルス（外耳道真菌症）',
+    hp: 70, atk: 7, def: 3, evade: 0, speed: 0, wander: 0, sight: 100, exp: 18, group: 1, respawnSec: 30, money: 7, mat: { id: 'm_spore', chance: 0.3 },
+    weak: { blade: 0.8, suction: 1.3 }, medicalIds: ['MED-OM-01'],
   },
   // 中ボス（鼓膜の門）。数値は systems/boss.ts の BULGE にまとめている（設計レビュー21）
   bulge: {
