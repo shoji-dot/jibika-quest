@@ -42,6 +42,7 @@ export interface EarAppData {
   magicSlots: (SpellId | null)[]; // 魔法の枠（3つ）
   companions: Companion[]; // 仲間（設計レビュー39）
   party: CompanionKind[]; // 連れて歩く仲間（3匹まで）
+  petsOut: CompanionKind[]; // 枠のうち、出している仲間（設計レビュー41 R3）
   skills: string[];
   areasVisited: string[];
   areasCleared: string[];
@@ -108,6 +109,7 @@ export function createNewSave(name: string, playerId: string, now: Date): SaveDa
         magicSlots: emptySlots(),
         companions: [],
         party: [],
+        petsOut: [],
         skills: [],
         areasVisited: [],
         areasCleared: [],
@@ -168,8 +170,9 @@ export function migrate(raw: unknown): SaveData {
   ear.magicSlots ??= emptySlots();
   ear.companions ??= []; // v0.2.6 で追加
   ear.party ??= [];
+  ear.petsOut ??= [...ear.party]; // v0.2.7 で追加：これまで連れていた仲間は出している扱い
   // すでに膨隆の主を倒したセーブには、膨隆の主の仲間を加える（設計レビュー39 2-1）
-  if (ear.flags.bulgeDefeated && recruit(ear.companions, ear.party, 'bulge')) ear.flags.bulgePetNotice = true;
+  if (ear.flags.bulgeDefeated && recruit(ear.companions, ear.party, 'bulge', ear.petsOut)) ear.flags.bulgePetNotice = true;
   d.schemaVersion = SCHEMA_VERSION;
   return d;
 }

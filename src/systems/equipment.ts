@@ -24,11 +24,12 @@ export interface GearBonus {
   crit: number;
   bossDmg: number;
   move: number; // 移動速度の上昇分（0.1 = ＋10%）
+  petRest: number; // しまっている仲間に入る割合への加算（設計レビュー41 R4）
 }
 
 /** 防具・アクセサリーの効果の合計 */
 export function gearBonus(eq: Equip, gears: Record<string, GearDef>): GearBonus {
-  const b: GearBonus = { def: 0, atk: 0, maxHp: 0, crit: 0, bossDmg: 0, move: 0 };
+  const b: GearBonus = { def: 0, atk: 0, maxHp: 0, crit: 0, bossDmg: 0, move: 0, petRest: 0 };
   for (const id of [eq.armor, eq.acc1, eq.acc2]) {
     const g = id ? gears[id] : undefined;
     if (!g) continue;
@@ -38,6 +39,7 @@ export function gearBonus(eq: Equip, gears: Record<string, GearDef>): GearBonus 
     b.crit += g.crit ?? 0;
     b.bossDmg += g.bossDmg ?? 0;
     b.move += g.move ?? 0;
+    b.petRest += g.petRest ?? 0;
   }
   return b;
 }

@@ -138,6 +138,7 @@ export interface GearDef {
   light?: number; // 明かりの半径への加算（px）
   bossDmg?: number; // 膨隆の主に与えるダメージの倍率への加算（0.2 = ＋20%）
   move?: number; // 移動速度の上昇分（0.1 = ＋10%）
+  petRest?: number; // しまっている仲間に入る割合への加算（0.3 = ＋30%。設計レビュー41 R4）
   medicalIds: string[];
 }
 
@@ -149,6 +150,8 @@ export const GEARS: Record<string, GearDef> = {
   g_cotton: { id: 'g_cotton', name: '綿球のお守り', slot: 'acc', motif: '綿球', desc: '最大HP＋15（ホテリがまれに落とす）', maxHp: 15, medicalIds: [] },
   g_otoscope: { id: 'g_otoscope', name: '耳鏡のかけら', slot: 'acc', motif: '耳鏡', desc: 'クリティカル＋5%（起炎菌がまれに落とす）', crit: 0.05, medicalIds: [] },
   g_shoes: { id: 'g_shoes', name: '院内シューズ', slot: 'acc', motif: '院内履き', desc: '移動速度＋10%（薬剤部の調合師と交換）', move: 0.1, medicalIds: [] },
+  // 設計レビュー41 R4（ユーザー追加）：しまっている仲間に入る経験値・能力値を増やす
+  g_cushion: { id: 'g_cushion', name: '待機所のクッション', slot: 'acc', motif: 'クッション', desc: 'しまっている仲間に入る経験値・能力値 50%→80%（毛の林の番人と交換）', petRest: 0.3, medicalIds: [] },
   g_sheath: { id: 'g_sheath', name: '鼓膜切開刀のさや', slot: 'acc', motif: '鼓膜切開刀', desc: '膨隆の主に与えるダメージ＋20%（膨隆の主を倒すと手に入る）', bossDmg: 0.2, medicalIds: ['MED-AOM-04'] },
 };
 

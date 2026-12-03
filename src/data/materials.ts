@@ -71,6 +71,10 @@ export const EXCHANGES: ExchangeDef[] = [
     cost: { mats: { m_cerumen: 3 }, money: 0 }, gain: { kind: 'item', id: 'i_onigiri_plus' },
   },
   {
+    id: 'x_cushion', name: '待機所のクッション', desc: 'しまっている仲間に入る経験値・能力値が増えるアクセサリー',
+    cost: { mats: { m_feather: 8 }, money: 60 }, gain: { kind: 'gear', id: 'g_cushion' }, limit: 1,
+  },
+  {
     id: 'x_tech_cautery', name: '技術書：焼灼', desc: '魔法「焼灼」を覚える',
     cost: { mats: { m_heat: 10 }, money: 100 }, gain: { kind: 'spell', id: 'cautery' }, limit: 1,
   },
@@ -117,7 +121,7 @@ export const TRADERS: TraderDef[] = [
   },
   {
     id: 't_hairwood', name: '毛の林の番人', texture: 'pharmacist', tint: 0xb8e6a0, tx: 17, ty: 103,
-    stock: ['x_abstracts', 'x_candy', 'x_onigiri'],
+    stock: ['x_abstracts', 'x_candy', 'x_onigiri', 'x_cushion'],
     greeting: '番人「ここまで来て腹が減ったろう。集落まで戻らなくても、ここで換えていけ」',
   },
   {

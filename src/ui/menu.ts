@@ -8,10 +8,10 @@ import { buyGear, enhanceWeapon, PLUS_ATK, PLUS_MAX, plusCost } from '../systems
 import { equipmentLight, lightRadius } from '../systems/lighting';
 import { allocate, attackInterval, resetAllocation, expToNext, LEVEL_CAP, STAT_KEYS, STAT_LABELS } from '../systems/progression';
 import { decodeSaveCode, encodeSaveCode } from '../systems/save';
-import { bus, derived, ear, store } from '../game/store';
+import { bus, derived, ear, petStowedRate, store } from '../game/store';
 import { writeSave } from '../game/storage';
 import { toast } from './hud';
-import { COMPANION_KINDS, COMPANIONS, companionBonus, companionPoints, PARTY_SIZE, toggleParty, type CompanionKind } from '../systems/companions';
+import { COMPANION_KINDS, COMPANIONS, companionBonus, companionPoints, PARTY_SIZE, PET_BEHAVIOR, petPower, toggleParty, type CompanionKind } from '../systems/companions';
 import { companionIconURL } from '../art/companionArt';
 import { learnSpell, setSlot, SLOT_COUNT, SPELL_IDS, SPELLS, spRegen, type SpellId } from '../systems/magic';
 
@@ -100,7 +100,7 @@ function body(): string {
   switch (tab) {
     case 'status': {
       const need = e.level >= LEVEL_CAP ? '—' : String(expToNext(e.level));
-      const petBonus = companionBonus(e.companions, e.party);
+      const petBonus = companionBonus(e.companions, e.party, e.petsOut, petStowedRate());
       const stats = STAT_KEYS.map(
         (k) => `<div class="stat"><span>${STAT_LABELS[k].name}</span><span class="note">${STAT_LABELS[k].desc}</span>
           <span class="v">${e.stats[k]}${petBonus[k] ? `<span class="pet-bonus">（＋${petBonus[k]}）</span>` : ''}</span>
@@ -207,13 +207,14 @@ function body(): string {
           <div class="row"><img class="pet-ico" src="${companionIconURL(kind)}" alt=""><b>${esc(def.name)}</b><span class="spacer"></span>
             <button class="mini" data-party="${kind}" ${!on && e.party.length >= PARTY_SIZE ? 'disabled' : ''}>${on ? '外す' : '連れて行く'}</button></div>
           <p>Lv${c.level}（経験値 ${fmtNum(c.exp)} / ${need}）</p>
-          <p>得意：${STAT_LABELS[def.stat].name}　連れていると ＋${companionPoints(c.level)}</p>
+          <p>得意：${STAT_LABELS[def.stat].name}　連れていると ＋${companionPoints(c.level)}${on && !e.petsOut.includes(kind) ? '（しまっている間は減る）' : ''}</p>
+          <p>戦い方：${esc(PET_BEHAVIOR[kind].styleName)}　強さ ${petPower(c.level)}</p>
         </div>`;
       }).join('');
       return `<div class="card">
           <div class="stat"><span>連れて歩く</span><span class="v">${e.party.length} / ${PARTY_SIZE}</span></div>
           <div class="stat"><span>仲間</span><span class="v">${e.companions.length} / ${COMPANION_KINDS.length}</span></div></div>
-        <p class="note">連れている仲間は、主人公と同じだけ経験値を得て強くなり、得意の能力値を上げてくれます（レベル÷2、切り上げ）。同じ得意の仲間を3匹連れると1.5倍。仲間は戦いません。</p>
+        <p class="note">連れている仲間（3匹まで）は、左下のアイコンで出す・しまうを切り替えられます。出している仲間は自分の範囲で敵を倒しに行き、主人公と同じだけ経験値を得て、得意の能力値を上げてくれます（レベル÷2、切り上げ。同じ得意を3匹で1.5倍）。しまっている仲間に入る経験値・能力値は ${Math.round(petStowedRate() * 100)}% です。</p>
         ${cards}
         <p class="note">病の精が仲間になるのはゲームの演出です。病原体や病気が人の役に立つという意味ではありません。</p>`;
     }
@@ -258,7 +259,7 @@ function body(): string {
           <b>C：攻撃ボタン</b><p>「攻撃」ボタンを押している間だけ攻撃します。</p></div>
         <h3>この版について</h3>
         <div class="card">
-          <p>耳鼻科クエスト 試遊版 v0.2.6</p>
+          <p>耳鼻科クエスト 試遊版 v0.2.7</p>
           <p class="note">ドット絵・プログラムはすべて自作です（外部素材なし）。</p>
           <p class="note">このゲームは医師の監修を受けていません。医学的な説明は公開されている資料の要約で、正確さを保証するものではありません。診察や治療の判断には使わないでください。ゲームの中の効果は演出です。</p>
           <p class="note">PC：WASD/矢印で移動、J 攻撃、K 特殊、L 持替、I 道具、1・2・3 魔法</p>
@@ -314,7 +315,7 @@ function bind(el: HTMLElement): void {
   el.querySelectorAll<HTMLButtonElement>('[data-party]').forEach((b) =>
     b.addEventListener('click', () => {
       const e = ear();
-      toggleParty(e.companions, e.party, b.dataset.party as CompanionKind);
+      toggleParty(e.companions, e.party, b.dataset.party as CompanionKind, e.petsOut);
       render();
       bus.emit('hud');
     }),

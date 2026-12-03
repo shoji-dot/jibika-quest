@@ -1,6 +1,6 @@
 // ゲーム全体の状態と、画面（DOM）⇔ゲーム（Phaser）間のイベント
 import { derive, type Derived, type ProgressState, type StatKey, type Stats } from '../systems/progression';
-import { companionBonus } from '../systems/companions';
+import { companionBonus, stowedRate } from '../systems/companions';
 import type { SaveData, EarAppData } from '../systems/save';
 import { GEARS } from '../data/gameData';
 import { BUFF_POWER } from '../data/materials';
@@ -28,6 +28,8 @@ export interface Events {
   cooldown: { special: number; specialMax: number };
   /** 魔法の枠を使う（設計レビュー37） */
   cast: { slot: number };
+  /** 仲間を出す・しまう（設計レビュー41 R3） */
+  petToggle: { kind: string };
   /** 処置ポイントと魔法の待ち時間の表示（0.1秒ごと） */
   magic: { sp: number; maxSp: number; cds: number[] };
   respawn: void;
@@ -72,10 +74,16 @@ export function derived(): Derived {
   return applyEquipment(derive(e.level, effectiveStats()), b, e.weaponPlus[e.equipment.weapon] ?? 0);
 }
 
+/** しまっている仲間に入る割合（待機所のクッションで上がる：設計レビュー41 R4） */
+export function petStowedRate(): number {
+  const e = ear();
+  return stowedRate(gearBonus(e.equipment, GEARS).petRest);
+}
+
 /** 振り分けた能力値に、連れている仲間の分を足したもの（設計レビュー39 2-3） */
 export function effectiveStats(): Stats {
   const e = ear();
-  const bonus = companionBonus(e.companions, e.party);
+  const bonus = companionBonus(e.companions, e.party, e.petsOut, petStowedRate());
   const out = { ...e.stats };
   for (const k of Object.keys(bonus) as StatKey[]) out[k] += bonus[k] ?? 0;
   return out;

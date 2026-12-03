@@ -252,3 +252,26 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
 /* v0.2.6：仲間（設計レビュー39） */
 .pet-ico { width: 24px; height: 24px; image-rendering: pixelated; margin-right: 6px; }
 .pet-bonus { color: #8fe08f; font-size: 12px; margin-left: 2px; }
+
+/* v0.2.7：仲間のアイコン（左下。設計レビュー41 R3） */
+#pets {
+  position: absolute; left: calc(8px + var(--safe-left)); bottom: calc(22px + var(--safe-bottom));
+  display: flex; gap: 6px; pointer-events: none;
+}
+.petbtn {
+  position: relative; width: 40px; height: 40px; padding: 0; border-radius: 50%; pointer-events: auto; touch-action: none;
+  background: rgba(40,70,48,0.7); border: 2px solid rgba(143,224,143,0.85); overflow: hidden;
+}
+.petbtn img { width: 24px; height: 24px; image-rendering: pixelated; display: block; margin: 3px auto 0; }
+.petbtn b { position: absolute; left: 0; right: 0; bottom: 1px; font-size: 9px; line-height: 10px; color: #fff; text-shadow: 0 1px 2px #000; }
+.petbtn.off { background: rgba(30,30,36,0.6); border-color: rgba(140,140,150,0.6); }
+.petbtn.off img { opacity: 0.35; filter: grayscale(1); }
+.petbtn.pressed { transform: translateY(1px); }
+.petbtn[hidden] { display: none; }
+/* アイコンがあるときは「なぞって移動」の案内をアイコンの上へ */
+#controls.has-pets #stick-hint { bottom: calc(70px + var(--safe-bottom)); }
+@media (max-width: 359px) {
+  #pets { gap: 3px; left: calc(6px + var(--safe-left)); }
+  .petbtn { width: 36px; height: 36px; }
+  .petbtn img { width: 22px; height: 22px; margin-top: 2px; }
+}

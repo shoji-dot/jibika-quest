@@ -28,6 +28,67 @@ export const RECRUIT_CHANCE = 0.02; // 雑魚：倒したときの確率（×落
 export const PARTY_SIZE = 3; // 連れて歩けるのは3匹まで（J3）
 export const SPECIAL_MULT = 1.5; // 同じ得意の仲間を3匹連れたときの倍率（特化）
 
+// ---- 戦い方（v0.2.7：設計レビュー41 R1。数値はすべて仮） ----
+export type PetStyle = 'rover' | 'charger' | 'guard' | 'shooter' | 'fixed';
+
+export interface PetBehavior {
+  style: PetStyle;
+  /** 型の名前（メニューに出す） */
+  styleName: string;
+  /** 行動範囲の半径。fixed は出した場所が中心、それ以外は主人公が中心 */
+  range: number;
+  /** 移動の速さ（px/秒）。fixed は0 */
+  speed: number;
+  /** 攻撃が届く距離（体当たりは近く、射撃・範囲は遠く） */
+  reach: number;
+  mult: number; // 威力の倍率
+  interval: number; // 攻撃の間隔（秒）
+  /** 範囲の全員に当てる（不動の圧の波） */
+  aoe?: boolean;
+  /** 粒を飛ばす（射撃） */
+  shot?: boolean;
+}
+
+export const PET_BEHAVIOR: Record<CompanionKind, PetBehavior> = {
+  hflu: { style: 'rover', styleName: '遊撃（広く動き回る）', range: 120, speed: 70, reach: 9, mult: 0.5, interval: 0.6 },
+  hoteri: { style: 'charger', styleName: '突撃（近づいて焼く）', range: 80, speed: 55, reach: 9, mult: 0.8, interval: 1.0 },
+  pneumo: { style: 'guard', styleName: '護衛（主人公のそばを守る）', range: 40, speed: 45, reach: 9, mult: 1.0, interval: 1.2 },
+  morax: { style: 'shooter', styleName: '射撃（少し離れて粒を飛ばす）', range: 56, speed: 30, reach: 56, mult: 0.7, interval: 1.4, shot: true },
+  bulge: { style: 'fixed', styleName: '不動（出した場所から動かない）', range: 48, speed: 0, reach: 48, mult: 0.6, interval: 2.5, aoe: true },
+};
+
+/** 仲間の強さ：4＋2×仲間のレベル（主人公の能力値とは別） */
+export function petPower(level: number): number {
+  return 4 + 2 * Math.max(1, level);
+}
+
+export const TOGGLE_COOLDOWN = 1; // 出す・しまうのあとに押せない秒数
+export const RETURN_DIST = 160; // これより離れて動けないときは主人公のそばへ移る
+export const FIXED_STOW_DIST = 240; // 不動の仲間は、主人公がこれより離れると自動でしまう
+
+/** 行動範囲の中で、いちばん近い相手の番号（いなければ -1）。extra は大きい敵のはみ出し分 */
+export function pickPetTarget(cx: number, cy: number, range: number, targets: readonly { x: number; y: number; extra: number }[]): number {
+  let best = -1;
+  let bestD = Infinity;
+  targets.forEach((t, i) => {
+    const d = Math.hypot(t.x - cx, t.y - cy) - t.extra;
+    if (d <= range && d < bestD) {
+      best = i;
+      bestD = d;
+    }
+  });
+  return best;
+}
+
+// ---- しまっている間（設計レビュー41 R4：ユーザー変更。数値は仮） ----
+export const STOWED_RATE = 0.5; // しまっている間に入る経験値・能力値の割合
+export const STOWED_RATE_MAX = 1;
+
+/** しまっている仲間の割合。待機所のクッションなどで上がる（最大1） */
+export function stowedRate(bonus: number): number {
+  return Math.min(STOWED_RATE_MAX, STOWED_RATE + Math.max(0, bonus));
+}
+
 export interface Companion {
   kind: CompanionKind;
   level: number;
@@ -47,32 +108,57 @@ export function recruitChance(dropMul: number): number {
  * 仲間に加える。同じ種類は1匹だけ（J3）。枠が空いていれば連れて歩く。
  * 新しく仲間になったら true
  */
-export function recruit(list: Companion[], party: CompanionKind[], kind: CompanionKind): boolean {
+export function recruit(list: Companion[], party: CompanionKind[], kind: CompanionKind, out?: CompanionKind[]): boolean {
   if (list.some((c) => c.kind === kind)) return false;
   list.push({ kind, level: 1, exp: 0 });
-  if (party.length < PARTY_SIZE) party.push(kind);
+  if (party.length < PARTY_SIZE) {
+    party.push(kind);
+    if (out && !out.includes(kind)) out.push(kind); // 枠に入ったらすぐ出す
+  }
   return true;
 }
 
 /** 連れて行く／外す。枠がいっぱいなら何もしない（false） */
-export function toggleParty(list: readonly Companion[], party: CompanionKind[], kind: CompanionKind): boolean {
+export function toggleParty(list: readonly Companion[], party: CompanionKind[], kind: CompanionKind, out?: CompanionKind[]): boolean {
   const i = party.indexOf(kind);
   if (i >= 0) {
     party.splice(i, 1);
+    const j = out?.indexOf(kind) ?? -1;
+    if (out && j >= 0) out.splice(j, 1);
     return true;
   }
   if (party.length >= PARTY_SIZE || !list.some((c) => c.kind === kind)) return false;
   party.push(kind);
+  if (out && !out.includes(kind)) out.push(kind);
+  return true;
+}
+
+/** 出す・しまうを切り替える（枠に入っている仲間だけ）。出したら true */
+export function toggleOut(party: readonly CompanionKind[], out: CompanionKind[], kind: CompanionKind): boolean | null {
+  if (!party.includes(kind)) return null;
+  const i = out.indexOf(kind);
+  if (i >= 0) {
+    out.splice(i, 1);
+    return false;
+  }
+  out.push(kind);
   return true;
 }
 
 /** 連れている仲間に経験値を渡す。レベルが上がった仲間の種類を返す */
-export function giveCompanionExp(list: Companion[], party: readonly CompanionKind[], amount: number): CompanionKind[] {
+export function giveCompanionExp(
+  list: Companion[],
+  party: readonly CompanionKind[],
+  amount: number,
+  out: readonly CompanionKind[] = party,
+  rate = 1,
+): CompanionKind[] {
   const up: CompanionKind[] = [];
   if (amount <= 0) return up;
   for (const c of list) {
     if (!party.includes(c.kind) || c.level >= LEVEL_CAP) continue;
-    c.exp += amount;
+    // しまっている仲間は割合だけ（切り捨て、最低1）
+    c.exp += out.includes(c.kind) ? amount : Math.max(1, Math.floor(amount * rate));
     let gained = false;
     while (c.level < LEVEL_CAP && c.exp >= expToNext(c.level)) {
       c.exp -= expToNext(c.level);
@@ -94,18 +180,26 @@ export function companionPoints(level: number): number {
  * 連れている仲間による主人公の能力値の上がり方（点数）。
  * 同じ得意の仲間を3匹連れていると、その能力値は1.5倍（切り捨て）
  */
-export function companionBonus(list: readonly Companion[], party: readonly CompanionKind[]): Partial<Record<StatKey, number>> {
+export function companionBonus(
+  list: readonly Companion[],
+  party: readonly CompanionKind[],
+  out: readonly CompanionKind[] = party,
+  rate = 1,
+): Partial<Record<StatKey, number>> {
   const sum: Partial<Record<StatKey, number>> = {};
   const count: Partial<Record<StatKey, number>> = {};
   for (const kind of party) {
     const c = list.find((v) => v.kind === kind);
     if (!c) continue;
     const st = COMPANIONS[kind].stat;
-    sum[st] = (sum[st] ?? 0) + companionPoints(c.level);
+    // しまっている仲間は割合だけ（R4）
+    sum[st] = (sum[st] ?? 0) + companionPoints(c.level) * (out.includes(kind) ? 1 : rate);
     count[st] = (count[st] ?? 0) + 1;
   }
   for (const k of Object.keys(sum) as StatKey[]) {
-    if ((count[k] ?? 0) >= PARTY_SIZE) sum[k] = Math.floor(sum[k]! * SPECIAL_MULT);
+    const v = (count[k] ?? 0) >= PARTY_SIZE ? sum[k]! * SPECIAL_MULT : sum[k]!;
+    sum[k] = Math.floor(v + 1e-9);
+    if (sum[k] === 0) delete sum[k];
   }
   return sum;
 }

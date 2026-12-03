@@ -80,6 +80,19 @@ export function initControls(): void {
   press('btn-swap', () => bus.emit('action', 'swap'));
   press('btn-item', () => bus.emit('action', 'item'));
   press('btn-incise', () => bus.emit('action', 'incise')); // ボス戦のときだけ現れる（設計レビュー21 3-3）
+  // 仲間のアイコン（設計レビュー41 R3）：押すと出す・しまう
+  document.querySelectorAll<HTMLElement>('#pets .petbtn').forEach((el) => {
+    el.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      if (!el.dataset.kind) return;
+      el.classList.add('pressed');
+      bus.emit('petToggle', { kind: el.dataset.kind });
+    });
+    const up = () => el.classList.remove('pressed');
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('pointerleave', up);
+  });
   // 魔法の枠（設計レビュー37）
   document.querySelectorAll<HTMLElement>('#magic .mbtn').forEach((el) => {
     const slot = Number(el.dataset.slot);

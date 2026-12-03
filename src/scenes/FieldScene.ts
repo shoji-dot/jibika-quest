@@ -12,7 +12,8 @@ import { BUFF_POWER, CERUMEN_MAT_CHANCE, MATERIALS, TRADERS } from '../data/mate
 import { registerMaterialIcons } from '../art/materialIcons';
 import { registerCompanionArt } from '../art/companionArt';
 import {
-  COMPANIONS, giveCompanionExp, isCompanionKind, recruit, recruitChance, type CompanionKind,
+  COMPANIONS, FIXED_STOW_DIST, giveCompanionExp, isCompanionKind, PET_BEHAVIOR, petPower, pickPetTarget, recruit,
+  recruitChance, RETURN_DIST, TOGGLE_COOLDOWN, toggleOut, type CompanionKind,
 } from '../systems/companions';
 import { fmtNum } from '../systems/format';
 import { BULGE, BULGE_SUMMONS, bulgeDefense, canIncise, stepGauge, waveHits } from '../systems/boss';
@@ -26,7 +27,7 @@ import {
   CAUTERY_RADIUS, CAUTERY_RANGE, CAUTERY_SEC, CAUTERY_TICK, castBlock, INCISED_MULT, INCISED_SEC, INCISION_HALF_ANGLE,
   INCISION_LEVEL, INCISION_RADIUS, inCone, learnSpell, SPELLS, spellPower, spRegen, type SpellId,
 } from '../systems/magic';
-import { addItem, bus, derived, ear, itemCount, progress, store } from '../game/store';
+import { addItem, bus, derived, ear, itemCount, petStowedRate, progress, store } from '../game/store';
 import { writeSave } from '../game/storage';
 
 type Body = Phaser.Physics.Arcade.Body;
@@ -44,6 +45,15 @@ interface EnemyState {
   dropT: number; // ホテリの「腫れ」を残す間隔
   incisedT: number; // 魔法「切開線」の「切開」の状態の残り秒数（受けるダメージ＋25%。設計レビュー37）
   regenBlockT: number; // 魔法「焼灼」で再生が止まっている残り秒数（再生する敵は第2章から）
+}
+
+/** 出している仲間（設計レビュー41） */
+interface Pet {
+  kind: CompanionKind;
+  s: Sprite;
+  cd: number; // 次に攻撃できるまでの秒数
+  ax: number; // 不動の仲間の置き場所（それ以外は使わない）
+  ay: number;
 }
 
 /** 魔法「焼灼」の円（設計レビュー37） */
@@ -146,8 +156,9 @@ export class FieldScene extends Phaser.Scene {
   private spellCd: Record<SpellId, number> = { incision: 0, cautery: 0 };
   private burns: Burn[] = [];
   private markG!: Phaser.GameObjects.Graphics; // 「切開」の状態の印
-  // 仲間（設計レビュー39）：連れて歩く仲間の絵
-  private pets = new Map<CompanionKind, Phaser.GameObjects.Image>();
+  // 仲間（設計レビュー39・41）：出している仲間
+  private pets = new Map<CompanionKind, Pet>();
+  private petToggleAt = 0; // 出す・しまうの連打の防止（この時刻まで押せない。performance.now）
 
   constructor() {
     super('field');
@@ -344,6 +355,7 @@ export class FieldScene extends Phaser.Scene {
       }),
       bus.on('useItem', (u) => this.useItem(u.id)),
       bus.on('cast', (c) => this.cast(c.slot)),
+      bus.on('petToggle', (p) => this.togglePet(p.kind as CompanionKind)),
       bus.on('respawn', () => this.respawn()),
       bus.on('menuOpen', () => this.scene.pause()),
       bus.on('menuClose', () => this.scene.resume()),
@@ -741,7 +753,7 @@ export class FieldScene extends Phaser.Scene {
   /** 連れている仲間に経験値を渡す */
   private companionExp(amount: number): void {
     const e = ear();
-    for (const kind of giveCompanionExp(e.companions, e.party, amount)) {
+    for (const kind of giveCompanionExp(e.companions, e.party, amount, e.petsOut, petStowedRate())) {
       const c = e.companions.find((v) => v.kind === kind)!;
       bus.emit('toast', { text: `${COMPANIONS[kind].name}が Lv${c.level} になった`, kind: 'good' });
     }
@@ -750,52 +762,177 @@ export class FieldScene extends Phaser.Scene {
   /** 仲間に加える（同じ種類は1匹だけ）。倒した場所に小さな光を出す */
   private joinCompanion(kind: CompanionKind, x: number, y: number): void {
     const e = ear();
-    if (!recruit(e.companions, e.party, kind)) return;
+    if (!recruit(e.companions, e.party, kind, e.petsOut)) return;
     const glow = this.add.image(x, y, `pet_${kind}`).setDepth(9999).setScale(0.2).setAlpha(0);
     this.tweens.add({ targets: glow, alpha: 1, scale: 1.6, duration: 450, yoyo: true, hold: 300, onComplete: () => glow.destroy() });
     this.puff(x, y, 0xfff2a0);
     const following = e.party.includes(kind);
     bus.emit('toast', {
-      text: `${COMPANIONS[kind].name}が仲間になった！${following ? 'ついてくる' : '（メニューの「仲間」で連れて行けます）'}`,
+      text: `${COMPANIONS[kind].name}が仲間になった！${following ? '一緒に戦ってくれる（左下のアイコンで出す・しまう）' : '（メニューの「仲間」で連れて行けます）'}`,
       kind: 'good',
     });
+    bus.emit('hud');
     void this.save(false);
   }
 
-  /** 連れて歩く仲間の絵を、主人公の後ろに一列でついてこさせる。戦わず、当たり判定もない */
+  /** 左下のアイコンで出す・しまう（設計レビュー41 R3）。連打は1秒防ぐ */
+  private togglePet(kind: CompanionKind): void {
+    const now = performance.now();
+    if (this.dead || now < this.petToggleAt) return;
+    const e = ear();
+    const r = toggleOut(e.party, e.petsOut, kind);
+    if (r === null) return;
+    this.petToggleAt = now + TOGGLE_COOLDOWN * 1000; // 連打の防止は実時間で（端末が重くても1秒）
+    bus.emit('toast', { text: `${COMPANIONS[kind].name}を${r ? '出した' : 'しまった'}` });
+    bus.emit('hud');
+  }
+
+  /** 仲間の絵を出す。不動の仲間は主人公の足もとに置く */
+  private spawnPet(kind: CompanionKind, i: number): Pet {
+    const fixed = PET_BEHAVIOR[kind].style === 'fixed';
+    const x = this.player.x + (fixed ? 0 : (i - 1) * 12);
+    const y = this.player.y + (fixed ? 6 : 12);
+    const sp = this.physics.add.sprite(x, y, `pet_${kind}`).setOrigin(0.5, 0.75);
+    const body = sp.body as Body;
+    body.setSize(8, 6).setOffset(2, 6);
+    if (fixed) body.setImmovable(true);
+    this.physics.add.collider(sp, this.layer); // 壁は通り抜けない
+    this.puff(x, y, 0xfff2a0);
+    return { kind, s: sp, cd: 0.5, ax: x, ay: y };
+  }
+
+  private removePet(p: Pet): void {
+    this.puff(p.s.x, p.s.y, 0xdddddd);
+    p.s.destroy();
+    this.pets.delete(p.kind);
+  }
+
+  /**
+   * 出している仲間を動かす（設計レビュー41 R1）。
+   * 行動範囲の中のいちばん近い敵に向かって攻撃する。敵がいなければ主人公のそば（不動は置き場所）に戻る
+   */
   private updatePets(dt: number): void {
-    const party = ear().party;
-    // 連れていない仲間の絵を消す・新しく連れた仲間の絵を出す
-    for (const [kind, img] of this.pets) {
-      if (!party.includes(kind)) {
-        img.destroy();
-        this.pets.delete(kind);
+    const e = ear();
+    const outList = e.party.filter((k) => e.petsOut.includes(k));
+    // しまった仲間の絵を消す・出した仲間の絵を出す
+    for (const p of [...this.pets.values()]) if (!outList.includes(p.kind)) this.removePet(p);
+    if (this.dead) return;
+    outList.forEach((kind, i) => {
+      // 前の仲間がこの frame で倒した敵を狙わないよう、仲間ごとに数え直す
+      const targets = this.targets();
+      const tlist = targets.map((t) => ({ x: t.x, y: t.y, extra: this.enemyExtra(t) }));
+      let p = this.pets.get(kind);
+      if (!p) {
+        p = this.spawnPet(kind, i);
+        this.pets.set(kind, p);
       }
-    }
-    let lx = this.player.x;
-    let ly = this.player.y + 2;
-    party.forEach((kind, i) => {
-      let img = this.pets.get(kind);
-      if (!img) {
-        img = this.add.image(lx, ly + 10, `pet_${kind}`).setOrigin(0.5, 0.75);
-        this.pets.set(kind, img);
+      const b = PET_BEHAVIOR[kind];
+      const body = p.s.body as Body;
+      const fixed = b.style === 'fixed';
+      p.cd = Math.max(0, p.cd - dt);
+      // 不動の仲間は、主人公が遠く離れたら自動でしまう
+      if (fixed && Math.hypot(this.player.x - p.ax, this.player.y - p.ay) > FIXED_STOW_DIST) {
+        e.petsOut = e.petsOut.filter((k) => k !== kind);
+        this.removePet(p);
+        bus.emit('toast', { text: `離れたので${COMPANIONS[kind].name}をしまった` });
+        bus.emit('hud');
+        return;
       }
-      const d = Math.hypot(lx - img.x, ly - img.y);
-      if (d > 140) {
-        // 離れすぎたら（画面の外・倒れて戻ったときなど）そばに移る
-        img.setPosition(lx, ly + 8);
-      } else if (d > 13) {
-        const k = Math.min(1, dt * 7);
-        img.x += (lx - img.x) * k * ((d - 13) / d);
-        img.y += (ly - img.y) * k * ((d - 13) / d);
+      // 行動範囲の中心：不動は置き場所、それ以外は主人公
+      const cx = fixed ? p.ax : this.player.x;
+      const cy = fixed ? p.ay : this.player.y;
+      const ti = pickPetTarget(cx, cy, b.range, tlist);
+      const t = ti >= 0 ? targets[ti] : null;
+      if (fixed) {
+        body.setVelocity(0, 0);
+        if (t && p.cd <= 0) this.petAttack(p, t);
+      } else if (t) {
+        const dx = t.x - p.s.x;
+        const dy = t.y - p.s.y;
+        const d = Math.hypot(dx, dy) - tlist[ti].extra;
+        if (d > b.reach) {
+          // 射撃の仲間はあまり近づかない（射程まで寄る）
+          body.setVelocity((dx / Math.hypot(dx, dy)) * b.speed, (dy / Math.hypot(dx, dy)) * b.speed);
+        } else {
+          body.setVelocity(0, 0);
+          if (p.cd <= 0) this.petAttack(p, t);
+        }
+      } else {
+        // 主人公のそば（後ろに横並び）へ戻る
+        const hx = this.player.x + (i - 1) * 12;
+        const hy = this.player.y + 12;
+        const dx = hx - p.s.x;
+        const dy = hy - p.s.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 4) {
+          const v = Math.max(b.speed, Math.min(d * 4, 110)); // 遠いときは急いで戻る
+          body.setVelocity((dx / d) * v, (dy / d) * v);
+        } else {
+          body.setVelocity(0, 0);
+        }
+      }
+      // 離れすぎて戻れないとき（壁の向こう・倒れて戻ったときなど）は、主人公のそばに移る
+      if (!fixed && Math.hypot(this.player.x - p.s.x, this.player.y - p.s.y) > RETURN_DIST) {
+        p.s.setPosition(this.player.x + (i - 1) * 12, this.player.y + 12);
+        body.setVelocity(0, 0);
       }
       // ふわふわ上下に揺れる（仲間ごとに少しずらす）
       const bob = Math.sin(this.time.now / 260 + i * 1.7) * 1;
-      img.setDisplayOrigin(6, 9 + bob);
-      img.setDepth(img.y);
-      lx = img.x;
-      ly = img.y;
+      p.s.setDisplayOrigin(6, 9 + bob);
+      p.s.setDepth(p.s.y);
     });
+  }
+
+  /** 仲間の攻撃。仲間の強さ×倍率を、割合の計算に入れる。必ず当たる */
+  private petAttack(p: Pet, t: Sprite): void {
+    const b = PET_BEHAVIOR[p.kind];
+    p.cd = b.interval;
+    const c = ear().companions.find((v) => v.kind === p.kind);
+    const pow = petPower(c?.level ?? 1);
+    if (b.aoe) {
+      // 不動：圧の波（範囲の全員）
+      const g = this.add.graphics().setDepth(9998).setPosition(p.ax, p.ay);
+      g.lineStyle(2, 0xf0c0c8, 0.9);
+      g.strokeCircle(0, 0, 6);
+      this.tweens.add({ targets: g, scale: b.range / 6, alpha: 0, duration: 380, onComplete: () => g.destroy() });
+      for (const s of this.targets()) {
+        if (Math.hypot(s.x - p.ax, s.y - p.ay) - this.enemyExtra(s) <= b.range) this.petHit(s, pow, b.mult, 0);
+      }
+      return;
+    }
+    if (b.shot) {
+      // 射撃：桃色の粒を飛ばし、届いたら当たる
+      const dot = this.add.circle(p.s.x, p.s.y - 4, 2, 0xf19aae).setDepth(9998);
+      this.tweens.add({
+        targets: dot, x: t.x, y: t.y, duration: 160,
+        onComplete: () => {
+          dot.destroy();
+          this.petHit(t, pow, b.mult, 30);
+        },
+      });
+      return;
+    }
+    // 体当たり：小さく跳ねて当たる
+    this.tweens.add({ targets: p.s, scaleX: 1.25, scaleY: 0.8, duration: 70, yoyo: true });
+    this.petHit(t, pow, b.mult, 50);
+  }
+
+  private petHit(s: Sprite, pow: number, mult: number, push: number): void {
+    // 粒が届く前に倒れた敵（消えた敵）には当たらない
+    if (!s.active || !s.scene) return;
+    const st = s.getData('st') as EnemyState | undefined;
+    if (!st || st.hp <= 0) return;
+    const isBoss = !!st.def.boss;
+    const vuln = isBoss && this.vulnT > 0;
+    const r = calcDamage({
+      atk: pow,
+      weaponMult: mult * (vuln ? BULGE.vulnMult : 1) * (st.incisedT > 0 ? INCISED_MULT : 1),
+      typeMult: 1,
+      critRate: 0,
+      targetDef: isBoss ? bulgeDefense(this.gauge, vuln) : st.def.def,
+      rng: Math.random,
+    });
+    this.applyHit(s, r.amount, false, '#8fe08f', push);
   }
 
   // ---------------- 魔法（v0.2.5：設計レビュー37） ----------------

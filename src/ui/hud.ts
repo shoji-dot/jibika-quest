@@ -5,6 +5,7 @@ import { bus, derived, ear, itemCount, store } from '../game/store';
 import { fmtNum } from '../systems/format';
 import { fmtTime } from '../systems/exchange';
 import { learnedSpells, SPELLS } from '../systems/magic';
+import { companionIconURL } from '../art/companionArt';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -76,6 +77,21 @@ export function renderHud(): void {
   });
   $('hud-sp').textContent = `${fmtNum(Math.floor(e.sp))}/${fmtNum(d.maxSp)}`;
   $('hud-sp-fill').style.width = `${Math.max(0, Math.min(100, (e.sp / Math.max(1, d.maxSp)) * 100))}%`;
+  // 仲間のアイコン（設計レビュー41 R3）：枠に入っている仲間。しまっているときは暗く
+  $('pets').hidden = e.party.length === 0;
+  $('controls').classList.toggle('has-pets', e.party.length > 0);
+  document.querySelectorAll<HTMLButtonElement>('#pets .petbtn').forEach((b, i) => {
+    const kind = e.party[i];
+    b.hidden = !kind;
+    if (!kind) return;
+    b.dataset.kind = kind;
+    b.classList.toggle('off', !e.petsOut.includes(kind));
+    const img = b.querySelector('img')!;
+    const url = companionIconURL(kind);
+    if (img.getAttribute('src') !== url) img.setAttribute('src', url);
+    const lv = e.companions.find((c) => c.kind === kind)?.level ?? 1;
+    b.querySelector('b')!.textContent = `Lv${lv}`;
+  });
   const modeC = e.settings.controlMode === 'C';
   $('btn-attack').hidden = !modeC;
 }
