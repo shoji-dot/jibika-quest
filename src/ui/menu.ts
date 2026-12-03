@@ -13,14 +13,16 @@ import { writeSave } from '../game/storage';
 import { toast } from './hud';
 import { COMPANION_KINDS, COMPANIONS, companionBonus, companionPoints, PARTY_SIZE, PET_BEHAVIOR, petPower, toggleParty, type CompanionKind } from '../systems/companions';
 import { companionIconURL } from '../art/companionArt';
+import { bindBoard, boardBody, questTabBody, resetBoard } from './board';
 import { learnSpell, setSlot, SLOT_COUNT, SPELL_IDS, SPELLS, spRegen, type SpellId } from '../systems/magic';
 
-type Tab = 'status' | 'equip' | 'magic' | 'party' | 'items' | 'save' | 'settings';
+type Tab = 'status' | 'equip' | 'magic' | 'party' | 'quest' | 'items' | 'save' | 'settings';
 const TABS: [Tab, string][] = [
   ['status', 'ステータス'],
   ['equip', '装備'],
   ['magic', '魔法'],
   ['party', '仲間'],
+  ['quest', '依頼'],
   ['items', '道具'],
   ['save', 'セーブ'],
   ['settings', '設定'],
@@ -28,7 +30,7 @@ const TABS: [Tab, string][] = [
 
 let tab: Tab = 'status';
 /** menu：通常のメニュー／shop：医療材料室／smith：器械の手入れ（設計レビュー24） */
-let mode: 'menu' | 'shop' | 'smith' | 'exchange' = 'menu';
+let mode: 'menu' | 'shop' | 'smith' | 'exchange' | 'board' = 'menu';
 let trader = 't_pharmacist'; // 交換画面を開いた NPC（設計レビュー34）
 let saveFn: () => Promise<void> = async () => {};
 
@@ -51,7 +53,7 @@ export function openMenu(): void {
   render();
 }
 
-function openShop(kind: 'shop' | 'smith' | 'exchange'): void {
+function openShop(kind: 'shop' | 'smith' | 'exchange' | 'board'): void {
   mode = kind;
   document.getElementById('menu')!.hidden = false;
   bus.emit('menuOpen');
@@ -60,6 +62,7 @@ function openShop(kind: 'shop' | 'smith' | 'exchange'): void {
 
 function closeMenu(): void {
   mode = 'menu';
+  resetBoard();
   document.getElementById('menu')!.hidden = true;
   bus.emit('menuClose');
   bus.emit('hud');
@@ -67,6 +70,16 @@ function closeMenu(): void {
 
 function render(): void {
   const el = document.getElementById('menu')!;
+  if (mode === 'board') {
+    // 依頼の掲示板（設計レビュー44）
+    el.innerHTML = `
+      <button class="close-x" data-close aria-label="閉じる">✕</button>
+      <h2>依頼の掲示板</h2>
+      <div id="menu-body">${boardBody()}</div>`;
+    el.querySelector('[data-close]')!.addEventListener('click', closeMenu);
+    bindBoard(el, render);
+    return;
+  }
   if (mode !== 'menu') {
     el.innerHTML = `
       <button class="close-x" data-close aria-label="閉じる">✕</button>
@@ -219,6 +232,8 @@ function body(): string {
         ${cards}
         <p class="note">病の精が仲間になるのはゲームの演出です。病原体や病気が人の役に立つという意味ではありません。</p>`;
     }
+    case 'quest':
+      return questTabBody();
     case 'items': {
       const list = e.inventory.filter((i) => i.n > 0);
       const items = list.length === 0 ? '<div class="card"><p>道具を持っていない。</p></div>' : list.map((i) => {
@@ -260,7 +275,7 @@ function body(): string {
           <b>C：攻撃ボタン</b><p>「攻撃」ボタンを押している間だけ攻撃します。</p></div>
         <h3>この版について</h3>
         <div class="card">
-          <p>耳鼻科クエスト 試遊版 v0.2.8.1</p>
+          <p>耳鼻科クエスト 試遊版 v0.2.9</p>
           <p class="note">ドット絵・プログラムはすべて自作です（外部素材なし）。</p>
           <p class="note">このゲームは医師の監修を受けていません。医学的な説明は公開されている資料の要約で、正確さを保証するものではありません。診察や治療の判断には使わないでください。ゲームの中の効果は演出です。</p>
           <p class="note">PC：WASD/矢印で移動、J 攻撃、K 特殊、L 持替、I 道具、1・2・3 魔法</p>

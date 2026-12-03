@@ -11,6 +11,7 @@ import { addMaterial, canRegrow, CERUMEN_REGROW_SEC, tickBuffs } from '../system
 import { BUFF_POWER, CERUMEN_MAT_CHANCE, MATERIALS, TRADERS } from '../data/materials';
 import { registerMaterialIcons } from '../art/materialIcons';
 import { registerCompanionArt } from '../art/companionArt';
+import { onCerumen, onKill, onVisit, questDef } from '../systems/quests';
 import {
   COMPANIONS, giveCompanionExp, isCompanionKind, PET_BEHAVIOR, petPower, pickPetTarget, recruit,
   recruitChance, RETURN_DIST, TOGGLE_COOLDOWN, toggleOut, type CompanionKind,
@@ -91,6 +92,7 @@ const SWELL_SLOW = 0.55; // ホテリの「腫れ」を踏んだときの速度�
 // 集落の入口（扉の1つ下のタイルの上端あたり）
 const SHOP_DOOR = { x: 14 * TILE + 8, y: 126 * TILE + 2 }; // 器械室＝医療材料室
 const SMITH_DOOR = { x: 4 * TILE + 8, y: 126 * TILE + 2 }; // 診療所＝器械の手入れ
+const BOARD_POS = { x: 10 * TILE + 8, y: 128 * TILE + 8 }; // 依頼の掲示板（設計レビュー44）
 
 export class FieldScene extends Phaser.Scene {
   private mapData!: MapData;
@@ -129,6 +131,7 @@ export class FieldScene extends Phaser.Scene {
   private atTrader: string | null = null; // 近くにいる交換 NPC
   private cerumenRegrow = new Map<number, number>(); // 取り除いた耳垢が戻るまでの残り秒数
   private atSmith = false; // 診療所の入口（器械の手入れ）
+  private atBoard = false; // 依頼の掲示板（設計レビュー44）
   private gateShown = false;
   private bladeHintAt = -99;
   private groupsDead = new Map<number, number>(); // グループ番号 → 全滅した時刻
@@ -228,6 +231,13 @@ export class FieldScene extends Phaser.Scene {
     this.physics.add.collider(this.player, this.professor);
 
     // --- 交換できる NPC（設計レビュー31・34）。外耳道の NPC は通り抜けられる ---
+    {
+      // 依頼の掲示板（設計レビュー44 T2）
+      const board = this.physics.add.staticImage(BOARD_POS.x, BOARD_POS.y, 'board');
+      (board.body as Phaser.Physics.Arcade.StaticBody).setSize(12, 6).setOffset(2, 10);
+      this.physics.add.collider(this.player, board);
+      board.setDepth(BOARD_POS.y);
+    }
     for (const t of TRADERS) {
       const x = t.tx * TILE + 8;
       const y = t.ty * TILE + 8;
@@ -356,6 +366,7 @@ export class FieldScene extends Phaser.Scene {
       bus.on('useItem', (u) => this.useItem(u.id)),
       bus.on('cast', (c) => this.cast(c.slot)),
       bus.on('petToggle', (p) => this.togglePet(p.kind as CompanionKind)),
+      bus.on('questExp', (q) => this.gainPlayerExp(q.amount)),
       bus.on('respawn', () => this.respawn()),
       bus.on('menuOpen', () => this.scene.pause()),
       bus.on('menuClose', () => this.scene.resume()),
@@ -674,6 +685,7 @@ export class FieldScene extends Phaser.Scene {
       // 「耳垢のかたまり」（設計レビュー31）
       if (Math.random() < CERUMEN_MAT_CHANCE * derived().dropMul) this.gainMaterial('m_cerumen', s.x, s.y);
       s.destroy();
+      this.questNotice(onCerumen(ear().questLog));
       if (!ear().flags.firstCerumen) {
         ear().flags.firstCerumen = true;
         bus.emit('toast', { text: '耳垢の塊を吸い取った！', kind: 'good' });
@@ -745,6 +757,39 @@ export class FieldScene extends Phaser.Scene {
     this.attackCd = 0.2;
     this.specialCd = Math.min(this.specialCd, 1);
     bus.emit('toast', { text: `${this.weapon().name}に持ち替えた` });
+    bus.emit('hud');
+  }
+
+  // ---------------- 依頼（v0.2.9：設計レビュー44） ----------------
+
+  /** 依頼を達成したときのお知らせ */
+  private questNotice(ids: string[]): void {
+    for (const id of ids) bus.emit('toast', { text: `依頼「${questDef(id)!.name}」を達成！掲示板で報告`, kind: 'good' });
+  }
+
+  /** 素材（m_…）と道具（i_…）の数 */
+  private haveThing(id: string): number {
+    const e = ear();
+    return id.startsWith('m_') ? e.materials[id] ?? 0 : itemCount(id);
+  }
+
+  private takeThing(id: string, n: number): void {
+    const e = ear();
+    if (id.startsWith('m_')) e.materials[id] = Math.max(0, (e.materials[id] ?? 0) - n);
+    else addItem(id, -n);
+  }
+
+  /** 依頼の報酬の経験値（主人公だけ。レベルアップの処理は敵を倒したときと同じ） */
+  private gainPlayerExp(amount: number): void {
+    if (amount <= 0) return;
+    const gained = addExp(progress(), amount);
+    if (gained > 0) {
+      const e = ear();
+      e.hp = derived().maxHp;
+      e.sp = derived().maxSp;
+      bus.emit('levelUp', { level: e.level });
+      this.hintIncision();
+    }
     bus.emit('hud');
   }
 
@@ -1260,6 +1305,7 @@ export class FieldScene extends Phaser.Scene {
       this.hintIncision();
     }
     this.companionExp(Math.round(st.def.exp * this.expMul()));
+    this.questNotice(onKill(ear().questLog, st.def.kind, ear().petsOut.some((k) => ear().party.includes(k))));
     // まれに仲間になる（設計レビュー39 Q1）
     if (isCompanionKind(st.def.kind) && !st.def.boss && Math.random() < recruitChance(derived().dropMul)) {
       this.joinCompanion(st.def.kind, s.x, s.y);
@@ -1827,10 +1873,22 @@ export class FieldScene extends Phaser.Scene {
       for (const t of TRADERS) {
         if (Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < 26) {
           this.atTrader = t.id;
+          // 届け物の依頼（設計レビュー44）：渡す物を持っていれば先に渡す
+          const e = ear();
+          for (const id of onVisit(e.questLog, t.id, (k) => this.haveThing(k), (k, n) => this.takeThing(k, n))) {
+            bus.emit('toast', { text: `依頼「${questDef(id)!.name}」：${t.name}に届けた！掲示板で報告`, kind: 'good' });
+          }
           bus.emit('shop', { kind: 'exchange', trader: t.id });
           break;
         }
       }
+    }
+    const dBoard = Phaser.Math.Distance.Between(p.x, p.y, BOARD_POS.x, BOARD_POS.y);
+    if (dBoard < 22 && !this.atBoard) {
+      this.atBoard = true;
+      bus.emit('shop', { kind: 'board' });
+    } else if (dBoard > 38) {
+      this.atBoard = false;
     }
     const dShop = Phaser.Math.Distance.Between(p.x, p.y, SHOP_DOOR.x, SHOP_DOOR.y);
     if (dShop < 14 && !this.atShop) {

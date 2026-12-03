@@ -275,3 +275,11 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
   .petbtn { width: 36px; height: 36px; }
   .petbtn img { width: 22px; height: 22px; margin-top: 2px; }
 }
+
+/* v0.2.9：教授の突然の質問（設計レビュー44） */
+.quiz-choices { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.quiz-choice { padding: 12px; border-radius: 10px; font-size: 15px; text-align: left; }
+.quiz-choice.right { border-color: #8fe08f; color: #8fe08f; }
+.btn-wide { width: 100%; padding: 12px; border-radius: 10px; font-size: 15px; margin-top: 6px; }
+/* 狭い画面でボタンの文字が縦に折れないように（v0.2.9） */
+#menu .row .mini { white-space: nowrap; flex: none; }

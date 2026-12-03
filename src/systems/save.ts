@@ -10,6 +10,7 @@ import { migrateStats } from './progression';
 import { emptySlots, type SpellId } from './magic';
 import { recruit, type Companion, type CompanionKind } from './companions';
 import type { AccLevel } from './equipment';
+import { emptyQuestLog, type QuestLog } from './quests';
 
 export const SCHEMA_VERSION = 1;
 export const SAVE_CODE_PREFIX = 'JQ1';
@@ -38,6 +39,7 @@ export interface EarAppData {
   weaponPlus: Record<string, number>; // 武器の強化段階（F3）
   armorPlus: Record<string, number>; // 防具の強化段階（設計レビュー41 R5）
   accLv: Record<string, AccLevel>; // アクセサリーのレベルと経験値（R6）
+  questLog: QuestLog; // 依頼（設計レビュー44 T2）
   materials: Record<string, number>; // 素材（設計レビュー31）
   exchangeCount: Record<string, number>; // 交換した回数
   buffs: { exp: number; speed: number }; // 時間で切れる効果の残り秒数
@@ -107,6 +109,7 @@ export function createNewSave(name: string, playerId: string, now: Date): SaveDa
         weaponPlus: {},
         armorPlus: {},
         accLv: {},
+        questLog: emptyQuestLog(),
         materials: {},
         exchangeCount: {},
         buffs: { exp: 0, speed: 0 },
@@ -170,6 +173,7 @@ export function migrate(raw: unknown): SaveData {
   ear.weaponPlus ??= {};
   ear.armorPlus ??= {}; // v0.2.8 で追加
   ear.accLv ??= {};
+  ear.questLog ??= emptyQuestLog(); // v0.2.9 で追加
   ear.materials ??= {}; // v0.2.3 で追加
   ear.exchangeCount ??= {};
   ear.buffs ??= { exp: 0, speed: 0 };

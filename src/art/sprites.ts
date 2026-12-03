@@ -58,6 +58,30 @@ export const SPRITES: Record<string, SpriteDef> = {
 
   // 教授：白髪・眼鏡・ネクタイ
   // 薬剤部の調合師（v0.2.3）。白衣に緑の帽子、手に小瓶
+  // 依頼の掲示板（v0.2.9：設計レビュー44）：木の板に貼り紙
+  board: {
+    mirror: false,
+    palette: { k: OUTLINE, b: '#a8743a', d: '#7a5028', w: '#f4efe0', y: '#f6e08a', g: '#bfe6b0', r: '#c05a4a' },
+    rows: [
+      '................',
+      '.kkkkkkkkkkkkkk.',
+      '.kbbbbbbbbbbbbk.',
+      '.kbwwwwbbyyyybk.',
+      '.kbwrrwbbyyyybk.',
+      '.kbwwwwbbyyyybk.',
+      '.kbwwwwbbbbbbbk.',
+      '.kbbbbbbwwwwwbk.',
+      '.kbggggbwrrrwbk.',
+      '.kbggggbwwwwwbk.',
+      '.kbbbbbbbbbbbbk.',
+      '.kkkkkkkkkkkkkk.',
+      '....kdk..kdk....',
+      '....kdk..kdk....',
+      '....kdk..kdk....',
+      '...kkkkkkkkkk...',
+    ],
+  },
+
   pharmacist: {
     mirror: false,
     palette: { k: OUTLINE, w: '#f4f4f0', s: '#f2c6a0', g: '#4a9a6a', b: '#7ac8e8', p: '#3a3a48', h: '#5a3a2a' },

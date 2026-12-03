@@ -23,13 +23,15 @@ export interface Events {
   /** メニューから道具を使う（v0.2.3） */
   useItem: { id: string };
   /** 医療材料室・器械の手入れを開く（設計レビュー24） */
-  shop: { kind: 'shop' | 'smith' | 'exchange'; trader?: string };
+  shop: { kind: 'shop' | 'smith' | 'exchange' | 'board'; trader?: string };
   boss: { show: boolean; name?: string; hp?: number; max?: number; gauge?: number; incise?: boolean };
   cooldown: { special: number; specialMax: number };
   /** 魔法の枠を使う（設計レビュー37） */
   cast: { slot: number };
   /** 仲間を出す・しまう（設計レビュー41 R3） */
   petToggle: { kind: string };
+  /** 依頼の報酬の経験値（レベルアップの処理はフィールドで：設計レビュー44） */
+  questExp: { amount: number };
   /** 処置ポイントと魔法の待ち時間の表示（0.1秒ごと） */
   magic: { sp: number; maxSp: number; cds: number[] };
   respawn: void;
