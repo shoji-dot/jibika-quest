@@ -10,6 +10,10 @@ import { gearBonus } from '../systems/equipment';
 import { addMaterial, canRegrow, CERUMEN_REGROW_SEC, tickBuffs } from '../systems/exchange';
 import { BUFF_POWER, CERUMEN_MAT_CHANCE, MATERIALS, TRADERS } from '../data/materials';
 import { registerMaterialIcons } from '../art/materialIcons';
+import { registerCompanionArt } from '../art/companionArt';
+import {
+  COMPANIONS, giveCompanionExp, isCompanionKind, recruit, recruitChance, type CompanionKind,
+} from '../systems/companions';
 import { fmtNum } from '../systems/format';
 import { BULGE, BULGE_SUMMONS, bulgeDefense, canIncise, stepGauge, waveHits } from '../systems/boss';
 import { CERUMEN, ENEMIES, GEARS, ITEMS, WEAPONS, gearLight, type EnemyDef } from '../data/gameData';
@@ -142,6 +146,8 @@ export class FieldScene extends Phaser.Scene {
   private spellCd: Record<SpellId, number> = { incision: 0, cautery: 0 };
   private burns: Burn[] = [];
   private markG!: Phaser.GameObjects.Graphics; // 「切開」の状態の印
+  // 仲間（設計レビュー39）：連れて歩く仲間の絵
+  private pets = new Map<CompanionKind, Phaser.GameObjects.Image>();
 
   constructor() {
     super('field');
@@ -151,6 +157,7 @@ export class FieldScene extends Phaser.Scene {
     if (!this.textures.exists('tiles')) registerArt(this);
     registerBossArt(this);
     registerMaterialIcons(this);
+    registerCompanionArt(this);
     this.mapData = buildMap();
 
     // --- マップ ---
@@ -353,6 +360,12 @@ export class FieldScene extends Phaser.Scene {
 
     // 初回の導入
     // v0.2.2：能力値を7種類にしたため、以前の振り分けをポイントに戻したことを知らせる
+    if (e.flags.bulgePetNotice) {
+      e.flags.bulgePetNotice = false;
+      this.time.delayedCall(600, () =>
+        bus.emit('toast', { text: `仲間の仕組みができました。${COMPANIONS.bulge.name}が仲間になっています（メニューの「仲間」）`, kind: 'good' }),
+      );
+    }
     if (e.flags.statsReset) {
       e.flags.statsReset = false;
       this.time.delayedCall(300, () =>
@@ -404,6 +417,7 @@ export class FieldScene extends Phaser.Scene {
     this.checkProximity();
     this.handleRespawns();
 
+    this.updatePets(dt);
     // 奥行き（下にあるものを手前に）
     this.player.setDepth(this.player.y);
     this.player.setAlpha(this.invuln > 0 && Math.floor(this.invuln * 20) % 2 === 0 ? 0.4 : 1);
@@ -720,6 +734,68 @@ export class FieldScene extends Phaser.Scene {
     this.specialCd = Math.min(this.specialCd, 1);
     bus.emit('toast', { text: `${this.weapon().name}に持ち替えた` });
     bus.emit('hud');
+  }
+
+  // ---------------- 仲間（v0.2.6：設計レビュー39 第2部） ----------------
+
+  /** 連れている仲間に経験値を渡す */
+  private companionExp(amount: number): void {
+    const e = ear();
+    for (const kind of giveCompanionExp(e.companions, e.party, amount)) {
+      const c = e.companions.find((v) => v.kind === kind)!;
+      bus.emit('toast', { text: `${COMPANIONS[kind].name}が Lv${c.level} になった`, kind: 'good' });
+    }
+  }
+
+  /** 仲間に加える（同じ種類は1匹だけ）。倒した場所に小さな光を出す */
+  private joinCompanion(kind: CompanionKind, x: number, y: number): void {
+    const e = ear();
+    if (!recruit(e.companions, e.party, kind)) return;
+    const glow = this.add.image(x, y, `pet_${kind}`).setDepth(9999).setScale(0.2).setAlpha(0);
+    this.tweens.add({ targets: glow, alpha: 1, scale: 1.6, duration: 450, yoyo: true, hold: 300, onComplete: () => glow.destroy() });
+    this.puff(x, y, 0xfff2a0);
+    const following = e.party.includes(kind);
+    bus.emit('toast', {
+      text: `${COMPANIONS[kind].name}が仲間になった！${following ? 'ついてくる' : '（メニューの「仲間」で連れて行けます）'}`,
+      kind: 'good',
+    });
+    void this.save(false);
+  }
+
+  /** 連れて歩く仲間の絵を、主人公の後ろに一列でついてこさせる。戦わず、当たり判定もない */
+  private updatePets(dt: number): void {
+    const party = ear().party;
+    // 連れていない仲間の絵を消す・新しく連れた仲間の絵を出す
+    for (const [kind, img] of this.pets) {
+      if (!party.includes(kind)) {
+        img.destroy();
+        this.pets.delete(kind);
+      }
+    }
+    let lx = this.player.x;
+    let ly = this.player.y + 2;
+    party.forEach((kind, i) => {
+      let img = this.pets.get(kind);
+      if (!img) {
+        img = this.add.image(lx, ly + 10, `pet_${kind}`).setOrigin(0.5, 0.75);
+        this.pets.set(kind, img);
+      }
+      const d = Math.hypot(lx - img.x, ly - img.y);
+      if (d > 140) {
+        // 離れすぎたら（画面の外・倒れて戻ったときなど）そばに移る
+        img.setPosition(lx, ly + 8);
+      } else if (d > 13) {
+        const k = Math.min(1, dt * 7);
+        img.x += (lx - img.x) * k * ((d - 13) / d);
+        img.y += (ly - img.y) * k * ((d - 13) / d);
+      }
+      // ふわふわ上下に揺れる（仲間ごとに少しずらす）
+      const bob = Math.sin(this.time.now / 260 + i * 1.7) * 1;
+      img.setDisplayOrigin(6, 9 + bob);
+      img.setDepth(img.y);
+      lx = img.x;
+      ly = img.y;
+    });
   }
 
   // ---------------- 魔法（v0.2.5：設計レビュー37） ----------------
@@ -1048,6 +1124,11 @@ export class FieldScene extends Phaser.Scene {
       e.sp = derived().maxSp;
       bus.emit('levelUp', { level: e.level });
       this.hintIncision();
+    }
+    this.companionExp(Math.round(st.def.exp * this.expMul()));
+    // まれに仲間になる（設計レビュー39 Q1）
+    if (isCompanionKind(st.def.kind) && !st.def.boss && Math.random() < recruitChance(derived().dropMul)) {
+      this.joinCompanion(st.def.kind, s.x, s.y);
     }
     // 素材（設計レビュー31）
     if (st.def.mat && Math.random() < st.def.mat.chance * derived().dropMul) this.gainMaterial(st.def.mat.id, s.x, s.y);
@@ -1443,6 +1524,9 @@ export class FieldScene extends Phaser.Scene {
       e.sp = derived().maxSp;
       bus.emit('levelUp', { level: e.level });
     }
+    this.companionExp(Math.round(ENEMIES.bulge.exp * this.expMul()));
+    // 膨隆の主は倒すと必ず仲間になる（設計レビュー39 Q1）
+    this.joinCompanion('bulge', BOSS_X, BOSS_Y + 24);
     if (!e.bestiary.includes('bulge')) e.bestiary.push('bulge');
     // 研究費と「鼓膜切開刀のさや」（設計レビュー24 F4）
     e.money += ENEMIES.bulge.money;
@@ -1459,9 +1543,10 @@ export class FieldScene extends Phaser.Scene {
       bus.emit('dialog', {
         speaker: '医学メモ',
         lines: [
-          '急性中耳炎では、中耳にたまった膿の圧で鼓膜が膨らみます。鼓膜切開は膿を出す処置です。',
-          'すべての急性中耳炎で行うわけではありません。日本の小児のガイドライン（2013年版）では、軽症では不要、中等症では初めの治療で良くならない場合、強い痛みや高い熱があり鼓膜が強く膨らむ重症では勧められています。',
-          '※ゲームの中の効果（相手が弱る・ダメージが増えるなど）は演出で、実際の処置の効果を表すものではありません。',
+          // 設計レビュー39 P3：診療の判断（適応）は具体的に書かない。等級Aの記述だけ（台帳 MED-AOM-01・03・06）
+          '急性中耳炎は中耳の感染症です。炎症で耳管がふさがると、中耳に液がたまり、菌が増えて膿になります。',
+          '鼓膜が膨らんでいることは、診断の大切な手がかりとされています。鼓膜を切って膿を出す処置（鼓膜切開）もありますが、行うかどうかは医師が判断します。',
+          '※ゲームの中の効果（相手が弱る・ダメージが増えるなど）は演出で、実際の処置の効果を表すものではありません。出典：StatPearls「Acute Otitis Media」ほか',
         ],
       });
       bus.emit('dialog', { speaker: 'ヒビキ', lines: ['……門の上の方に、小さなへこみがある？'] });

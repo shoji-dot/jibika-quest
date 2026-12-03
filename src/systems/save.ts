@@ -8,6 +8,7 @@
 import { emptyStats, type Stats } from './progression';
 import { migrateStats } from './progression';
 import { emptySlots, type SpellId } from './magic';
+import { recruit, type Companion, type CompanionKind } from './companions';
 
 export const SCHEMA_VERSION = 1;
 export const SAVE_CODE_PREFIX = 'JQ1';
@@ -39,6 +40,8 @@ export interface EarAppData {
   buffs: { exp: number; speed: number }; // 時間で切れる効果の残り秒数
   sp: number; // 処置ポイント（設計レビュー37）
   magicSlots: (SpellId | null)[]; // 魔法の枠（3つ）
+  companions: Companion[]; // 仲間（設計レビュー39）
+  party: CompanionKind[]; // 連れて歩く仲間（3匹まで）
   skills: string[];
   areasVisited: string[];
   areasCleared: string[];
@@ -103,6 +106,8 @@ export function createNewSave(name: string, playerId: string, now: Date): SaveDa
         buffs: { exp: 0, speed: 0 },
         sp: 20,
         magicSlots: emptySlots(),
+        companions: [],
+        party: [],
         skills: [],
         areasVisited: [],
         areasCleared: [],
@@ -161,6 +166,10 @@ export function migrate(raw: unknown): SaveData {
   ear.buffs ??= { exp: 0, speed: 0 };
   ear.sp ??= 20; // v0.2.5 で追加
   ear.magicSlots ??= emptySlots();
+  ear.companions ??= []; // v0.2.6 で追加
+  ear.party ??= [];
+  // すでに膨隆の主を倒したセーブには、膨隆の主の仲間を加える（設計レビュー39 2-1）
+  if (ear.flags.bulgeDefeated && recruit(ear.companions, ear.party, 'bulge')) ear.flags.bulgePetNotice = true;
   d.schemaVersion = SCHEMA_VERSION;
   return d;
 }

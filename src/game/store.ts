@@ -1,5 +1,6 @@
 // ゲーム全体の状態と、画面（DOM）⇔ゲーム（Phaser）間のイベント
-import { derive, type Derived, type ProgressState } from '../systems/progression';
+import { derive, type Derived, type ProgressState, type StatKey, type Stats } from '../systems/progression';
+import { companionBonus } from '../systems/companions';
 import type { SaveData, EarAppData } from '../systems/save';
 import { GEARS } from '../data/gameData';
 import { BUFF_POWER } from '../data/materials';
@@ -68,7 +69,16 @@ export function derived(): Derived {
   const b = gearBonus(e.equipment, GEARS);
   // 差し入れのアメの効果中は移動速度＋25%（設計レビュー31）
   if (e.buffs?.speed > 0) b.move += BUFF_POWER.speed;
-  return applyEquipment(derive(e.level, e.stats), b, e.weaponPlus[e.equipment.weapon] ?? 0);
+  return applyEquipment(derive(e.level, effectiveStats()), b, e.weaponPlus[e.equipment.weapon] ?? 0);
+}
+
+/** 振り分けた能力値に、連れている仲間の分を足したもの（設計レビュー39 2-3） */
+export function effectiveStats(): Stats {
+  const e = ear();
+  const bonus = companionBonus(e.companions, e.party);
+  const out = { ...e.stats };
+  for (const k of Object.keys(bonus) as StatKey[]) out[k] += bonus[k] ?? 0;
+  return out;
 }
 
 export function itemCount(id: string): number {

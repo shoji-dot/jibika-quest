@@ -11,13 +11,16 @@ import { decodeSaveCode, encodeSaveCode } from '../systems/save';
 import { bus, derived, ear, store } from '../game/store';
 import { writeSave } from '../game/storage';
 import { toast } from './hud';
+import { COMPANION_KINDS, COMPANIONS, companionBonus, companionPoints, PARTY_SIZE, toggleParty, type CompanionKind } from '../systems/companions';
+import { companionIconURL } from '../art/companionArt';
 import { learnSpell, setSlot, SLOT_COUNT, SPELL_IDS, SPELLS, spRegen, type SpellId } from '../systems/magic';
 
-type Tab = 'status' | 'equip' | 'magic' | 'items' | 'save' | 'settings';
+type Tab = 'status' | 'equip' | 'magic' | 'party' | 'items' | 'save' | 'settings';
 const TABS: [Tab, string][] = [
   ['status', 'ステータス'],
   ['equip', '装備'],
   ['magic', '魔法'],
+  ['party', '仲間'],
   ['items', '道具'],
   ['save', 'セーブ'],
   ['settings', '設定'],
@@ -97,9 +100,10 @@ function body(): string {
   switch (tab) {
     case 'status': {
       const need = e.level >= LEVEL_CAP ? '—' : String(expToNext(e.level));
+      const petBonus = companionBonus(e.companions, e.party);
       const stats = STAT_KEYS.map(
         (k) => `<div class="stat"><span>${STAT_LABELS[k].name}</span><span class="note">${STAT_LABELS[k].desc}</span>
-          <span class="v">${e.stats[k]}</span>
+          <span class="v">${e.stats[k]}${petBonus[k] ? `<span class="pet-bonus">（＋${petBonus[k]}）</span>` : ''}</span>
           <button class="mini" data-alloc="${k}" ${e.statPoints > 0 ? '' : 'disabled'}>＋</button></div>`,
       ).join('');
       const p = s.proficiency;
@@ -141,7 +145,7 @@ function body(): string {
           <p>ゲーム効果：${esc(w.gameEffect)}</p>
           <p>特殊技「${esc(w.special.name)}」：${esc(w.special.desc)}（再使用 ${w.special.cooldown}秒）</p>
           <p>医学的背景：${esc(w.motif)}</p>
-          <p class="note">医学的な説明は v0.2 で追加予定（監修中）。ゲーム上の効果は実際の器具の性能を表すものではありません。</p>
+          <p class="note">ゲーム上の効果は実際の器具の性能を表すものではありません。</p>
         </div>`;
       }).join('');
       // 防具・アクセサリー（設計レビュー24）
@@ -160,7 +164,7 @@ function body(): string {
       return `<h3>武器</h3>${ws}
         <h3>防具（1つ）</h3>${armors.length ? armors.map(gearCard).join('') : '<div class="card"><p>持っていない。器械室（医療材料室）で買える。</p></div>'}
         <h3>アクセサリー（2つまで）</h3>${accs.length ? accs.map(gearCard).join('') : '<div class="card"><p>持っていない。器械室で買えるほか、敵がまれに落とす。</p></div>'}
-        <p class="note">ゲーム上の効果は演出で、実際の器具・材料の性能を表すものではありません。医学的な説明は監修のうえ追加します。</p>`;
+        <p class="note">ゲーム上の効果は演出で、実際の器具・材料の性能を表すものではありません。</p>`;
     }
     case 'magic': {
       // 魔法（設計レビュー37）：覚えた魔法を枠1〜3にセットする
@@ -178,7 +182,7 @@ function body(): string {
           <div class="row"><b>${esc(sp.name)}</b><span class="spacer"></span><span>${known ? `処置ポイント ${sp.cost}・待ち ${sp.cooldown}秒` : '未習得'}</span></div>
           ${known ? `<p>ゲーム効果：${esc(sp.desc)}</p>
           <p>モチーフ：${esc(sp.motif)}</p>
-          <p class="note">医学的な説明は監修のうえ追加します（台帳 ${esc(sp.ledger)}）。</p>` : `<p>覚え方：${esc(sp.learn)}</p>`}
+          ` : `<p>覚え方：${esc(sp.learn)}</p>`}
           ${btns}</div>`;
       }).join('');
       return `<div class="card">
@@ -188,6 +192,30 @@ function body(): string {
         <p class="note">枠のボタンを押すとセットします。同じ枠をもう一度押すと外します。魔法は右下の丸いボタンで使います（PC：1・2・3キー）。</p>
         ${cards}
         <p class="note">ゲーム上の効果は演出で、実際の器具の性能を表すものではありません。</p>`;
+    }
+    case 'party': {
+      // 仲間（設計レビュー39 第2部）
+      const cards = COMPANION_KINDS.map((kind) => {
+        const def = COMPANIONS[kind];
+        const c = e.companions.find((v) => v.kind === kind);
+        if (!c) {
+          return `<div class="card locked"><div class="row"><b>？？？</b></div><p>${esc(def.how)}</p></div>`;
+        }
+        const on = e.party.includes(kind);
+        const need = c.level >= LEVEL_CAP ? '—' : fmtNum(expToNext(c.level));
+        return `<div class="card ${on ? 'selected' : ''}">
+          <div class="row"><img class="pet-ico" src="${companionIconURL(kind)}" alt=""><b>${esc(def.name)}</b><span class="spacer"></span>
+            <button class="mini" data-party="${kind}" ${!on && e.party.length >= PARTY_SIZE ? 'disabled' : ''}>${on ? '外す' : '連れて行く'}</button></div>
+          <p>Lv${c.level}（経験値 ${fmtNum(c.exp)} / ${need}）</p>
+          <p>得意：${STAT_LABELS[def.stat].name}　連れていると ＋${companionPoints(c.level)}</p>
+        </div>`;
+      }).join('');
+      return `<div class="card">
+          <div class="stat"><span>連れて歩く</span><span class="v">${e.party.length} / ${PARTY_SIZE}</span></div>
+          <div class="stat"><span>仲間</span><span class="v">${e.companions.length} / ${COMPANION_KINDS.length}</span></div></div>
+        <p class="note">連れている仲間は、主人公と同じだけ経験値を得て強くなり、得意の能力値を上げてくれます（レベル÷2、切り上げ）。同じ得意の仲間を3匹連れると1.5倍。仲間は戦いません。</p>
+        ${cards}
+        <p class="note">病の精が仲間になるのはゲームの演出です。病原体や病気が人の役に立つという意味ではありません。</p>`;
     }
     case 'items': {
       const list = e.inventory.filter((i) => i.n > 0);
@@ -230,8 +258,9 @@ function body(): string {
           <b>C：攻撃ボタン</b><p>「攻撃」ボタンを押している間だけ攻撃します。</p></div>
         <h3>この版について</h3>
         <div class="card">
-          <p>耳鼻科クエスト 試遊版 v0.2.5</p>
-          <p class="note">ドット絵・プログラムはすべて自作です（外部素材なし）。医学的な内容は監修中で、ゲーム上の演出は医学的事実と異なる場合があります。</p>
+          <p>耳鼻科クエスト 試遊版 v0.2.6</p>
+          <p class="note">ドット絵・プログラムはすべて自作です（外部素材なし）。</p>
+          <p class="note">このゲームは医師の監修を受けていません。医学的な説明は公開されている資料の要約で、正確さを保証するものではありません。診察や治療の判断には使わないでください。ゲームの中の効果は演出です。</p>
           <p class="note">PC：WASD/矢印で移動、J 攻撃、K 特殊、L 持替、I 道具、1・2・3 魔法</p>
         </div>`;
     }
@@ -280,6 +309,14 @@ function bind(el: HTMLElement): void {
       if (eq.acc1 === id) eq.acc1 = null;
       if (eq.acc2 === id) eq.acc2 = null;
       afterGearChange();
+    }),
+  );
+  el.querySelectorAll<HTMLButtonElement>('[data-party]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const e = ear();
+      toggleParty(e.companions, e.party, b.dataset.party as CompanionKind);
+      render();
+      bus.emit('hud');
     }),
   );
   el.querySelectorAll<HTMLButtonElement>('[data-slot]').forEach((b) =>

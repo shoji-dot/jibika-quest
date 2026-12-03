@@ -12,7 +12,7 @@ export interface SpellDef {
   desc: string;
   /** モチーフの器具（一般名称。商品名・メーカー名は使わない） */
   motif: string;
-  /** 医学的な背景（台帳の要約。ゲーム内の表示はユーザーの監修が済んでから） */
+  /** 医学的な背景（台帳の要約。ゲーム内に出すのは等級Aの項目だけ、出典名を添える：設計レビュー39 P1） */
   medical: string;
   ledger: string;
   cost: number; // 処置ポイント

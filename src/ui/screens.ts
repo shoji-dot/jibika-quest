@@ -33,7 +33,7 @@ export function showTitle(existing: SaveData | null): Promise<SaveData> {
     el.innerHTML = `
       <div class="title-wrap">
         <div class="title-logo">耳鼻科クエスト</div>
-        <p class="title-sub">〜 聴界アウリスの響き 〜　試遊版 v0.2.5</p>
+        <p class="title-sub">〜 聴界アウリスの響き 〜　試遊版 v0.2.6</p>
         <div id="hero-slot"></div>
         <div class="title-btns">
           ${existing ? `<button class="pbtn primary wide" data-continue>つづきから（${escapeHtml(existing.series.name)} Lv${existing.apps.ear.level}）</button>` : ''}
@@ -44,7 +44,7 @@ export function showTitle(existing: SaveData | null): Promise<SaveData> {
           <textarea id="code-text" placeholder="JQ1. で始まるコードを貼り付け"></textarea>
           <button class="pbtn wide" data-load style="margin-top:8px">読み込む</button>
         </div>
-        <p class="foot">ドット絵・プログラムは自作です。医学的内容は監修中です。<br>敵は病態のモチーフであり、患者さんではありません。</p>
+        <p class="foot">ドット絵・プログラムは自作です。敵は病態のモチーフであり、患者さんではありません。<br>このゲームは医師の監修を受けていません。医学的な説明は公開されている資料の要約で、正確さを保証するものではありません。診察や治療の判断には使わないでください。ゲームの中の効果は演出です。</p>
       </div>`;
     el.querySelector('#hero-slot')!.appendChild(heroCanvas());
 

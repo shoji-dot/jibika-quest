@@ -248,3 +248,7 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
 .slot-btns { display: flex; gap: 6px; margin-top: 8px; }
 .slot-btns .mini.on { border-color: var(--accent); color: var(--accent); }
 .card.locked { opacity: 0.55; }
+
+/* v0.2.6：仲間（設計レビュー39） */
+.pet-ico { width: 24px; height: 24px; image-rendering: pixelated; margin-right: 6px; }
+.pet-bonus { color: #8fe08f; font-size: 12px; margin-left: 2px; }
