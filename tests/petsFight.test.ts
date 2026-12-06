@@ -11,14 +11,18 @@ import { gearBonus } from '../src/systems/equipment';
 import { expToNext } from '../src/systems/progression';
 
 describe('戦い方', () => {
-  it('5種類：遊撃・突撃・護衛・射撃・不動。範囲は広い順にヘモフィ＞ホテリ＞モラクセ＞膨隆の主＞ニューモ', () => {
-    expect(PET_BEHAVIOR.hflu.style).toBe('rover');
-    expect(PET_BEHAVIOR.bulge.style).toBe('fixed');
-    expect(PET_BEHAVIOR.bulge.speed).toBe(0);
-    const r = (k: CompanionKind) => PET_BEHAVIOR[k].range;
-    expect(r('hflu')).toBeGreaterThan(r('hoteri'));
-    expect(r('hoteri')).toBeGreaterThan(r('morax'));
-    expect(r('morax')).toBeGreaterThan(r('pneumo'));
+  it('型（v0.2.13 Z3）：動く／動かない × 近距離／遠距離。遠距離は届く距離が近距離より長い', () => {
+    const move = (k: CompanionKind) => PET_BEHAVIOR[k].speed > 0;
+    const shot = (k: CompanionKind) => !!PET_BEHAVIOR[k].shot;
+    // 動く・近距離
+    for (const k of ['hoteri', 'pneumo', 'staph'] as CompanionKind[]) expect([move(k), shot(k)]).toEqual([true, false]);
+    // 動く・遠距離
+    for (const k of ['morax', 'hflu', 'aeru'] as CompanionKind[]) expect([move(k), shot(k)]).toEqual([true, true]);
+    // 動かない・遠距離
+    expect([move('niger'), shot('niger')]).toEqual([false, true]);
+    // 動かない・まわり全体
+    for (const k of ['bulge', 'plug'] as CompanionKind[]) expect([move(k), !!PET_BEHAVIOR[k].aoe]).toEqual([false, true]);
+    for (const k of ['morax', 'hflu', 'aeru', 'niger'] as CompanionKind[]) expect(PET_BEHAVIOR[k].reach).toBeGreaterThanOrEqual(96);
   });
   it('仲間の強さは 4＋2×レベル', () => {
     expect([1, 6, 10].map(petPower)).toEqual([6, 16, 24]);

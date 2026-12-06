@@ -31,6 +31,7 @@ export interface Events {
   cast: { slot: number };
   /** 仲間を出す・しまう（設計レビュー41 R3） */
   petToggle: { kind: string };
+  petHp: Record<string, { r: number; down: number }>; // 仲間の体力の割合と休みの残り秒（v0.2.13）
   /** 依頼の報酬の経験値（レベルアップの処理はフィールドで：設計レビュー44） */
   questExp: { amount: number };
   /** 処置ポイントと魔法の待ち時間の表示（0.1秒ごと） */

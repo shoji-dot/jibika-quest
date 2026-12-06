@@ -13,6 +13,24 @@ export function initHud(): void {
   bus.on('hud', renderHud);
   bus.on('areaChanged', renderHud);
   bus.on('toast', ({ text, kind }) => toast(text, kind));
+  // 仲間の体力と休み（v0.2.13：設計レビュー51 Z2）
+  bus.on('petHp', (info) => {
+    document.querySelectorAll<HTMLButtonElement>('#pets .petbtn').forEach((b) => {
+      const v = b.dataset.kind ? info[b.dataset.kind] : undefined;
+      let bar = b.querySelector<HTMLElement>('.pet-hp');
+      if (!bar) {
+        bar = document.createElement('i');
+        bar.className = 'pet-hp';
+        bar.appendChild(document.createElement('span'));
+        b.appendChild(bar);
+      }
+      const r = v ? Math.max(0, Math.min(1, v.r)) : 1;
+      bar.hidden = !v || (r >= 1 && v.down === 0);
+      (bar.firstElementChild as HTMLElement).style.width = `${Math.round(r * 100)}%`;
+      b.classList.toggle('down', !!v && v.down > 0);
+      if (v && v.down > 0) b.querySelector('b')!.textContent = `休${v.down}`;
+    });
+  });
   bus.on('levelUp', ({ level }) => {
     toast(`レベル ${level} に上がった！ ステータスポイント +3（☰から配分）`, 'good');
     renderHud();
@@ -92,7 +110,8 @@ export function renderHud(): void {
     const url = companionIconURL(kind);
     if (img.getAttribute('src') !== url) img.setAttribute('src', url);
     const lv = e.companions.find((c) => c.kind === kind)?.level ?? 1;
-    b.querySelector('b')!.textContent = `Lv${lv}`;
+    // 休んでいる間は残りの秒を出す（petHp で書く。v0.2.13）
+    if (!b.classList.contains('down')) b.querySelector('b')!.textContent = `Lv${lv}`;
   });
   const modeC = e.settings.controlMode === 'C';
   $('btn-attack').hidden = !modeC;

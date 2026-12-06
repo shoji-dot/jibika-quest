@@ -268,6 +268,12 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
 .petbtn.off img { opacity: 0.35; filter: grayscale(1); }
 .petbtn.pressed { transform: translateY(1px); }
 .petbtn[hidden] { display: none; }
+/* v0.2.13：仲間の体力の帯と休み（設計レビュー51 Z2） */
+.petbtn .pet-hp { position: absolute; left: 6px; right: 6px; top: 2px; height: 3px; background: rgba(0,0,0,0.6); border-radius: 2px; overflow: hidden; }
+.petbtn .pet-hp[hidden] { display: none; }
+.petbtn .pet-hp span { display: block; height: 100%; background: #8fe08f; }
+.petbtn.down { background: rgba(60,30,30,0.7); border-color: rgba(220,120,120,0.7); }
+.petbtn.down img { opacity: 0.3; filter: grayscale(1); }
 /* アイコンがあるときは「なぞって移動」の案内をアイコンの上へ */
 #controls.has-pets #stick-hint { bottom: calc(70px + var(--safe-bottom)); }
 @media (max-width: 359px) {

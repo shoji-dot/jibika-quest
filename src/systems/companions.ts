@@ -56,16 +56,17 @@ export interface PetBehavior {
 }
 
 export const PET_BEHAVIOR: Record<CompanionKind, PetBehavior> = {
-  hflu: { style: 'rover', styleName: '遊撃（広く動き回る）', range: 120, speed: 70, reach: 9, mult: 0.5, interval: 0.6 },
+  // v0.2.13（設計レビュー51 Z3）：動く／動かない × 近距離／遠距離 を入り組ませる。遠距離は見える弾を飛ばす。数値は仮
+  hflu: { style: 'rover', styleName: '遊撃（広く動き回りながら撃つ）', range: 120, speed: 70, reach: 96, mult: 0.5, interval: 0.8, shot: true },
   hoteri: { style: 'charger', styleName: '突撃（近づいて焼く）', range: 80, speed: 55, reach: 9, mult: 0.8, interval: 1.0 },
   pneumo: { style: 'guard', styleName: '護衛（主人公のそばを守る）', range: 40, speed: 45, reach: 9, mult: 1.0, interval: 1.2 },
-  morax: { style: 'shooter', styleName: '射撃（少し離れて粒を飛ばす）', range: 56, speed: 30, reach: 56, mult: 0.7, interval: 1.4, shot: true },
-  bulge: { style: 'fixed', styleName: '不動（出した場所から動かない）', range: 48, speed: 0, reach: 48, mult: 0.6, interval: 2.5, aoe: true },
-  // 耳垢の洞窟の仲間（v0.2.10。数値は仮）
-  aeru: { style: 'charger', styleName: '突撃（近づいてぬめりで打つ）', range: 90, speed: 60, reach: 9, mult: 0.9, interval: 0.9 },
+  morax: { style: 'shooter', styleName: '射撃（少し離れて撃つ）', range: 110, speed: 30, reach: 100, mult: 0.7, interval: 1.4, shot: true },
+  bulge: { style: 'fixed', styleName: '不動（出した場所から圧の波）', range: 48, speed: 0, reach: 48, mult: 0.6, interval: 2.5, aoe: true },
+  // 耳垢の洞窟の仲間（v0.2.10）
+  aeru: { style: 'shooter', styleName: '射撃（ぬめり弾を撃つ）', range: 100, speed: 50, reach: 96, mult: 0.9, interval: 1.1, shot: true },
   staph: { style: 'guard', styleName: '護衛（主人公のそばで素早く打つ）', range: 44, speed: 40, reach: 9, mult: 0.6, interval: 0.8 },
-  niger: { style: 'fixed', styleName: '不動（置いた場所から胞子を飛ばす）', range: 64, speed: 0, reach: 64, mult: 0.8, interval: 1.6, shot: true },
-  // v0.2.11（数値は仮）
+  niger: { style: 'fixed', styleName: '不動（置いた場所から胞子弾）', range: 110, speed: 0, reach: 104, mult: 0.8, interval: 1.6, shot: true },
+  // v0.2.11
   plug: { style: 'fixed', styleName: '不動（置いた場所のまわりを押しつぶす）', range: 40, speed: 0, reach: 40, mult: 0.7, interval: 2.2, aoe: true },
 };
 

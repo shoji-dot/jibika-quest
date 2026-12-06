@@ -15,6 +15,7 @@ import { COMPANION_KINDS, COMPANIONS, companionBonus, companionPoints, PARTY_SIZ
 import { companionIconURL } from '../art/companionArt';
 import { bindBoard, boardBody, questTabBody, resetBoard } from './board';
 import { learnSpell, setSlot, SLOT_COUNT, SPELL_IDS, SPELLS, spRegen, type SpellId } from '../systems/magic';
+import { petMaxHp, petTypeLabel } from '../systems/petHp';
 
 type Tab = 'status' | 'equip' | 'magic' | 'party' | 'quest' | 'items' | 'save' | 'settings';
 const TABS: [Tab, string][] = [
@@ -222,7 +223,7 @@ function body(): string {
             <button class="mini" data-party="${kind}" ${!on && e.party.length >= PARTY_SIZE ? 'disabled' : ''}>${on ? '外す' : '連れて行く'}</button></div>
           <p>Lv${c.level}（経験値 ${fmtNum(c.exp)} / ${need}）</p>
           <p>得意：${STAT_LABELS[def.stat].name}　連れていると ＋${companionPoints(c.level)}${on && !e.petsOut.includes(kind) ? '（しまっている間は減る）' : ''}</p>
-          <p>戦い方：${esc(PET_BEHAVIOR[kind].styleName)}　強さ ${petPower(c.level)}</p>
+          <p>戦い方：${esc(petTypeLabel(kind))}／${esc(PET_BEHAVIOR[kind].styleName)}　強さ ${petPower(c.level)}　体力 ${petMaxHp(kind, c.level)}</p>
         </div>`;
       }).join('');
       return `<div class="card">
