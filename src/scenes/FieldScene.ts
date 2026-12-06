@@ -29,7 +29,7 @@ import {
   CAUTERY_RADIUS, CAUTERY_RANGE, CAUTERY_SEC, CAUTERY_TICK, castBlock, INCISED_MULT, INCISED_SEC, INCISION_HALF_ANGLE,
   INCISION_LEVEL, INCISION_RADIUS, inCone, learnSpell, SPELLS, spellPower, spRegen, type SpellId,
 } from '../systems/magic';
-import { addItem, bus, curGearBonus, derived, ear, itemCount, petStowedRate, progress, store } from '../game/store';
+import { addItem, bus, curGearBonus, derived, ear, gainItem, itemCount, itemRoomOf, petStowedRate, progress, store } from '../game/store';
 import { writeSave } from '../game/storage';
 
 type Body = Phaser.Physics.Arcade.Body;
@@ -169,6 +169,7 @@ export class FieldScene extends Phaser.Scene {
   private pets = new Map<CompanionKind, Pet>();
   // 洞窟の主「固まった大耳垢」（v0.2.11：設計レビュー46 V4）
   private plugSummonT = 0;
+  private fullHintAt = -99999; // 「これ以上持てない」の知らせを出した時刻
   private plugSummonIdx = 0;
   private nextPlugGi = PLUG_GI0;
   private petToggleAt = 0; // 出す・しまうの連打の防止（この時刻まで押せない。performance.now）
@@ -731,6 +732,8 @@ export class FieldScene extends Phaser.Scene {
       if (open && !ear().flags.isthmusOpen) {
         ear().flags.isthmusOpen = true;
         bus.emit('toast', { text: '峡部が通れるようになった！', kind: 'good' });
+        // 挑む前の目安（v0.2.12 設計レビュー49 X4）
+        bus.emit('dialog', { speaker: '教授（伝声管）', lines: ['この先の膨隆の主は手ごわい。Lv7 くらいまで鍛えて、装備と魔法を整えてから挑みなさい。'] });
       }
     }
   }
@@ -1378,7 +1381,13 @@ export class FieldScene extends Phaser.Scene {
       const y = ty * TILE + 8;
       if (Math.hypot(x - this.player.x, y - this.player.y) < 40) continue;
       const kind = PLUG_SUMMONS[this.plugSummonIdx++ % PLUG_SUMMONS.length];
-      this.spawnGroup(this.nextPlugGi++, { kind, tx, ty, zone: -1 }, 1);
+      const gi = this.nextPlugGi++;
+      this.spawnGroup(gi, { kind, tx, ty, zone: -1 }, 1);
+      // 呼び出す菌の攻撃力（胞子にも効く。洞窟の普通の菌は変えない）
+      for (const s of this.aliveEnemies()) {
+        const st = s.getData('st') as EnemyState;
+        if (st.group === gi) st.def = { ...st.def, atk: st.def.atk * PLUG.summonAtkMult };
+      }
       this.puff(x, y, 0xc8a060);
       return;
     }
@@ -1589,9 +1598,17 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private pickUp(it: Phaser.GameObjects.Image): void {
+    // 持てる数がいっぱいなら拾わずに残す（v0.2.12 設計レビュー49 X3）
+    if (itemRoomOf('i_onigiri') <= 0) {
+      if (this.time.now - this.fullHintAt > 4000) {
+        this.fullHintAt = this.time.now;
+        bus.emit('toast', { text: 'おにぎりはこれ以上持てない（当直カバンで増やせる）', kind: 'warn' });
+      }
+      return;
+    }
     this.tweens.killTweensOf(it);
     it.destroy();
-    addItem('i_onigiri', 1);
+    gainItem('i_onigiri', 1);
     bus.emit('toast', { text: '当直のおにぎりを拾った', kind: 'good' });
     bus.emit('hud');
   }
@@ -2072,6 +2089,11 @@ export class FieldScene extends Phaser.Scene {
         bus.emit('toast', { text: `教授「その奥はまだ危ない。Lv${CAVE_MIN_LEVEL} になってからにしなさい」`, kind: 'warn' });
       } else {
         go(this.mapData.caveEntry);
+        // 挑む前の目安（v0.2.12 設計レビュー49 X4）
+        if (!e.flags.caveProfHint) {
+          e.flags.caveProfHint = true;
+          bus.emit('dialog', { speaker: '教授（伝声管）', lines: ['最奥の主は、第1章で一番の難所だ。じゅうぶん鍛えてから行きなさい。'] });
+        }
       }
     } else if (at(this.mapData.caveExit)) {
       go(this.mapData.caveReturn);

@@ -7,7 +7,7 @@ import {
   accept, acceptBlock, abandon, answerQuiz, isComplete, progressText, questDef, QUEST_ACTIVE_MAX, QUESTS, QUIZZES,
   report, shuffledOrder, type QuestDef, type QuestReward,
 } from '../systems/quests';
-import { addItem, bus, ear, itemCount, store } from '../game/store';
+import { addItem, bus, ear, gainItem, itemCount, store } from '../game/store';
 import { toast } from './hud';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -50,7 +50,10 @@ function giveReward(r: QuestReward): void {
   const e = ear();
   if (r.money) e.money += r.money;
   if (r.exp) bus.emit('questExp', { amount: r.exp });
-  for (const [id, n] of Object.entries(r.items ?? {})) addItem(id, n);
+  // 道具は持てる数まで（v0.2.12 設計レビュー49 X3）。持ちきれない分は受け取れない
+  for (const [id, n] of Object.entries(r.items ?? {})) {
+    if (gainItem(id, n) < n) bus.emit('toast', { text: `${ITEMS[id]?.name ?? id}は持ちきれない分を受け取れなかった`, kind: 'warn' });
+  }
   for (const [id, n] of Object.entries(r.mats ?? {})) e.materials[id] = (e.materials[id] ?? 0) + n;
   if (r.buff) addBuff(e.buffs, r.buff.kind, r.buff.sec);
   if (r.title) {

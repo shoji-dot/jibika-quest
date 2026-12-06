@@ -8,7 +8,7 @@ import { accExpToNext, accMul, ACC_LV_MAX, ARMOR_PLUS_MAT, armorPlusDef, buyGear
 import { equipmentLight, lightRadius } from '../systems/lighting';
 import { allocate, attackInterval, resetAllocation, expToNext, LEVEL_CAP, STAT_KEYS, STAT_LABELS } from '../systems/progression';
 import { decodeSaveCode, encodeSaveCode } from '../systems/save';
-import { bus, derived, ear, petStowedRate, store } from '../game/store';
+import { bus, derived, ear, gainItem, itemCapOf, itemRoomOf, petStowedRate, store } from '../game/store';
 import { writeSave } from '../game/storage';
 import { toast } from './hud';
 import { COMPANION_KINDS, COMPANIONS, companionBonus, companionPoints, PARTY_SIZE, PET_BEHAVIOR, petPower, toggleParty, type CompanionKind } from '../systems/companions';
@@ -238,7 +238,8 @@ function body(): string {
       const list = e.inventory.filter((i) => i.n > 0);
       const items = list.length === 0 ? '<div class="card"><p>道具を持っていない。</p></div>' : list.map((i) => {
         const it = ITEMS[i.id];
-        return `<div class="card"><div class="row"><b>${esc(it?.name ?? i.id)}</b><span>×${i.n}</span><span class="spacer"></span>
+        const cap = itemCapOf(i.id);
+        return `<div class="card"><div class="row"><b>${esc(it?.name ?? i.id)}</b><span>×${i.n}${cap < Infinity ? `／${cap}` : ''}</span><span class="spacer"></span>
           <button class="mini" data-use="${i.id}">使う</button></div><p>${esc(it?.desc ?? '')}</p></div>`;
       }).join('');
       // 素材（設計レビュー31）
@@ -421,7 +422,7 @@ function shopBody(): string {
   const items = Object.values(ITEMS).filter((i) => i.price !== undefined).map((i) => {
     const n = e.inventory.find((x) => x.id === i.id)?.n ?? 0;
     return `<div class="card"><div class="row"><b>${esc(i.name)}</b><span>×${n}</span><span class="spacer"></span>
-      <span>${i.price}</span><button class="mini" data-buy-item="${i.id}" ${e.money >= i.price! ? '' : 'disabled'}>買う</button></div>
+      <span>${i.price}</span><button class="mini" data-buy-item="${i.id}" ${e.money >= i.price! && itemRoomOf(i.id) > 0 ? '' : 'disabled'}>${itemRoomOf(i.id) > 0 ? '買う' : '持てない'}</button></div>
       <p>${esc(i.desc)}</p></div>`;
   }).join('');
   return `<h3>装備</h3>${cards}<h3>道具</h3>${items}
@@ -471,11 +472,9 @@ function bindShop(el: HTMLElement): void {
     b.addEventListener('click', () => {
       const e = ear();
       const it = ITEMS[b.dataset.buyItem!];
-      if (e.money < (it.price ?? Infinity)) return;
+      if (e.money < (it.price ?? Infinity) || itemRoomOf(it.id) <= 0) return;
       e.money -= it.price!;
-      const slot = e.inventory.find((x) => x.id === it.id);
-      if (slot) slot.n += 1;
-      else e.inventory.push({ id: it.id, n: 1 });
+      gainItem(it.id, 1);
       toast(`${it.name}を買った`, 'good');
       render();
       bus.emit('hud');
@@ -540,7 +539,7 @@ function exchangeBody(): string {
   const stock = EXCHANGES.filter((x) => t.stock.includes(x.id));
   const sell = t.sell ? sellBody() : '';
   const cards = stock.map((x) => {
-    const block = exchangeBlock(e, x, (g) => e.ownedGear.includes(g), (sp) => e.skills.includes(sp));
+    const block = exchangeBlock(e, x, (g) => e.ownedGear.includes(g), (sp) => e.skills.includes(sp), itemRoomOf);
     const used = e.exchangeCount[x.id] ?? 0;
     const limit = x.limit !== undefined ? `（あと ${Math.max(0, x.limit - used)} 回）` : '';
     return `<div class="card"><div class="row"><b>${esc(x.name)}</b><span class="spacer"></span>
@@ -567,7 +566,7 @@ function sellBody(): string {
 function doExchange(id: string): void {
   const e = ear();
   const x = EXCHANGES.find((v) => v.id === id)!;
-  const block = exchangeBlock(e, x, (g) => e.ownedGear.includes(g), (sp) => e.skills.includes(sp));
+  const block = exchangeBlock(e, x, (g) => e.ownedGear.includes(g), (sp) => e.skills.includes(sp), itemRoomOf);
   if (block) {
     toast(block, 'warn');
     return;
@@ -579,13 +578,14 @@ function doExchange(id: string): void {
   else if (g.kind === 'buff') addBuff(e.buffs, g.buff, g.sec);
   else if (g.kind === 'gear') e.ownedGear.push(g.id);
   else if (g.kind === 'spell') learnSpell(e.skills, e.magicSlots, g.id);
-  else if (g.kind === 'item') {
-    const slot = e.inventory.find((v) => v.id === g.id);
-    if (slot) slot.n += 1;
-    else e.inventory.push({ id: g.id, n: 1 });
-  }
+  else if (g.kind === 'item') gainItem(g.id, 1);
   e.hp = Math.min(e.hp, derived().maxHp);
-  toast(g.kind === 'spell' ? `魔法「${SPELLS[g.id].name}」を覚えた！（メニューの「魔法」で枠を選べます）` : `${x.name}と交換した`, 'good');
+  toast(
+    g.kind === 'spell' ? `魔法「${SPELLS[g.id].name}」を覚えた！（メニューの「魔法」で枠を選べます）`
+      : g.kind === 'bag' ? `${x.name}を手に入れた！ おにぎりを ${itemCapOf('i_onigiri')} 個まで持てる`
+        : `${x.name}と交換した`,
+    'good',
+  );
   render();
   bus.emit('hud');
 }

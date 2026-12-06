@@ -14,10 +14,12 @@ export function exchangeBlock(
   x: ExchangeDef,
   owned?: (gearId: string) => boolean,
   knows?: (spellId: string) => boolean,
+  room?: (itemId: string) => number,
 ): string | null {
   if (x.limit !== undefined && (s.exchangeCount[x.id] ?? 0) >= x.limit) return 'これ以上は交換できない';
   if (x.gain.kind === 'gear' && owned?.(x.gain.id)) return 'もう持っている';
   if (x.gain.kind === 'spell' && knows?.(x.gain.id)) return 'もう覚えている';
+  if (x.gain.kind === 'item' && room && room(x.gain.id) <= 0) return 'これ以上持てない';
   for (const [id, n] of Object.entries(x.cost.mats)) if ((s.materials[id] ?? 0) < n) return '素材が足りない';
   if (s.money < x.cost.money) return '研究費が足りない';
   return null;

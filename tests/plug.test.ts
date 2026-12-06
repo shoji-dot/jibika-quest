@@ -42,6 +42,10 @@ describe('主の決まり', () => {
     expect(d.size).toBe(48);
     expect(respawnSeconds(d.respawnSec, SPAWN_ZONES.find((z) => z.id === 'cave_lair')!)).toBe(600);
     expect(d.mat).toEqual({ id: 'm_cerumen', chance: 1 });
+    // v0.2.12 の判断 Y1
+    expect(d.hp).toBe(4500);
+    expect(d.atk).toBe(16);
+    expect(PLUG.summonAtkMult).toBe(2);
     expect(d.medicalIds).toEqual(['MED-CER-01', 'MED-CER-02', 'MED-CER-03', 'MED-OE-02']);
   });
   it('殻：体力が半分より多いうちは、吸引の杖以外のダメージが3割（最低1。v0.2.11.1 で半分から変更）', () => {

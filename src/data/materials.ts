@@ -32,7 +32,8 @@ export type ExchangeGain =
   | { kind: 'buff'; buff: BuffKind; sec: number } // 時間で切れる効果
   | { kind: 'gear'; id: string } // 装備
   | { kind: 'item'; id: string } // 道具
-  | { kind: 'spell'; id: SpellId }; // 魔法を覚える（設計レビュー37）
+  | { kind: 'spell'; id: SpellId } // 魔法を覚える（設計レビュー37）
+  | { kind: 'bag' }; // 当直カバン：おにぎりの持てる数＋3（v0.2.12 設計レビュー49 X3）
 
 export type BuffKind = 'exp' | 'speed';
 
@@ -77,6 +78,11 @@ export const EXCHANGES: ExchangeDef[] = [
   {
     id: 'x_cushion', name: '待機所のクッション', desc: 'しまっている仲間に入る経験値・能力値が増えるアクセサリー',
     cost: { mats: { m_feather: 8 }, money: 60 }, gain: { kind: 'gear', id: 'g_cushion' }, limit: 1,
+  },
+  {
+    // v0.2.12（設計レビュー49 X3）。素材の数は仮
+    id: 'x_bag', name: '当直カバン', desc: 'おにぎり・おにぎり（上）の持てる数が＋3（ずっと）',
+    cost: { mats: { m_feather: 6, m_shell: 4 }, money: 80 }, gain: { kind: 'bag' }, limit: 1,
   },
   {
     id: 'x_tech_cautery', name: '技術書：焼灼', desc: '魔法「焼灼」を覚える',
@@ -125,7 +131,7 @@ export const TRADERS: TraderDef[] = [
   },
   {
     id: 't_hairwood', name: '毛の林の番人', texture: 'pharmacist', tint: 0xb8e6a0, tx: 17, ty: 103,
-    stock: ['x_abstracts', 'x_candy', 'x_onigiri', 'x_cushion'],
+    stock: ['x_abstracts', 'x_candy', 'x_onigiri', 'x_cushion', 'x_bag'],
     greeting: '番人「ここまで来て腹が減ったろう。集落まで戻らなくても、ここで換えていけ」',
   },
   {

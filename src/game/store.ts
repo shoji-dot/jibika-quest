@@ -5,6 +5,7 @@ import type { SaveData, EarAppData } from '../systems/save';
 import { GEARS } from '../data/gameData';
 import { BUFF_POWER } from '../data/materials';
 import { applyEquipment, gearBonus } from '../systems/equipment';
+import { addItemCapped, BAG_EXCHANGE, itemCap, itemRoom } from '../systems/items';
 
 type Handler<T> = (payload: T) => void;
 
@@ -100,6 +101,27 @@ export function itemCount(id: string): number {
   return ear().inventory.find((i) => i.id === id)?.n ?? 0;
 }
 
+/** 当直カバンの数（v0.2.12） */
+export function bagCount(): number {
+  return ear().exchangeCount[BAG_EXCHANGE] ?? 0;
+}
+
+/** 道具の持てる数の上限（上限なしは Infinity。v0.2.12 設計レビュー49 X3） */
+export function itemCapOf(id: string): number {
+  return itemCap(id, bagCount());
+}
+
+/** あと何個持てるか */
+export function itemRoomOf(id: string): number {
+  return itemRoom(itemCount(id), id, bagCount());
+}
+
+/** 上限まで道具を足す。実際に足した数を返す（手に入れるときはこちらを使う） */
+export function gainItem(id: string, n: number): number {
+  return addItemCapped(ear().inventory, id, n, bagCount());
+}
+
+/** 道具の数を増減する（上限を見ない。渡す・使うときに使う） */
 export function addItem(id: string, n: number): void {
   const inv = ear().inventory;
   const it = inv.find((i) => i.id === id);

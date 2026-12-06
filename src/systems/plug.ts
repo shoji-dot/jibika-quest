@@ -5,9 +5,9 @@
 
 export const PLUG = {
   name: '固まった大耳垢',
-  hp: 1500,
+  hp: 4500, // v0.2.12 の判断 Y1（レポート50）。前は1500
   def: 4,
-  contactAtk: 12, // 接触ダメージ
+  contactAtk: 16, // 接触ダメージ。v0.2.12 の判断 Y1（前は12）
   exp: 120,
   money: 60,
   size: 48, // 絵の一辺（ドット）
@@ -15,6 +15,7 @@ export const PLUG = {
   crackAt: 0.5, // 体力がこの割合以下になると殻が割れる
   summonEvery: 10, // 呼び出しの間隔（秒）
   maxSummons: 3, // 呼び出した菌の同時最大数（匹）
+  summonAtkMult: 2, // 呼び出す菌の攻撃力の倍率。v0.2.12 の判断 Y1（洞窟の普通の菌は変えない）
   respawnSec: 600, // 倒してから戻るまで（秒。ゲームの時間）
   respawnAway: 96, // 主人公がこれより離れているときだけ戻る（px）
 } as const;
