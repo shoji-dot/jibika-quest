@@ -2,7 +2,7 @@
 import { HERO_H, HERO_PALETTE, HERO_W, composeHero } from '../art/hero';
 import { createNewSave, decodeSaveCode, DEFAULT_NAME, NAME_MAX, normalizeName, type SaveData } from '../systems/save';
 import { newPlayerId, writeSave } from '../game/storage';
-import { bus } from '../game/store';
+import { bus, store } from '../game/store';
 
 const screen = () => document.getElementById('screen')!;
 
@@ -115,10 +115,13 @@ export function showDied(): void {
   el.hidden = false;
   el.innerHTML = `
     <div class="died">
-      <h2>一時撤退</h2>
-      <p>無理は禁物。診療所で態勢を立て直そう。</p>
+      ${store.dreamFloor > 0
+        ? `<h2>目が覚めそうだ……</h2>
+      <p>夢の中で倒れた。当直室のベッドで目を覚まそう。</p>`
+        : `<h2>一時撤退</h2>
+      <p>無理は禁物。診療所で態勢を立て直そう。</p>`}
       <p class="note">経験値・道具は失いません。</p>
-      <button class="pbtn primary" data-ok style="min-width:220px">診療所に戻る</button>
+      <button class="pbtn primary" data-ok style="min-width:220px">${store.dreamFloor > 0 ? '目を覚ます' : '診療所に戻る'}</button>
     </div>`;
   el.querySelector('[data-ok]')!.addEventListener('click', () => {
     el.hidden = true;

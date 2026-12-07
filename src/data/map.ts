@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 190; // v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）
+export const MAP_H = 208; // v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -50,7 +50,19 @@ export const REGIONS: Region[] = [
   { id: 'village', name: 'コンカの集落', en: 'Concha village', y0: 120, y1: 139, canal: false },
   // 耳垢の洞窟（v0.2.10）。地図の上では集落の下に置くが、行き来は外耳道の軟骨部の入口から（実際の耳に脇道の洞窟はない：演出）
   { id: 'cave', name: '耳垢の洞窟', en: 'Cerumen cave', y0: 140, y1: 189, canal: false },
+  // 当直明けの夢回廊（v0.3.1：設計レビュー58）。当直室のベッドで眠って見る夢。地図の上の位置は演出（行き来はベッドから）
+  { id: 'dream', name: '当直明けの夢回廊', en: 'Dream corridor', y0: 190, y1: 207, canal: false },
 ];
+
+/** 夢回廊の部屋（1階＝この1部屋。階が変わるたびに敵を出し直す）の範囲（タイル） */
+export const DREAM_ROOM = { top: 193, bottom: 204, left: 2, right: 17 } as const;
+/** 夢回廊で立つ場所・階段・目覚まし時計（目を覚ます）の位置（タイル） */
+export const DREAM_START = { tx: 10, ty: 203 } as const;
+export const DREAM_STAIRS = { tx: 10, ty: 194 } as const;
+export const DREAM_CLOCK = { tx: 6, ty: 203 } as const;
+/** 集落の当直室のベッド（ここで眠ると夢回廊へ）と、目を覚ましたときに立つ場所 */
+export const BED_TILE = { tx: 17, ty: 136 } as const;
+export const BED_WAKE = { tx: 15, ty: 136 } as const;
 
 export function regionAtRow(row: number): Region {
   return REGIONS.find((r) => row >= r.y0 && row <= r.y1) ?? REGIONS[REGIONS.length - 1];
@@ -227,6 +239,13 @@ export function buildMap(seed = 20261123): MapData {
   const mouthHw = canalHalfWidth(CAVE_MOUTH_ROW);
   floor(mouthCx - mouthHw - 1, CAVE_MOUTH_ROW, T.SKIN_FLOOR);
   floor(mouthCx - mouthHw - 2, CAVE_MOUTH_ROW, T.SKIN_FLOOR);
+
+  // --- 当直明けの夢回廊の部屋（v0.3.1）。マップの乱数を使わない（ほかの場所の形・敵の位置を変えないため）---
+  for (let y = DREAM_ROOM.top; y <= DREAM_ROOM.bottom; y++) {
+    // 角を少し丸める
+    const inset = y === DREAM_ROOM.top || y === DREAM_ROOM.bottom ? 1 : 0;
+    for (let x = DREAM_ROOM.left + inset; x <= DREAM_ROOM.right - inset; x++) floor(x, y, T.BONE_FLOOR);
+  }
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>

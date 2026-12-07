@@ -20,6 +20,8 @@ export const MATERIALS: Record<string, MaterialDef> = {
   m_slime: { id: 'm_slime', name: '緑のぬめり', desc: 'アエルギが落とす（耳垢の洞窟）' },
   m_cluster: { id: 'm_cluster', name: '黄色い粒', desc: 'スタフィ房が落とす（耳垢の洞窟）' },
   m_spore: { id: 'm_spore', name: '黒い胞子', desc: 'ニゲルが落とす（耳垢の洞窟）' },
+  // 当直明けの夢回廊（v0.3.1：設計レビュー58 EE3）
+  m_dream: { id: 'm_dream', name: '夢のかけら', desc: '夢回廊の幻が落とす。目が覚めても消えない' },
 };
 
 /** 耳垢を取り除いたときに「耳垢のかたまり」が出る確率 */
@@ -118,6 +120,17 @@ export const EXCHANGES: ExchangeDef[] = [
     id: 'x_tech_cautery', name: '技術書：焼灼', desc: '魔法「焼灼」を覚える',
     cost: { mats: { m_heat: 10 }, money: 100 }, gain: { kind: 'spell', id: 'cautery' }, limit: 1,
   },
+  // v0.3.1（設計レビュー58 EE3）：夢のかけらの交換。数は仮
+  { id: 'x_dream_snack', name: '仲間のおやつ', desc: '道具', cost: { mats: { m_dream: 3 }, money: 0 }, gain: { kind: 'item', id: 'i_pet_snack' } },
+  { id: 'x_dream_bell', name: '目覚めの鈴', desc: '道具（倒れた仲間を1匹復活）', cost: { mats: { m_dream: 30 }, money: 0 }, gain: { kind: 'item', id: 'i_pet_bell' } },
+  { id: 'x_dream_plan', name: '白紙の研修計画書', desc: '道具（能力値の振り直し）', cost: { mats: { m_dream: 20 }, money: 0 }, gain: { kind: 'item', id: 'i_plan' } },
+  { id: 'x_dream_book_vit', name: '鍛錬の書（体力）', desc: '道具', cost: { mats: { m_dream: 10 }, money: 0 }, gain: { kind: 'item', id: 'i_book_vit' } },
+  { id: 'x_dream_book_str', name: '鍛錬の書（攻撃力）', desc: '道具', cost: { mats: { m_dream: 10 }, money: 0 }, gain: { kind: 'item', id: 'i_book_str' } },
+  { id: 'x_dream_book_aspd', name: '鍛錬の書（攻撃速度）', desc: '道具', cost: { mats: { m_dream: 10 }, money: 0 }, gain: { kind: 'item', id: 'i_book_aspd' } },
+  { id: 'x_dream_book_mag', name: '鍛錬の書（処置力）', desc: '道具', cost: { mats: { m_dream: 10 }, money: 0 }, gain: { kind: 'item', id: 'i_book_mag' } },
+  { id: 'x_dream_book_def', name: '鍛錬の書（防御）', desc: '道具', cost: { mats: { m_dream: 10 }, money: 0 }, gain: { kind: 'item', id: 'i_book_def' } },
+  { id: 'x_dream_book_res', name: '鍛錬の書（抵抗力）', desc: '道具', cost: { mats: { m_dream: 10 }, money: 0 }, gain: { kind: 'item', id: 'i_book_res' } },
+  { id: 'x_dream_book_luk', name: '鍛錬の書（幸運）', desc: '道具', cost: { mats: { m_dream: 10 }, money: 0 }, gain: { kind: 'item', id: 'i_book_luk' } },
 ];
 
 /** 時間で切れる効果の強さ */
@@ -145,6 +158,8 @@ export interface TraderDef {
   sell?: boolean;
   /** 主人公とぶつかる（集落の調合師だけ。外耳道の NPC は通り抜けられる） */
   solid?: boolean;
+  /** 地図に置かない（夢回廊のベッドの画面から開く交換。v0.3.1） */
+  hidden?: boolean;
   greeting: string;
 }
 
@@ -173,5 +188,11 @@ export const TRADERS: TraderDef[] = [
     id: 't_watch', name: '骨部の見張り', texture: 'pharmacist', tint: 0xa8c8f0, tx: 14, ty: 72,
     stock: ['x_notebook', 'x_shoes', 'x_book_vit', 'x_book_str', 'x_book_aspd', 'x_book_mag', 'x_book_def', 'x_book_res', 'x_book_luk'],
     greeting: '見張り「この先の骨部は皮膚が薄い。奥へ行く前に、しっかり鍛えていけ。仲間もな」',
+  },
+  // 夢回廊の夢のかけらの交換（v0.3.1：設計レビュー58 EE3）。当直室のベッドの画面から開く
+  {
+    id: 't_dream', name: '夢のかけらの交換', texture: 'pharmacist', tx: -99, ty: -99, hidden: true,
+    stock: ['x_dream_snack', 'x_dream_bell', 'x_dream_plan', 'x_dream_book_vit', 'x_dream_book_str', 'x_dream_book_aspd', 'x_dream_book_mag', 'x_dream_book_def', 'x_dream_book_res', 'x_dream_book_luk'],
+    greeting: '夢のかけらは、目が覚めても手のひらに残っている。不思議な力がこもっているようだ。',
   },
 ];

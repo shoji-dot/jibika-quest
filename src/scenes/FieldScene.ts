@@ -4,6 +4,9 @@ import { registerArt } from '../art/art';
 import { registerBossArt } from '../art/boss';
 import { WorldPainter } from '../art/world';
 import { HERO_CLASS_IDS, heroTextureKey, type HeroFrame } from '../art/hero';
+import { BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM_START } from '../data/map';
+import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
+import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
 import { ARENA_BOTTOM, CAVE_MIN_LEVEL, LAIR_BOTTOM, LAIR_TOP, PLUG_TILE, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearLightWithLevel, giveAccExp } from '../systems/equipment';
@@ -107,6 +110,8 @@ const BOSS_Y = BULGE.height / 2; // 絵の上端を行0にそろえる
 const INCISE_Y = BOSS_Y + 26; // 切開する場所（膨らみの下端）
 const SUMMON_GI0 = 1000; // 呼び出した起炎菌の組番号はここから（再出現しない）
 const PLUG_GI0 = 2000; // 洞窟の主が呼び出した菌の組番号はここから（再出現しない。v0.2.11）
+const DREAM_GI0 = 3000; // 夢回廊の幻の組番号はここから（再出現しない。v0.3.1）
+const DREAM_REGION_Y0 = REGIONS.find((r) => r.id === 'dream')!.y0;
 const ARENA_DARK = 0.35; // 戦いの間（膨隆の主の赤い光）と撃破後（光錐の戻った鼓膜）は広間が少し明るい（演出）
 const SWELL_SLOW = 0.55; // ホテリの「腫れ」を踏んだときの速度の倍率（v0.1 から）
 // 集落の入口（扉の1つ下のタイルの上端あたり）
@@ -194,6 +199,12 @@ export class FieldScene extends Phaser.Scene {
   private plugSummonIdx = 0;
   private nextPlugGi = PLUG_GI0;
   private petToggleAt = 0; // 出す・しまうの連打の防止（この時刻まで押せない。performance.now）
+  // 当直明けの夢回廊（v0.3.1：設計レビュー58）。今の階は store.dreamFloor（0＝起きている）
+  private dreamStairs!: Phaser.GameObjects.Image;
+  private dreamSky!: Phaser.GameObjects.Graphics;
+  private stairsShown = false;
+  private atBed = false;
+  private atClock = false;
 
   constructor() {
     super('field');
@@ -204,7 +215,9 @@ export class FieldScene extends Phaser.Scene {
     registerBossArt(this);
     registerMaterialIcons(this);
     registerCompanionArt(this);
+    registerDreamArt(this, [...DREAM_KINDS, 'plug0']); // 幻の絵（紫の濃淡）も作る
     this.mapData = buildMap();
+    store.dreamFloor = 0; // 夢の中で終わっていても、読み込んだら起きている
 
     // --- マップ ---
     const map = this.make.tilemap({ data: this.mapData.tiles, tileWidth: TILE, tileHeight: TILE });
@@ -228,8 +241,13 @@ export class FieldScene extends Phaser.Scene {
     // --- 主人公 ---
     const e = ear();
     const start = this.mapData.playerStart;
-    const px = e.position.x >= 0 ? e.position.x : start.tx * TILE + 8;
-    const py = e.position.y >= 0 ? e.position.y : start.ty * TILE + 8;
+    let px = e.position.x >= 0 ? e.position.x : start.tx * TILE + 8;
+    let py = e.position.y >= 0 ? e.position.y : start.ty * TILE + 8;
+    // 夢回廊の中の位置が残っていたら、当直室のベッドのそばで目を覚ます（v0.3.1）
+    if (py >= DREAM_REGION_Y0 * TILE) {
+      px = BED_WAKE.tx * TILE + 8;
+      py = BED_WAKE.ty * TILE + 8;
+    }
     this.player = this.physics.add.sprite(px, py, heroTextureKey('down0', e.equipment.weapon, curClass().id));
     // 16×16 の絵（2頭身）。座標の基準点は絵の中心
     const pb = this.player.body as Body;
@@ -271,6 +289,20 @@ export class FieldScene extends Phaser.Scene {
       this.add.image(x.tx * TILE + 8, x.ty * TILE + 8, 'cave_exit').setDepth(1);
     }
     {
+      // 当直明けの夢回廊（v0.3.1）：集落の当直室のベッド、夢の中の目覚まし時計と階段（階段は幻を全部倒すと出る）
+      this.add.image(BED_TILE.tx * TILE + 8, BED_TILE.ty * TILE + 8, 'dream_bed').setDepth(BED_TILE.ty * TILE);
+      this.add.image(DREAM_CLOCK.tx * TILE + 8, DREAM_CLOCK.ty * TILE + 8, 'dream_clock').setDepth(DREAM_CLOCK.ty * TILE);
+      this.dreamStairs = this.add.image(DREAM_STAIRS.tx * TILE + 8, DREAM_STAIRS.ty * TILE + 8, 'dream_stairs').setDepth(1).setVisible(false);
+      // 夢の中では、部屋より上（洞窟など）を夜空で隠す。奥行きは、洞窟のものより手前・夢回廊のものより奥
+      const sky = this.add.graphics().setDepth(DREAM_REGION_Y0 * TILE - 1).setVisible(false);
+      sky.fillStyle(0x100c28, 1).fillRect(0, 0, MAP_W * TILE, DREAM_REGION_Y0 * TILE);
+      for (let i = 0; i < 90; i++) {
+        sky.fillStyle(0xffffff, 0.3 + Math.random() * 0.5);
+        sky.fillRect(Math.floor(Math.random() * MAP_W * TILE), (DREAM_REGION_Y0 - 60) * TILE + Math.floor(Math.random() * 60 * TILE), 1, 1);
+      }
+      this.dreamSky = sky;
+    }
+    {
       // 依頼の掲示板（設計レビュー44 T2）
       const board = this.physics.add.staticImage(BOARD_POS.x, BOARD_POS.y, 'board');
       (board.body as Phaser.Physics.Arcade.StaticBody).setSize(12, 6).setOffset(2, 10);
@@ -278,6 +310,7 @@ export class FieldScene extends Phaser.Scene {
       board.setDepth(BOARD_POS.y);
     }
     for (const t of TRADERS) {
+      if (t.hidden) continue; // 地図に置かない交換（夢のかけら：v0.3.1）
       const x = t.tx * TILE + 8;
       const y = t.ty * TILE + 8;
       if (t.solid) {
@@ -330,12 +363,15 @@ export class FieldScene extends Phaser.Scene {
     this.physics.add.collider(this.enemies, this.layer);
     this.physics.add.collider(this.enemies, this.cerumens);
     this.physics.add.overlap(this.player, this.enemies, (_p, en) => this.onTouchEnemy(en as Sprite));
-    // 洞窟の主は通り抜けられない（ぶつかるとダメージ）
+    // 洞窟の主・夢回廊の幻の主は通り抜けられない（ぶつかるとダメージ）
     this.physics.add.collider(
       this.player,
       this.enemies,
       (_p, en) => this.onTouchEnemy(en as Sprite),
-      (_p, en) => !!((en as Sprite).getData('st') as EnemyState | undefined)?.def.miniBoss,
+      (_p, en) => {
+        const d = ((en as Sprite).getData('st') as EnemyState | undefined)?.def;
+        return !!(d?.miniBoss || d?.dreamBoss);
+      },
     );
 
     // --- 腫れ・ドロップ ---
@@ -416,6 +452,7 @@ export class FieldScene extends Phaser.Scene {
       bus.on('rebirth', () => this.rebirthFx()),
       bus.on('classChange', (c) => this.classChangeFx(c.pop)),
       bus.on('respawn', () => this.respawn()),
+      bus.on('dream', (d) => (d.action === 'enter' ? this.enterDream(d.floor ?? 1) : this.wakeUp(false))),
       bus.on('menuOpen', () => this.scene.pause()),
       bus.on('menuClose', () => this.scene.resume()),
     );
@@ -699,7 +736,7 @@ export class FieldScene extends Phaser.Scene {
   private applyHit(s: Sprite, amount: number, crit: boolean, color: string, push: number, suction = false): void {
     const st = s.getData('st') as EnemyState;
     const isBoss = !!st.def.boss;
-    const big = isBoss || !!st.def.miniBoss;
+    const big = isBoss || !!st.def.miniBoss || !!st.def.dreamBoss;
     if (st.def.miniBoss) {
       // 洞窟の主の硬い殻：体力が半分を切るまで、吸引の杖以外のダメージは3割（v0.2.11。v0.2.11.1 で半分から変更）
       const before = amount;
@@ -797,8 +834,8 @@ export class FieldScene extends Phaser.Scene {
         const d = Math.hypot(dx, dy);
         if (d - this.enemyExtra(s) > R || d < 1) continue;
         const st = s.getData('st') as EnemyState;
-        if (!st.def.boss && !st.def.miniBoss) {
-          // ボス・洞窟の主は引き寄せない
+        if (!st.def.boss && !st.def.miniBoss && !st.def.dreamBoss) {
+          // ボス・洞窟の主・幻の主は引き寄せない
           st.stun = 0.5;
           (s.body as Body).setVelocity((dx / d) * 150, (dy / d) * 150);
         }
@@ -1356,16 +1393,20 @@ export class FieldScene extends Phaser.Scene {
 
   // ---------------- 敵 ----------------
 
-  /** 組を出す。count を渡すとその数だけ（洞窟の主の呼び出しは1匹ずつ） */
-  private spawnGroup(gi: number, sp: Spawn, count?: number): void {
-    const def = ENEMIES[sp.kind];
+  /**
+   * 組を出す。count を渡すとその数だけ（洞窟の主の呼び出しは1匹ずつ）。
+   * defOverride を渡すと、その定義で出す（夢回廊の幻：v0.3.1）
+   */
+  private spawnGroup(gi: number, sp: Spawn, count?: number, defOverride?: EnemyDef): void {
+    const def = defOverride ?? ENEMIES[sp.kind];
     const n = count ?? def.group;
+    const bigPlug = !!(def.miniBoss || def.dreamBoss); // 大耳垢の絵（48×48）
     for (let i = 0; i < n; i++) {
       const x = sp.tx * TILE + 8 + (i - (n - 1) / 2) * 12;
       const y = sp.ty * TILE + 8 + (i % 2) * 6;
-      const s = this.enemies.create(x, y, def.miniBoss ? 'plug0' : def.kind) as Sprite;
+      const s = this.enemies.create(x, y, bigPlug ? 'plug0' : def.kind) as Sprite;
       const b = s.body as Body;
-      if (def.miniBoss) {
+      if (bigPlug) {
         // 洞窟の主（48×48）：当たり判定は絵より一回り小さく、動かない
         b.setSize(38, 30).setOffset(5, 10);
         b.setImmovable(true);
@@ -1388,11 +1429,11 @@ export class FieldScene extends Phaser.Scene {
       // ぷるぷる動く（洞窟の主はゆっくり、小さく）
       this.tweens.add({
         targets: s,
-        scaleY: def.miniBoss ? 0.97 : 0.88,
-        scaleX: def.miniBoss ? 1.02 : 1.08,
+        scaleY: bigPlug ? 0.97 : 0.88,
+        scaleX: bigPlug ? 1.02 : 1.08,
         yoyo: true,
         repeat: -1,
-        duration: def.miniBoss ? 1400 : 380 + Math.random() * 200,
+        duration: bigPlug ? 1400 : 380 + Math.random() * 200,
         ease: 'Sine.easeInOut',
       });
     }
@@ -1524,7 +1565,10 @@ export class FieldScene extends Phaser.Scene {
 
   /** 洞窟の主が呼び出した菌のうち、生きている数（匹） */
   private plugSummonsAlive(): number {
-    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).group >= PLUG_GI0).length;
+    return this.aliveEnemies().filter((s) => {
+      const g = (s.getData('st') as EnemyState).group;
+      return g >= PLUG_GI0 && g < DREAM_GI0; // 夢回廊の幻は数えない（v0.3.1）
+    }).length;
   }
 
   /** 殻が割れる・菌を呼び出す（主人公が同じ部屋にいる間だけ） */
@@ -1572,7 +1616,8 @@ export class FieldScene extends Phaser.Scene {
   /** 洞窟の主が呼び出した菌を消す（主が倒れたとき） */
   private clearPlugSummons(): void {
     for (const s of this.aliveEnemies()) {
-      if ((s.getData('st') as EnemyState).group >= PLUG_GI0) {
+      const g = (s.getData('st') as EnemyState).group;
+      if (g >= PLUG_GI0 && g < DREAM_GI0) {
         this.tweens.killTweensOf(s);
         this.puff(s.x, s.y, 0xffffff);
         s.destroy();
@@ -1668,8 +1713,8 @@ export class FieldScene extends Phaser.Scene {
     }
     this.companionExp(Math.round(st.def.exp * this.expMul()));
     this.questNotice(onKill(ear().questLog, st.def.kind, ear().petsOut.some((k) => ear().party.includes(k))));
-    // まれに仲間になる（設計レビュー39 Q1）
-    if (isCompanionKind(st.def.kind) && !st.def.boss && !st.def.miniBoss && Math.random() < recruitChance(derived().dropMul)) {
+    // まれに仲間になる（設計レビュー39 Q1）。夢回廊の幻も仲間になる（v0.3.1：2026-12-07 ユーザー。幻の主はならない）
+    if (isCompanionKind(st.def.kind) && !st.def.boss && !st.def.miniBoss && !st.def.dreamBoss && Math.random() < recruitChance(derived().dropMul)) {
       this.joinCompanion(st.def.kind, s.x, s.y);
     }
     // 素材（設計レビュー31）
@@ -1685,6 +1730,8 @@ export class FieldScene extends Phaser.Scene {
     if (!bes.includes(st.def.kind)) bes.push(st.def.kind);
     // 洞窟の主：呼び出した菌を消し、初めてなら報酬（仲間は経験値を配ったあとに加える。膨隆の主と同じ順番）
     if (st.def.miniBoss) this.defeatPlug(s);
+    // 夢回廊：主の初回のご褒美・部屋の幻を全部倒したら階段（v0.3.1）
+    if (st.def.dream) this.onDreamKill(st, s.x, s.y);
 
     // ドロップ
     if (Math.random() < 0.1 * derived().dropMul) {
@@ -1757,7 +1804,14 @@ export class FieldScene extends Phaser.Scene {
     const e = ear();
     e.hp = derived().maxHp;
     const st = this.mapData.playerStart;
-    this.player.setPosition(st.tx * TILE + 8, (st.ty - 3) * TILE + 8);
+    // 夢回廊で倒れたときは、当直室のベッドのそばで目を覚ます（v0.3.1：設計レビュー58 EE1）
+    const fromDream = this.inDream();
+    this.leaveDream();
+    if (fromDream) {
+      this.player.setPosition(BED_WAKE.tx * TILE + 8, BED_WAKE.ty * TILE + 8);
+      this.atBed = true;
+      this.time.delayedCall(400, () => bus.emit('toast', { text: '……夢だった。当直室のベッドで目が覚めた（持ち物はそのまま）', kind: 'good' }));
+    } else this.player.setPosition(st.tx * TILE + 8, (st.ty - 3) * TILE + 8);
     this.player.clearTint();
     this.dead = false;
     this.invuln = 1.5;
@@ -2042,6 +2096,13 @@ export class FieldScene extends Phaser.Scene {
   private emitBossUi(): void {
     const b = this.boss;
     if (!b?.active || !this.bossActive) {
+      // 夢回廊の幻の主の体力（ゲージはない。v0.3.1）
+      const db = this.inDream() ? this.dreamEnemies().find((s) => (s.getData('st') as EnemyState).def.dreamBoss) : null;
+      if (db) {
+        const dst = db.getData('st') as EnemyState;
+        bus.emit('boss', { show: true, name: dst.def.name, hp: dst.hp, max: dst.def.hp, noGauge: true });
+        return;
+      }
       // 洞窟の主の部屋にいる間は、主の体力を出す（ゲージはない。v0.2.11）
       const p = this.inLair() ? this.plugSprite() : null;
       if (p) {
@@ -2243,7 +2304,9 @@ export class FieldScene extends Phaser.Scene {
     const e = ear();
     if (!e.areasVisited.includes(r.id)) {
       e.areasVisited.push(r.id);
-      if (r.id === 'cave' && !force) {
+      if (r.id === 'dream') {
+        // 夢回廊は夢の中の場所（演出）なので、解剖学には数えない。知らせは眠ったときに出す（v0.3.1）
+      } else if (r.id === 'cave' && !force) {
         // 洞窟は実際の解剖にない場所（演出）なので、解剖学には数えない
         bus.emit('toast', { text: `${r.name}に入った。湿っていて、カビのにおいがする`, kind: 'good' });
       } else if (r.id !== 'village' && !force) {
@@ -2295,6 +2358,7 @@ export class FieldScene extends Phaser.Scene {
   private checkProximity(): void {
     const p = this.player;
     this.checkCaveDoors();
+    this.checkDreamObjects();
     const dProf = Phaser.Math.Distance.Between(p.x, p.y, this.professor.x, this.professor.y);
     if (dProf < 22 && !this.nearProfessor) {
       this.nearProfessor = true;
@@ -2309,6 +2373,7 @@ export class FieldScene extends Phaser.Scene {
       if (Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) > 40) this.atTrader = null;
     } else {
       for (const t of TRADERS) {
+        if (t.hidden) continue;
         if (Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < 26) {
           this.atTrader = t.id;
           // 届け物の依頼（設計レビュー44）：渡す物を持っていれば先に渡す
@@ -2431,6 +2496,180 @@ export class FieldScene extends Phaser.Scene {
     }
     if (e.level >= 30) lines.push(`Lv${REBIRTH_LEVEL} まで鍛えたら、また来なさい。研修を最初からやり直す「転生」の話をしよう。`);
     bus.emit('dialog', { speaker: '教授', lines });
+  }
+
+  // ---------------- 当直明けの夢回廊（v0.3.1：設計レビュー58） ----------------
+
+  private inDream(): boolean {
+    return store.dreamFloor > 0;
+  }
+
+  /** 生きている夢回廊の幻 */
+  private dreamEnemies(): Sprite[] {
+    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).group >= DREAM_GI0);
+  }
+
+  private clearDreamEnemies(): void {
+    for (const s of this.dreamEnemies()) {
+      this.tweens.killTweensOf(s);
+      s.destroy();
+    }
+  }
+
+  /** 主人公と、出している仲間を場所（タイル）へ移す */
+  private teleport(tx: number, ty: number): void {
+    const x = tx * TILE + 8;
+    const y = ty * TILE + 8;
+    this.player.setPosition(x, y);
+    (this.player.body as Body).setVelocity(0, 0);
+    let i = 0;
+    for (const p of this.pets.values()) {
+      p.s.setPosition(x + (i++ - 1) * 12, y + 12);
+      (p.s.body as Body).setVelocity(0, 0);
+      // 不動の仲間も一緒に移す（置き場所を新しい場所に）
+      p.ax = p.s.x;
+      p.ay = p.s.y;
+    }
+  }
+
+  /** 夢回廊の状態を消す（敵・階段・階の番号） */
+  private leaveDream(): void {
+    this.clearDreamEnemies();
+    store.dreamFloor = 0;
+    this.stairsShown = false;
+    this.dreamStairs.setVisible(false);
+    this.dreamSky.setVisible(false);
+  }
+
+  /** floor 階の夢を見る（ベッドの画面から・階段から） */
+  private enterDream(floor: number): void {
+    if (this.dead) return;
+    const e = ear();
+    if (e.level < DREAM.minLevel || floor < 1) return;
+    const first = !this.inDream();
+    this.clearDreamEnemies();
+    this.clearBurns();
+    store.dreamFloor = floor;
+    this.stairsShown = false;
+    this.dreamStairs.setVisible(false);
+    this.dreamSky.setVisible(true);
+    this.teleport(DREAM_START.tx, DREAM_START.ty);
+    this.atClock = false;
+    this.regionId = 'dream'; // 場所の名前は下で階の番号つきで出す
+    this.cameras.main.flash(first ? 500 : 250, 120, 90, 200);
+    this.spawnDreamFloor(floor);
+    const name = `夢回廊 ${floor}階${isBossFloor(floor) ? '（主）' : ''}`;
+    store.area = { name, en: 'Dream corridor' };
+    bus.emit('areaChanged', { name, en: 'Dream corridor' });
+    const newBest = reachFloor(dreamRecord(e), floor);
+    if (first && !e.flags.dreamIntro) {
+      e.flags.dreamIntro = true;
+      bus.emit('dialog', {
+        speaker: '当直明けの夢',
+        lines: [
+          '当直明けのベッドに横になると、すぐに眠ってしまった……。',
+          '夢の中に、見覚えのある病の精の「幻」がいる。部屋の幻をすべて倒すと、奥へ続く階段が現れるようだ。',
+          `${DREAM.checkpointEvery} 階ごとに目覚まし時計が鳴り、次はそこから見られる。左下の目覚まし時計に触れると、いつでも目を覚ませる。`,
+          '※夢の中の幻と出来事は演出です。実際の病気の性質を表すものではありません。',
+        ],
+      });
+    } else if (newBest && floor % DREAM.checkpointEvery === 0) {
+      bus.emit('toast', { text: `目覚まし時計が鳴った。次からは ${floor} 階から見られる`, kind: 'good' });
+    }
+    if (isBossFloor(floor)) this.time.delayedCall(300, () => bus.emit('toast', { text: '大きな幻の気配……！', kind: 'warn' }));
+    bus.emit('hud');
+  }
+
+  /** 部屋の上の方の床から、重ならない場所を n か所選ぶ（主人公から離れた所） */
+  private dreamSpots(n: number): { tx: number; ty: number }[] {
+    const out: { tx: number; ty: number }[] = [];
+    for (let i = 0; i < 200 && out.length < n; i++) {
+      const tx = DREAM_ROOM.left + 1 + Math.floor(Math.random() * (DREAM_ROOM.right - DREAM_ROOM.left - 1));
+      const ty = DREAM_ROOM.top + 1 + Math.floor(Math.random() * 6);
+      if (!WALKABLE.has(this.mapData.tiles[ty]?.[tx] ?? -1)) continue;
+      if (out.some((o) => Math.abs(o.tx - tx) + Math.abs(o.ty - ty) < 2)) continue;
+      if (Math.hypot(tx * TILE + 8 - this.player.x, ty * TILE + 8 - this.player.y) < 64) continue;
+      out.push({ tx, ty });
+    }
+    return out;
+  }
+
+  /** その階の幻を出す（主の階は主＋お供） */
+  private spawnDreamFloor(floor: number): void {
+    const boss = isBossFloor(floor);
+    let gi = DREAM_GI0;
+    if (boss) {
+      this.spawnGroup(gi++, { kind: 'plug', tx: DREAM_STAIRS.tx, ty: DREAM_STAIRS.ty + 2, zone: -1 }, 1, dreamBossDef(ENEMIES.plug, floor));
+    }
+    const n = boss ? BOSS_ESCORT : enemyCount(Math.random);
+    for (const at of this.dreamSpots(n)) {
+      const kind = DREAM_KINDS[Math.floor(Math.random() * DREAM_KINDS.length)];
+      this.spawnGroup(gi++, { kind, tx: at.tx, ty: at.ty, zone: -1 }, 1, dreamDef(ENEMIES[kind], floor));
+    }
+    for (const s of this.dreamEnemies()) {
+      // 幻の絵（紫の濃淡。設計レビュー58 EE1）に差し替える
+      if (this.textures.exists(dreamTextureKey(s.texture.key))) s.setTexture(dreamTextureKey(s.texture.key));
+      s.setAlpha(0);
+      this.tweens.add({ targets: s, alpha: 0.92, duration: 500 }); // ふわっと現れる
+    }
+  }
+
+  /** 幻を倒したとき：主を初めて倒したら夢のかけらをまとめて。部屋の幻が全部いなくなったら階段 */
+  private onDreamKill(st: EnemyState, x: number, y: number): void {
+    if (!this.inDream()) return;
+    if (st.def.dreamBoss) {
+      const n = bossFirstShards(dreamRecord(ear()), store.dreamFloor);
+      if (n > 0) {
+        addMaterial(ear(), DREAM_SHARD, n - 1);
+        this.gainMaterial(DREAM_SHARD, x, y); // 絵は1つだけ出す（数は n）
+        bus.emit('toast', { text: `幻の主を初めて鎮めた！ 夢のかけら×${n}`, kind: 'good' });
+      }
+      bus.emit('boss', { show: false });
+    }
+    if (this.dreamEnemies().length === 0 && !this.stairsShown) {
+      this.stairsShown = true;
+      this.dreamStairs.setVisible(true).setAlpha(0);
+      this.tweens.add({ targets: this.dreamStairs, alpha: 1, duration: 600 });
+      this.puff(this.dreamStairs.x, this.dreamStairs.y, 0xd8c8ff);
+      bus.emit('toast', { text: '部屋の奥に、次の階への階段が現れた', kind: 'good' });
+    }
+  }
+
+  /** 目を覚ます（目覚まし時計の画面から）。集落の当直室のベッドのそばに戻る */
+  private wakeUp(byDeath: boolean): void {
+    if (!this.inDream() || this.dead) return;
+    this.leaveDream();
+    this.clearBurns();
+    this.teleport(BED_WAKE.tx, BED_WAKE.ty);
+    this.atBed = true; // その場でベッドの画面を開き直さない
+    this.cameras.main.flash(300, 255, 255, 255);
+    bus.emit('boss', { show: false });
+    bus.emit('toast', { text: '目が覚めた。当直室のベッドの上だ', kind: 'good' });
+    if (!byDeath && Math.random() < WAKE_LINE_CHANCE) {
+      bus.emit('dialog', { speaker: '教授（伝声管）', lines: [WAKE_LINES[Math.floor(Math.random() * WAKE_LINES.length)]] });
+    }
+    bus.emit('hud');
+    void this.save(false);
+  }
+
+  /** ベッド・目覚まし時計・階段に触れたか調べる */
+  private checkDreamObjects(): void {
+    const p = this.player;
+    const dist = (t: { tx: number; ty: number }) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8);
+    if (!this.inDream()) {
+      const d = dist(BED_TILE);
+      if (d < 12 && !this.atBed) {
+        this.atBed = true;
+        bus.emit('shop', { kind: 'dream' });
+      } else if (d > 28) this.atBed = false;
+      return;
+    }
+    const dc = dist(DREAM_CLOCK);
+    if (dc < 12 && !this.atClock) {
+      this.atClock = true;
+      bus.emit('shop', { kind: 'dream' });
+    } else if (dc > 28) this.atClock = false;
+    if (this.stairsShown && dist(DREAM_STAIRS) < 10) this.enterDream(store.dreamFloor + 1);
   }
 
   // ---------------- 転生・クラスチェンジの演出（v0.3.0） ----------------
@@ -2614,7 +2853,9 @@ export class FieldScene extends Phaser.Scene {
   async save(showToast: boolean): Promise<void> {
     if (!store.data || this.dead) return;
     const e = ear();
-    e.position = { map: 'ear-a01', x: Math.round(this.player.x), y: Math.round(this.player.y) };
+    // 夢回廊の中では、ベッドのそばの位置で保存する（読み込んだら起きている。v0.3.1）
+    const [sx, sy] = this.inDream() ? [BED_WAKE.tx * TILE + 8, BED_WAKE.ty * TILE + 8] : [this.player.x, this.player.y];
+    e.position = { map: 'ear-a01', x: Math.round(sx), y: Math.round(sy) };
     await writeSave(store.data);
     if (showToast) bus.emit('toast', { text: 'セーブしました（HP回復）', kind: 'good' });
   }

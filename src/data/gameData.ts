@@ -70,6 +70,8 @@ export interface EnemyDef {
   size?: number; // 絵の大きさ（ドット）。省略時は16（設計レビュー21 B1）
   boss?: boolean; // ボス（再出現しない・押し戻されない・動かない。設計レビュー21 B6）
   miniBoss?: boolean; // 洞窟の主（決まった場所に戻る・動かない・押し戻されない。v0.2.11 設計レビュー46 V4）
+  dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
+  dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
   money: number; // 倒すと手に入る研究費（設計レビュー24 F2）
   rare?: { id: string; chance: number }; // まれに落とすアクセサリー（設計レビュー24 F5）
   mat?: { id: string; chance: number }; // 落とす素材（設計レビュー31）

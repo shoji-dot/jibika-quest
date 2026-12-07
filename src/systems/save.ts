@@ -12,6 +12,7 @@ import { recruit, type Companion, type CompanionKind } from './companions';
 import type { AccLevel } from './equipment';
 import { emptyQuestLog, type QuestLog } from './quests';
 import { ensurePetStats } from './petStats';
+import type { DreamRecord } from './dream';
 
 export const SCHEMA_VERSION = 1;
 export const SAVE_CODE_PREFIX = 'JQ1';
@@ -57,6 +58,8 @@ export interface EarAppData {
   flags: Record<string, boolean>;
   settings: { controlMode: 'A' | 'C' };
   playTimeSec: number;
+  /** 当直明けの夢回廊の記録（v0.3.1。古いセーブには無い） */
+  dream?: DreamRecord;
 }
 
 export interface SaveData {
@@ -129,6 +132,7 @@ export function createNewSave(name: string, playerId: string, now: Date): SaveDa
         flags: {},
         settings: { controlMode: 'A' },
         playTimeSec: 0,
+        dream: { best: 0, bossCleared: 0 },
       },
     },
   };
@@ -186,6 +190,7 @@ export function migrate(raw: unknown): SaveData {
   ear.companions ??= []; // v0.2.6 で追加
   for (const c of ear.companions) ensurePetStats(c); // v0.2.14：仲間の能力値（今のレベルまでの伸びを入れる）
   ear.party ??= [];
+  ear.dream ??= { best: 0, bossCleared: 0 }; // v0.3.1 で追加
   ear.petsOut ??= [...ear.party]; // v0.2.7 で追加：これまで連れていた仲間は出している扱い
   // すでに膨隆の主を倒したセーブには、膨隆の主の仲間を加える（設計レビュー39 2-1）
   if (ear.flags.bulgeDefeated && recruit(ear.companions, ear.party, 'bulge', ear.petsOut)) ear.flags.bulgePetNotice = true;

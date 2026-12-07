@@ -74,6 +74,14 @@ const ICONS: Record<string, { palette: Record<string, string>; rows: string[] }>
       'krrrrrrrrddk', 'krrrrrrrdddk', '.krrrrrdddk.', '.kdrrrdddk..', '..kkddddkk..', '....kkkk....',
     ],
   },
+  // 夢のかけら（v0.3.1）：紫に光るとがった欠片と、小さな星
+  m_dream: {
+    palette: { k: '#2a1a4a', p: '#9a7ae0', l: '#d8c8ff', w: '#ffffff', d: '#5a3aa0', s: '#ffe9a0' },
+    rows: [
+      '.........s..', '.....k..sws.', '....klk..s..', '....klpk....', '...klppk....', '...kllppk...',
+      '..klwlppdk..', '..kllppddk..', '.klppppddk..', '.kdpppdddk..', '..kddddkk...', '...kkkk.....',
+    ],
+  },
 };
 
 function draw(id: string, scale = 1): HTMLCanvasElement {

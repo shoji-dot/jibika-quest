@@ -30,7 +30,8 @@ describe('暗さ', () => {
   });
   it('範囲外でも値が出る', () => {
     expect(darknessAtRow(-5)).toBeCloseTo(0.85);
-    expect(darknessAtRow(500)).toBe(0.6); // v0.2.10：地図のいちばん下は耳垢の洞窟（暗さ0.6）
+    expect(darknessAtRow(500)).toBe(0.3); // v0.3.1：地図のいちばん下は夢回廊（暗さ0.3。v0.2.10〜v0.3.0 は耳垢の洞窟の0.6）
+    expect(darknessAtRow(170)).toBeCloseTo(0.6); // 耳垢の洞窟は変わらない
     expect(darknessAtRow(130)).toBe(0); // 集落は明るいまま
   });
 });

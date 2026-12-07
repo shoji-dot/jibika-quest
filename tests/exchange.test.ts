@@ -78,9 +78,12 @@ describe('素材と交換（設計レビュー31）', () => {
     const m = buildMap();
     const ce = new Set(m.cerumen.map((c) => `${c.tx},${c.ty}`));
     const floors = [T.SKIN_FLOOR, T.BONE_FLOOR, T.HAIR, T.VILLAGE_FLOOR] as number[];
-    expect(TRADERS.length).toBe(5);
+    // 地図に立つ NPC は5人。夢のかけらの交換（v0.3.1）は地図に置かない
+    expect(TRADERS.filter((t) => !t.hidden).length).toBe(5);
+    expect(TRADERS.filter((t) => t.hidden).map((t) => t.id)).toEqual(['t_dream']);
     for (const t of TRADERS) {
       for (const id of t.stock) expect(EXCHANGES.find((x) => x.id === id)).toBeDefined();
+      if (t.hidden) continue;
       expect(floors).toContain(m.tiles[t.ty][t.tx]);
       expect(ce.has(`${t.tx},${t.ty}`)).toBe(false);
     }

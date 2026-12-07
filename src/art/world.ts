@@ -31,12 +31,19 @@ const LIP: RGB = [255, 230, 220];
 // 耳垢の洞窟（v0.2.10）の色
 const CAVE_FLOOR: RGB = [200, 150, 80];
 const CAVE_WALL: RGB = [120, 80, 36];
+// 当直明けの夢回廊（v0.3.1）の色
+const DREAM_SKY: RGB = [16, 12, 40];
+const DREAM_FLOOR: RGB = [58, 46, 110];
+const DREAM_WALL: RGB = [96, 66, 150];
+const DREAM_GLOW: RGB = [200, 170, 255];
 
 export class WorldPainter {
   readonly w = MAP_W * TILE;
   readonly h = MAP_H * TILE;
   readonly data: Uint8ClampedArray<ArrayBuffer>;
   private r = rng(20261127);
+  // 夢回廊（v0.3.1）は別の乱数で描く（ほかの場所の模様を変えないため）
+  private dr = rng(20261207);
 
   constructor(private map: MapData) {
     this.data = new Uint8ClampedArray(new ArrayBuffer(this.w * this.h * 4));
@@ -74,7 +81,9 @@ export class WorldPainter {
         const reg = regionId(ty);
         const x0 = tx * TILE;
         const y0 = ty * TILE;
-        if (tile === T.VOID) {
+        if (reg === 'dream') {
+          this.paintDream(tx, ty, tile);
+        } else if (tile === T.VOID) {
           this.rect(x0, y0, TILE, TILE, COLORS.void);
         } else if (WALKABLE.has(tile)) {
           if (reg === 'village') this.paintVillageFloor(x0, y0, tile === T.FLOWER);
@@ -132,6 +141,48 @@ export class WorldPainter {
       const sy = y0 + 3 + Math.floor(this.r() * 10);
       this.put(sx, sy, [40, 40, 48]);
       this.put(sx + 1, sy + 1, [40, 40, 48]);
+    }
+  }
+
+  /**
+   * 当直明けの夢回廊（v0.3.1）：夜空のような藍色の床に、淡い星。壁は紫の霧。まわりの空白は星空。
+   * すべて演出（夢の中の場所で、実際の耳の構造ではない）
+   */
+  private paintDream(tx: number, ty: number, tile: number): void {
+    const x0 = tx * TILE;
+    const y0 = ty * TILE;
+    const r = this.dr;
+    if (tile === T.VOID) {
+      this.rect(x0, y0, TILE, TILE, DREAM_SKY);
+      if (r() < 0.25) this.put(x0 + Math.floor(r() * 16), y0 + Math.floor(r() * 16), mix(DREAM_SKY, WHITE, 0.5 + r() * 0.4));
+      return;
+    }
+    if (WALKABLE.has(tile)) {
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const n = r();
+          let c = (x + y + tx + ty) % 2 === 0 ? DREAM_FLOOR : mix(DREAM_FLOOR, BLACK, 0.06);
+          if (n < 0.03) c = mix(DREAM_FLOOR, DREAM_GLOW, 0.5);
+          this.put(x0 + x, y0 + y, c);
+        }
+      }
+      // ときどき小さな星
+      if (r() < 0.18) {
+        const sx = x0 + 3 + Math.floor(r() * 10);
+        const sy = y0 + 3 + Math.floor(r() * 10);
+        this.put(sx, sy, WHITE);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) this.put(sx + dx, sy + dy, mix(DREAM_FLOOR, DREAM_GLOW, 0.7));
+      }
+      return;
+    }
+    // 壁：紫の霧（床に面した側を明るく）
+    const below = this.walk(tx, ty + 1);
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        let c = r() < 0.1 ? mix(DREAM_WALL, BLACK, 0.2) : DREAM_WALL;
+        if (below && y >= TILE - 3) c = mix(DREAM_WALL, DREAM_GLOW, 0.4 - (TILE - 1 - y) * 0.1);
+        this.put(x0 + x, y0 + y, c);
+      }
     }
   }
 

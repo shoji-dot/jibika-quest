@@ -19,6 +19,7 @@ import { feedSnack, petHpOf, petMaxHpOf, petTypeLabel, ringBell } from '../syste
 import { bookStat, ensurePetStats, isRanged, petDerivedOf, useBook } from '../systems/petStats';
 import { itemIconURL } from '../art/itemIcons';
 import { bindProfessor, professorBody, resetProfessor } from './professor';
+import { bindDream, dreamBody } from './dream';
 
 type Tab = 'status' | 'equip' | 'magic' | 'party' | 'quest' | 'items' | 'save' | 'settings';
 const TABS: [Tab, string][] = [
@@ -36,7 +37,7 @@ let tab: Tab = 'status';
 /** menu：通常のメニュー／shop：医療材料室／smith：器械の手入れ（設計レビュー24） */
 /** 1回に振るポイントの数（0は残り全部。v0.3.0） */
 let allocStep = 1;
-let mode: 'menu' | 'shop' | 'smith' | 'exchange' | 'board' | 'professor' = 'menu';
+let mode: 'menu' | 'shop' | 'smith' | 'exchange' | 'board' | 'professor' | 'dream' = 'menu';
 let trader = 't_pharmacist'; // 交換画面を開いた NPC（設計レビュー34）
 let saveFn: () => Promise<void> = async () => {};
 
@@ -59,7 +60,7 @@ export function openMenu(): void {
   render();
 }
 
-function openShop(kind: 'shop' | 'smith' | 'exchange' | 'board' | 'professor'): void {
+function openShop(kind: 'shop' | 'smith' | 'exchange' | 'board' | 'professor' | 'dream'): void {
   mode = kind;
   document.getElementById('menu')!.hidden = false;
   bus.emit('menuOpen');
@@ -95,6 +96,16 @@ function render(): void {
       <div id="menu-body">${professorBody()}</div>`;
     el.querySelector('[data-close]')!.addEventListener('click', closeMenu);
     bindProfessor(el, render);
+    return;
+  }
+  if (mode === 'dream') {
+    // 当直室のベッド・夢の中の目覚まし時計（v0.3.1）
+    el.innerHTML = `
+      <button class="close-x" data-close aria-label="閉じる">✕</button>
+      <h2>${store.dreamFloor > 0 ? '目覚まし時計' : '当直室のベッド'}</h2>
+      <div id="menu-body">${dreamBody()}</div>`;
+    el.querySelector('[data-close]')!.addEventListener('click', closeMenu);
+    bindDream(el, closeMenu);
     return;
   }
   if (mode !== 'menu') {

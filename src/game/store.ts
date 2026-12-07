@@ -25,7 +25,9 @@ export interface Events {
   /** メニューから道具を使う（v0.2.3） */
   useItem: { id: string };
   /** 医療材料室・器械の手入れを開く（設計レビュー24） */
-  shop: { kind: 'shop' | 'smith' | 'exchange' | 'board' | 'professor'; trader?: string };
+  shop: { kind: 'shop' | 'smith' | 'exchange' | 'board' | 'professor' | 'dream'; trader?: string };
+  /** 夢回廊（v0.3.1）：ベッドの画面から眠る（floor 階から）・目覚まし時計の画面から目を覚ます */
+  dream: { action: 'enter' | 'wake'; floor?: number };
   boss: { show: boolean; name?: string; hp?: number; max?: number; gauge?: number; incise?: boolean; noGauge?: boolean };
   cooldown: { special: number; specialMax: number };
   /** 魔法の枠を使う（設計レビュー37） */
@@ -58,9 +60,10 @@ class Bus {
 export const bus = new Bus();
 
 /** 現在のセーブデータ（ゲーム中はこれを直接書き換える） */
-export const store: { data: SaveData | null; area: { name: string; en: string } } = {
+export const store: { data: SaveData | null; area: { name: string; en: string }; dreamFloor: number } = {
   data: null,
   area: { name: '', en: '' },
+  dreamFloor: 0, // 夢回廊の今の階（0＝起きている。保存しない。v0.3.1）
 };
 
 export function ear(): EarAppData {
