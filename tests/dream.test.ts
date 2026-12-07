@@ -32,6 +32,12 @@ describe('夢回廊の強さ（EE2）', () => {
     }
     expect(DREAM.growth.exp).toBeGreaterThan(DREAM.growth.hp);
   });
+  it('攻撃力・防御の伸びはレポート59 FF1 案A（1.07・1.06）。25階の攻撃力は約51', () => {
+    expect(DREAM.growth.atk).toBe(1.07);
+    expect(DREAM.growth.def).toBe(1.06);
+    expect(dreamStats(25).atk).toBeGreaterThan(45);
+    expect(dreamStats(25).atk).toBeLessThan(55);
+  });
   it('主は普通の幻の何倍か', () => {
     const n = dreamStats(10);
     const b = dreamStats(10, true);
