@@ -13,18 +13,19 @@ import { registerMaterialIcons } from '../art/materialIcons';
 import { registerCompanionArt } from '../art/companionArt';
 import { onCerumen, onKill, onVisit, questDef } from '../systems/quests';
 import {
-  COMPANIONS, giveCompanionExp, isCompanionKind, PET_BEHAVIOR, petPower, pickPetTarget, recruit,
+  COMPANIONS, type Companion, giveCompanionExp, isCompanionKind, PET_BEHAVIOR, petPower, pickPetTarget, recruit,
   recruitChance, RETURN_DIST, TOGGLE_COOLDOWN, toggleOut, type CompanionKind,
 } from '../systems/companions';
 import { fmtNum } from '../systems/format';
 import { BULGE, BULGE_SUMMONS, bulgeDefense, canIncise, stepGauge, waveHits } from '../systems/boss';
 import { canSummon, PLUG, PLUG_SUMMONS, shellCracked, shellDamage } from '../systems/plug';
-import { PET_HP, PET_SHOT_COLOR, PET_SHOT_SPEED, petDamage, petMaxHp, petRestRegen, pickChaseTarget } from '../systems/petHp';
+import { hurtCompanion, PET_HP, PET_SHOT_COLOR, PET_SHOT_SPEED, petContactDamage, petHpOf, petMaxHpOf, petSpecialDamage, pickChaseTarget, restoreAll } from '../systems/petHp';
+import { petDerivedOf } from '../systems/petStats';
 import { CERUMEN, ENEMIES, GEARS, ITEMS, WEAPONS, type EnemyDef } from '../data/gameData';
 import { darknessAtRow, equipmentLight, lightRadius } from '../systems/lighting';
 import { pixelZoom } from '../systems/view';
 import { attackCandidates, calcDamage, contactDamage, hitChance, nearestInRange, overhang, rollHit } from '../systems/combat';
-import { addExp, attackInterval, MAG_SPECIAL_PER_POINT } from '../systems/progression';
+import { addExp, attackInterval, MAG_SPECIAL_PER_POINT, STAT_KEYS } from '../systems/progression';
 import { facingFrom, type Facing } from '../systems/input';
 import {
   CAUTERY_RADIUS, CAUTERY_RANGE, CAUTERY_SEC, CAUTERY_TICK, castBlock, INCISED_MULT, INCISED_SEC, INCISION_HALF_ANGLE,
@@ -61,12 +62,6 @@ interface Pet {
   bar: Phaser.GameObjects.Graphics; // 頭の上の体力の帯
 }
 
-/** 仲間の体力（v0.2.13：設計レビュー51 Z2）。保存しない */
-interface PetLife {
-  hp: number;
-  downUntil: number; // 倒れて休んでいる間はこの時刻（ゲームの時間・ミリ秒）まで呼び出せない
-}
-
 /** 仲間の弾（v0.2.13：設計レビュー51 Z3） */
 interface PetShot {
   dot: Phaser.GameObjects.Arc;
@@ -74,6 +69,7 @@ interface PetShot {
   t: Sprite;
   pow: number;
   mult: number;
+  crit: number;
   life: number;
   trailT: number;
   color: number;
@@ -191,9 +187,9 @@ export class FieldScene extends Phaser.Scene {
   // 洞窟の主「固まった大耳垢」（v0.2.11：設計レビュー46 V4）
   private plugSummonT = 0;
   private fullHintAt = -99999; // 「これ以上持てない」の知らせを出した時刻
-  private petLife = new Map<CompanionKind, PetLife>();
   private petShots: PetShot[] = [];
   private petHudT = 0;
+  private wasInVillage = true;
   private plugSummonIdx = 0;
   private nextPlugGi = PLUG_GI0;
   private petToggleAt = 0; // 出す・しまうの連打の防止（この時刻まで押せない。performance.now）
@@ -890,11 +886,9 @@ export class FieldScene extends Phaser.Scene {
     const now = performance.now();
     if (this.dead || now < this.petToggleAt) return;
     const e = ear();
-    // 倒れて休んでいる仲間は呼び出せない（v0.2.13）
-    const life = this.petLife.get(kind);
-    if (life && life.downUntil > this.time.now && !e.petsOut.includes(kind)) {
-      const sec = Math.ceil((life.downUntil - this.time.now) / 1000);
-      bus.emit('toast', { text: `${COMPANIONS[kind].name}は休んでいる（あと${sec}秒）`, kind: 'warn' });
+    // 倒れた仲間は、集落に戻るか目覚めの鈴を使うまで呼び出せない（v0.2.14 BB1）
+    if (this.compOf(kind)?.down && !e.petsOut.includes(kind)) {
+      bus.emit('toast', { text: `${COMPANIONS[kind].name}は倒れている（集落に戻るか、目覚めの鈴で復活）`, kind: 'warn' });
       return;
     }
     const r = toggleOut(e.party, e.petsOut, kind);
@@ -926,69 +920,47 @@ export class FieldScene extends Phaser.Scene {
     this.pets.delete(p.kind);
   }
 
-  // ---------------- 仲間の体力（v0.2.13：設計レビュー51 Z2） ----------------
+  // ---------------- 仲間の体力（v0.2.13 Z2／v0.2.14 BB1：保存する。集落か目覚めの鈴でだけ復活） ----------------
 
-  private petLevel(kind: CompanionKind): number {
-    return ear().companions.find((c) => c.kind === kind)?.level ?? 1;
+  private compOf(kind: CompanionKind): Companion | undefined {
+    return ear().companions.find((c) => c.kind === kind);
   }
 
-  private petMax(kind: CompanionKind): number {
-    return petMaxHp(kind, this.petLevel(kind));
-  }
-
-  private lifeOf(kind: CompanionKind): PetLife {
-    let l = this.petLife.get(kind);
-    if (!l) {
-      l = { hp: this.petMax(kind), downUntil: 0 };
-      this.petLife.set(kind, l);
-    }
-    return l;
-  }
-
-  /** 仲間が攻撃を受ける。体力が0になったら倒れて、自動でしまう */
-  private hurtPet(p: Pet, atk: number): void {
-    if (p.inv > 0 || !p.s.active) return;
-    const l = this.lifeOf(p.kind);
-    if (l.downUntil > this.time.now) return;
-    l.hp = Math.max(0, l.hp - petDamage(atk, this.petLevel(p.kind)));
+  /** 仲間が攻撃を受ける（dmg は能力値で減らしたあとの値）。体力が0になったら倒れて、自動でしまう */
+  private hurtPet(p: Pet, dmg: number): void {
+    const c = this.compOf(p.kind);
+    if (!c || p.inv > 0 || !p.s.active || c.down) return;
+    const fell = hurtCompanion(c, dmg);
     p.inv = PET_HP.invuln;
     // 一瞬赤っぽくなる（主人公の表現とは別）
     p.s.setTint(0xff9090);
     this.time.delayedCall(70, () => p.s.active && p.s.clearTint());
-    if (l.hp > 0) return;
-    l.downUntil = this.time.now + PET_HP.downSec * 1000;
+    if (!fell) return;
     const e = ear();
     e.petsOut = e.petsOut.filter((k) => k !== p.kind);
-    bus.emit('toast', { text: `${COMPANIONS[p.kind].name}が倒れた（${PET_HP.downSec}秒休む）`, kind: 'warn' });
+    bus.emit('toast', { text: `${COMPANIONS[p.kind].name}が倒れた（集落に戻るか、目覚めの鈴で復活）`, kind: 'warn' });
     bus.emit('hud');
   }
 
-  /** 仲間の体力を全部戻す（集落に戻ったとき・洞窟を出たとき） */
+  /** 集落に戻ったとき：仲間の体力を全部戻し、倒れた仲間も復活させる */
   private healAllPets(): void {
-    this.petLife.clear();
+    if (restoreAll(ear().companions)) bus.emit('toast', { text: '集落で仲間が元気になった', kind: 'good' });
   }
 
-  /** しまっている仲間の回復・休みの終わり */
+  /** 集落に入ったか調べる・アイコンの体力の帯を送る */
   private updatePetLife(dt: number): void {
     const e = ear();
-    for (const [kind, l] of this.petLife) {
-      const max = this.petMax(kind);
-      if (l.downUntil > 0 && l.downUntil <= this.time.now) {
-        l.downUntil = 0;
-        l.hp = max;
-        if (e.party.includes(kind)) bus.emit('toast', { text: `${COMPANIONS[kind].name}が元気になった`, kind: 'good' });
-      } else if (l.downUntil === 0 && !e.petsOut.includes(kind)) {
-        l.hp = Math.min(max, l.hp + petRestRegen(max) * dt);
-      }
-    }
+    const inVillage = regionAtRow(Math.floor(this.player.y / TILE)).id === 'village';
+    if (inVillage && !this.wasInVillage) this.healAllPets();
+    this.wasInVillage = inVillage;
     this.petHudT += dt;
     if (this.petHudT > 0.2) {
       this.petHudT = 0;
       const info: Record<string, { r: number; down: number }> = {};
       for (const kind of e.party) {
-        const l = this.petLife.get(kind);
-        const down = l && l.downUntil > this.time.now ? Math.ceil((l.downUntil - this.time.now) / 1000) : 0;
-        info[kind] = { r: l ? l.hp / this.petMax(kind) : 1, down };
+        const c = this.compOf(kind);
+        if (!c) continue;
+        info[kind] = { r: petHpOf(c) / petMaxHpOf(c), down: c.down ? 1 : 0 };
       }
       bus.emit('petHp', info);
     }
@@ -1002,23 +974,27 @@ export class FieldScene extends Phaser.Scene {
     for (const en of this.aliveEnemies()) {
       if (hit(en.body as Body)) {
         const st = en.getData('st') as EnemyState;
-        this.hurtPet(p, st.def.atk * (st.enraged ? 1.3 : 1));
+        const c = this.compOf(p.kind);
+        if (c) this.hurtPet(p, petContactDamage(c, st.def.atk * (st.enraged ? 1.3 : 1)));
         return;
       }
     }
-    if (this.boss?.active && this.bossActive && hit(this.boss.body as Body)) this.hurtPet(p, BULGE.contactAtk);
+    const c = this.compOf(p.kind);
+    if (c && this.boss?.active && this.bossActive && hit(this.boss.body as Body)) this.hurtPet(p, petContactDamage(c, BULGE.contactAtk));
   }
 
   /** 頭の上の体力の帯（減っているときだけ） */
   private drawPetBar(p: Pet): void {
-    const l = this.lifeOf(p.kind);
-    const max = this.petMax(p.kind);
+    const c = this.compOf(p.kind);
     p.bar.clear();
-    if (l.hp >= max) return;
+    if (!c) return;
+    const max = petMaxHpOf(c);
+    const hp = petHpOf(c);
+    if (hp >= max) return;
     const x = p.s.x - 6;
     const y = p.s.y - 14;
     p.bar.fillStyle(0x000000, 0.6).fillRect(x - 1, y - 1, 14, 4);
-    p.bar.fillStyle(l.hp / max > 0.3 ? 0x8fe08f : 0xff7070, 1).fillRect(x, y, Math.max(1, Math.round(12 * (l.hp / max))), 2);
+    p.bar.fillStyle(hp / max > 0.3 ? 0x8fe08f : 0xff7070, 1).fillRect(x, y, Math.max(1, Math.round(12 * (hp / max))), 2);
   }
 
   /** 敵が追いかける相手：見える範囲で一番近い主人公または仲間（v0.2.13 Z2） */
@@ -1048,7 +1024,7 @@ export class FieldScene extends Phaser.Scene {
       const d = Math.hypot(dx, dy);
       if (d <= 6 + this.enemyExtra(sh.t)) {
         gone();
-        this.petHit(sh.t, sh.pow, sh.mult, 30);
+        this.petHit(sh.t, sh.pow, sh.mult, 30, sh.crit);
         continue;
       }
       const step = Math.min(d, PET_SHOT_SPEED * dt);
@@ -1070,6 +1046,8 @@ export class FieldScene extends Phaser.Scene {
    */
   private updatePets(dt: number): void {
     const e = ear();
+    // 倒れている仲間は出さない（v0.2.14。読み込んだときなど）
+    if (e.petsOut.some((k) => this.compOf(k)?.down)) e.petsOut = e.petsOut.filter((k) => !this.compOf(k)?.down);
     const outList = e.party.filter((k) => e.petsOut.includes(k));
     // しまった仲間の絵を消す・出した仲間の絵を出す
     for (const p of [...this.pets.values()]) if (!outList.includes(p.kind)) this.removePet(p);
@@ -1139,12 +1117,17 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
-  /** 仲間の攻撃。仲間の強さ×倍率を、割合の計算に入れる。必ず当たる */
+  /**
+   * 仲間の攻撃。必ず当たる。
+   * 攻撃力は能力値から（近距離・まわり全体は力、遠距離は魔力。v0.2.14 BB2）。間隔は攻撃の速さで短くなる
+   */
   private petAttack(p: Pet, t: Sprite): void {
     const b = PET_BEHAVIOR[p.kind];
-    p.cd = b.interval;
-    const c = ear().companions.find((v) => v.kind === p.kind);
-    const pow = petPower(c?.level ?? 1);
+    const c = this.compOf(p.kind);
+    const d = c ? petDerivedOf(c) : null;
+    p.cd = attackInterval(b.interval, d?.aspdMul ?? 1);
+    const pow = d?.atk ?? petPower(1);
+    const crit = d?.crit ?? 0;
     if (b.aoe) {
       // 不動：圧の波（範囲の全員）
       const g = this.add.graphics().setDepth(9998).setPosition(p.ax, p.ay);
@@ -1152,7 +1135,7 @@ export class FieldScene extends Phaser.Scene {
       g.strokeCircle(0, 0, 6);
       this.tweens.add({ targets: g, scale: b.range / 6, alpha: 0, duration: 380, onComplete: () => g.destroy() });
       for (const s of this.targets()) {
-        if (Math.hypot(s.x - p.ax, s.y - p.ay) - this.enemyExtra(s) <= b.range) this.petHit(s, pow, b.mult, 0);
+        if (Math.hypot(s.x - p.ax, s.y - p.ay) - this.enemyExtra(s) <= b.range) this.petHit(s, pow, b.mult, 0, crit);
       }
       return;
     }
@@ -1162,15 +1145,15 @@ export class FieldScene extends Phaser.Scene {
       const glow = this.add.circle(p.s.x, p.s.y - 4, 5, color === 0x2a2a34 ? 0xffffff : color, 0.3).setDepth(9998);
       const dot = this.add.circle(p.s.x, p.s.y - 4, 3, color).setDepth(9999);
       if (color === 0x2a2a34) dot.setStrokeStyle(1, 0xffffff);
-      this.petShots.push({ dot, glow, t, pow, mult: b.mult, life: 1.5, trailT: 0, color });
+      this.petShots.push({ dot, glow, t, pow, mult: b.mult, crit, life: 1.5, trailT: 0, color });
       return;
     }
     // 体当たり：小さく跳ねて当たる
     this.tweens.add({ targets: p.s, scaleX: 1.25, scaleY: 0.8, duration: 70, yoyo: true });
-    this.petHit(t, pow, b.mult, 50);
+    this.petHit(t, pow, b.mult, 50, crit);
   }
 
-  private petHit(s: Sprite, pow: number, mult: number, push: number): void {
+  private petHit(s: Sprite, pow: number, mult: number, push: number, critRate = 0): void {
     // 粒が届く前に倒れた敵（消えた敵）には当たらない
     if (!s.active || !s.scene) return;
     const st = s.getData('st') as EnemyState | undefined;
@@ -1181,11 +1164,11 @@ export class FieldScene extends Phaser.Scene {
       atk: pow,
       weaponMult: mult * (vuln ? BULGE.vulnMult : 1) * (st.incisedT > 0 ? INCISED_MULT : 1),
       typeMult: 1,
-      critRate: 0,
+      critRate, // 運で会心（v0.2.14 BB2）
       targetDef: isBoss ? bulgeDefense(this.gauge, vuln) : st.def.def,
       rng: Math.random,
     });
-    this.applyHit(s, r.amount, false, '#8fe08f', push);
+    this.applyHit(s, r.amount, r.crit, '#8fe08f', push);
   }
 
   // ---------------- 魔法（v0.2.5：設計レビュー37） ----------------
@@ -1510,7 +1493,8 @@ export class FieldScene extends Phaser.Scene {
         }
         for (const p of this.pets.values()) {
           if (Phaser.Math.Distance.Between(spore.x, spore.y, p.s.x, p.s.y) < 7) {
-            this.hurtPet(p, st.def.atk * NIGER_SPORE_MUL);
+            const pc = this.compOf(p.kind);
+            if (pc) this.hurtPet(p, petSpecialDamage(pc, st.def.atk * NIGER_SPORE_MUL));
             spore.destroy();
             return;
           }
@@ -1596,6 +1580,12 @@ export class FieldScene extends Phaser.Scene {
     this.clearPlugSummons();
     // 素材を多めに（耳垢のかたまり）
     for (let i = 0; i < 2; i++) this.gainMaterial('m_cerumen', s.x + (i ? 10 : -10), s.y + 8);
+    // まれに目覚めの鈴・鍛錬の書（v0.2.14 設計レビュー54。確率は仮）
+    const rare = (id: string) => {
+      if (gainItem(id, 1) > 0) bus.emit('toast', { text: `${ITEMS[id].name}を手に入れた！`, kind: 'good' });
+    };
+    if (Math.random() < 0.1 * derived().dropMul) rare('i_pet_bell');
+    if (Math.random() < 0.1 * derived().dropMul) rare(`i_book_${STAT_KEYS[Math.floor(Math.random() * STAT_KEYS.length)]}`);
     const e = ear();
     if (e.flags.plugDefeated) return;
     e.flags.plugDefeated = true;
@@ -2006,7 +1996,8 @@ export class FieldScene extends Phaser.Scene {
         if (w.petHit?.has(p.kind)) continue;
         if (waveHits(w.r, Math.hypot(p.s.x - BOSS_X, p.s.y - BOSS_Y))) {
           (w.petHit ??= new Set()).add(p.kind);
-          this.hurtPet(p, BULGE.waveAtk);
+          const pc = this.compOf(p.kind);
+          if (pc) this.hurtPet(p, petSpecialDamage(pc, BULGE.waveAtk));
         }
       }
       if (w.r > BULGE.waveMaxR) {
@@ -2293,7 +2284,6 @@ export class FieldScene extends Phaser.Scene {
       }
     } else if (at(this.mapData.caveExit)) {
       go(this.mapData.caveReturn);
-      this.healAllPets(); // 洞窟を出ると仲間の体力が戻る（v0.2.13）
     }
   }
 

@@ -28,7 +28,8 @@ export function initHud(): void {
       bar.hidden = !v || (r >= 1 && v.down === 0);
       (bar.firstElementChild as HTMLElement).style.width = `${Math.round(r * 100)}%`;
       b.classList.toggle('down', !!v && v.down > 0);
-      if (v && v.down > 0) b.querySelector('b')!.textContent = `休${v.down}`;
+      // 倒れた仲間は「倒」（集落か目覚めの鈴で復活。v0.2.14）
+      if (v && v.down > 0) b.querySelector('b')!.textContent = '倒';
     });
   });
   bus.on('levelUp', ({ level }) => {

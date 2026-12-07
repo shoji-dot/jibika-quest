@@ -11,6 +11,7 @@ import { emptySlots, type SpellId } from './magic';
 import { recruit, type Companion, type CompanionKind } from './companions';
 import type { AccLevel } from './equipment';
 import { emptyQuestLog, type QuestLog } from './quests';
+import { ensurePetStats } from './petStats';
 
 export const SCHEMA_VERSION = 1;
 export const SAVE_CODE_PREFIX = 'JQ1';
@@ -180,6 +181,7 @@ export function migrate(raw: unknown): SaveData {
   ear.sp ??= 20; // v0.2.5 で追加
   ear.magicSlots ??= emptySlots();
   ear.companions ??= []; // v0.2.6 で追加
+  for (const c of ear.companions) ensurePetStats(c); // v0.2.14：仲間の能力値（今のレベルまでの伸びを入れる）
   ear.party ??= [];
   ear.petsOut ??= [...ear.party]; // v0.2.7 で追加：これまで連れていた仲間は出している扱い
   // すでに膨隆の主を倒したセーブには、膨隆の主の仲間を加える（設計レビュー39 2-1）

@@ -134,11 +134,22 @@ export interface ItemDef {
   heal?: number; // 回復量（fullHeal なら全回復）
   fullHeal?: boolean;
   price?: number; // 医療材料室での値段（研究費）
+  pet?: 'snack' | 'bell' | 'book'; // 仲間に使う道具（v0.2.14）
 }
 
 export const ITEMS: Record<string, ItemDef> = {
   i_onigiri: { id: 'i_onigiri', name: '当直のおにぎり', desc: 'HPを30回復する。当直室の定番', heal: 30, price: 15 },
   i_onigiri_plus: { id: 'i_onigiri_plus', name: '当直のおにぎり（上）', desc: 'HPを全回復する。具だくさん（薬剤部の調合師と交換）', fullHeal: true },
+  // 仲間の道具（v0.2.14 設計レビュー54）。薬と混同しないよう、薬ではない名前にしている
+  i_pet_snack: { id: 'i_pet_snack', name: '仲間のおやつ', desc: '連れている仲間（倒れていない）全員の体力が、最大の半分戻る', price: 40, pet: 'snack' },
+  i_pet_bell: { id: 'i_pet_bell', name: '目覚めの鈴', desc: '倒れた仲間1匹を復活させる（体力は全部）。とても高価', price: 600, pet: 'bell' },
+  i_book_vit: { id: 'i_book_vit', name: '鍛錬の書（体力）', desc: '選んだ仲間の体力＋1（ずっと）', pet: 'book' },
+  i_book_str: { id: 'i_book_str', name: '鍛錬の書（攻撃力）', desc: '選んだ仲間の攻撃力＋1（ずっと）', pet: 'book' },
+  i_book_aspd: { id: 'i_book_aspd', name: '鍛錬の書（攻撃速度）', desc: '選んだ仲間の攻撃速度＋1（ずっと）', pet: 'book' },
+  i_book_mag: { id: 'i_book_mag', name: '鍛錬の書（処置力）', desc: '選んだ仲間の処置力＋1（ずっと。遠距離の仲間の威力が上がる）', pet: 'book' },
+  i_book_def: { id: 'i_book_def', name: '鍛錬の書（防御）', desc: '選んだ仲間の防御＋1（ずっと）', pet: 'book' },
+  i_book_res: { id: 'i_book_res', name: '鍛錬の書（抵抗力）', desc: '選んだ仲間の抵抗力＋1（ずっと）', pet: 'book' },
+  i_book_luk: { id: 'i_book_luk', name: '鍛錬の書（幸運）', desc: '選んだ仲間の幸運＋1（ずっと）', pet: 'book' },
 };
 
 /** 耳垢の塊（敵ではなく除去対象）。耳垢は本来、外耳道を守る生理的なもの */

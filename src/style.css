@@ -289,3 +289,7 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
 .btn-wide { width: 100%; padding: 12px; border-radius: 10px; font-size: 15px; margin-top: 6px; }
 /* 狭い画面でボタンの文字が縦に折れないように（v0.2.9） */
 #menu .row .mini { white-space: nowrap; flex: none; }
+
+/* v0.2.14：仲間に使う道具のボタンを折り返す */
+#menu .row.wrap { flex-wrap: wrap; gap: 4px; }
+#menu .pet-stats { font-size: 11px; opacity: 0.85; }

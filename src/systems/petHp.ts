@@ -1,31 +1,74 @@
-// 仲間の体力（v0.2.13：設計レビュー51 Z2）。Phaser に依存しない純粋ロジック。数値はすべて仮。
-import { PET_BEHAVIOR, type CompanionKind } from './companions';
+// 仲間の体力（v0.2.13：設計レビュー51 Z2／v0.2.14：設計レビュー54 BB1）。Phaser に依存しない純粋ロジック。数値はすべて仮。
+import { contactDamage } from './combat';
+import { PET_BEHAVIOR, type Companion, type CompanionKind } from './companions';
+import { petDerivedOf } from './petStats';
 
 export const PET_HP = {
-  base: 20,
-  perLevel: 6,
-  fixedMul: 1.5, // 動かない仲間は丈夫（演出）
-  guardMul: 1.3, // 護衛の仲間も丈夫（演出）
   invuln: 0.8, // 受けたあと続けて受けない秒数
-  downSec: 30, // 倒れたあと呼び出せない秒数
-  restFullSec: 10, // しまっている間、何秒で全部戻るか
+  snackRate: 0.5, // 仲間のおやつで戻る割合
 } as const;
 
-/** 仲間の最大体力 */
-export function petMaxHp(kind: CompanionKind, level: number): number {
-  const style = PET_BEHAVIOR[kind].style;
-  const mul = style === 'fixed' ? PET_HP.fixedMul : style === 'guard' ? PET_HP.guardMul : 1;
-  return Math.round((PET_HP.base + PET_HP.perLevel * Math.max(1, level)) * mul);
+/** 仲間の最大体力（能力値から。v0.2.14） */
+export function petMaxHpOf(c: Companion): number {
+  return petDerivedOf(c).maxHp;
 }
 
-/** 仲間が受けるダメージ：敵の攻撃力 − 仲間のレベル（最低1） */
-export function petDamage(atk: number, level: number): number {
-  return Math.max(1, Math.round(atk - Math.max(1, level)));
+/** 今の体力（保存していなければ全部） */
+export function petHpOf(c: Companion): number {
+  if (c.down) return 0;
+  return Math.min(petMaxHpOf(c), c.hp ?? petMaxHpOf(c));
 }
 
-/** しまっている間の回復（1秒あたり） */
-export function petRestRegen(maxHp: number): number {
-  return maxHp / PET_HP.restFullSec;
+/** 触れたときに受けるダメージ（主人公と同じ式：防御で減る） */
+export function petContactDamage(c: Companion, enemyAtk: number): number {
+  return contactDamage(enemyAtk, petDerivedOf(c).def);
+}
+
+/** 胞子・圧の波で受けるダメージ（抵抗で減る） */
+export function petSpecialDamage(c: Companion, atk: number): number {
+  return contactDamage(atk, petDerivedOf(c).res);
+}
+
+/** ダメージを受ける。倒れたら true */
+export function hurtCompanion(c: Companion, dmg: number): boolean {
+  const hp = Math.max(0, petHpOf(c) - dmg);
+  c.hp = hp;
+  if (hp <= 0) c.down = true;
+  return hp <= 0;
+}
+
+/** 集落に戻ったとき：体力を全部戻し、倒れた仲間も復活する。何か戻ったら true */
+export function restoreAll(list: Companion[]): boolean {
+  let changed = false;
+  for (const c of list) {
+    if (c.down || (c.hp !== undefined && c.hp < petMaxHpOf(c))) changed = true;
+    c.down = false;
+    c.hp = undefined;
+  }
+  return changed;
+}
+
+/** 仲間のおやつ：倒れていない仲間の体力を最大の半分ずつ戻す。戻せた仲間の数を返す */
+export function feedSnack(list: Companion[], party: readonly CompanionKind[]): number {
+  let n = 0;
+  for (const c of list) {
+    if (!party.includes(c.kind) || c.down) continue;
+    const max = petMaxHpOf(c);
+    const hp = petHpOf(c);
+    if (hp >= max) continue;
+    c.hp = Math.min(max, hp + Math.ceil(max * PET_HP.snackRate));
+    if (c.hp >= max) c.hp = undefined;
+    n++;
+  }
+  return n;
+}
+
+/** 目覚めの鈴：倒れた仲間1匹を復活させる（体力は全部） */
+export function ringBell(c: Companion): boolean {
+  if (!c.down) return false;
+  c.down = false;
+  c.hp = undefined;
+  return true;
 }
 
 /** 敵が追いかける相手：見える範囲で一番近い相手の番号（いなければ -1） */

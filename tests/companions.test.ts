@@ -98,7 +98,7 @@ describe('絵とセーブ', () => {
     delete d.apps.ear.party;
     d.apps.ear.flags.bulgeDefeated = true;
     const m = migrate(d);
-    expect(m.apps.ear.companions).toEqual([{ kind: 'bulge', level: 1, exp: 0 }]);
+    expect(m.apps.ear.companions).toEqual([{ kind: 'bulge', level: 1, exp: 0, stats: { vit: 0, str: 0, aspd: 0, mag: 0, def: 0, res: 0, luk: 0 } }]); // v0.2.14：能力値つき
     expect(m.apps.ear.party).toEqual(['bulge']);
     expect(m.apps.ear.flags.bulgePetNotice).toBe(true);
     // 2回読み込んでも増えない

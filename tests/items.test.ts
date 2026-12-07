@@ -5,8 +5,8 @@ import { EXCHANGES, TRADERS } from '../src/data/materials';
 import { exchangeBlock } from '../src/systems/exchange';
 
 describe('持てる数', () => {
-  it('おにぎり5個・おにぎり（上）2個。当直カバン1つで＋3', () => {
-    expect(ITEM_CAP).toEqual({ i_onigiri: 5, i_onigiri_plus: 2 });
+  it('おにぎり5個・おにぎり（上）2個。当直カバン1つで＋3（v0.2.14：仲間のおやつ5・目覚めの鈴1を追加）', () => {
+    expect(ITEM_CAP).toEqual({ i_onigiri: 5, i_onigiri_plus: 2, i_pet_snack: 5, i_pet_bell: 1 });
     expect(BAG_BONUS).toBe(3);
     expect(itemCap('i_onigiri', 0)).toBe(5);
     expect(itemCap('i_onigiri', 1)).toBe(8);

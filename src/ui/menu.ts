@@ -8,14 +8,15 @@ import { accExpToNext, accMul, ACC_LV_MAX, ARMOR_PLUS_MAT, armorPlusDef, buyGear
 import { equipmentLight, lightRadius } from '../systems/lighting';
 import { allocate, attackInterval, resetAllocation, expToNext, LEVEL_CAP, STAT_KEYS, STAT_LABELS } from '../systems/progression';
 import { decodeSaveCode, encodeSaveCode } from '../systems/save';
-import { bus, derived, ear, gainItem, itemCapOf, itemRoomOf, petStowedRate, store } from '../game/store';
+import { addItem, bus, derived, ear, gainItem, itemCapOf, itemCount, itemRoomOf, petStowedRate, store } from '../game/store';
 import { writeSave } from '../game/storage';
 import { toast } from './hud';
-import { COMPANION_KINDS, COMPANIONS, companionBonus, companionPoints, PARTY_SIZE, PET_BEHAVIOR, petPower, toggleParty, type CompanionKind } from '../systems/companions';
+import { COMPANION_KINDS, COMPANIONS, companionBonus, companionPoints, PARTY_SIZE, PET_BEHAVIOR, toggleParty, type CompanionKind } from '../systems/companions';
 import { companionIconURL } from '../art/companionArt';
 import { bindBoard, boardBody, questTabBody, resetBoard } from './board';
 import { learnSpell, setSlot, SLOT_COUNT, SPELL_IDS, SPELLS, spRegen, type SpellId } from '../systems/magic';
-import { petMaxHp, petTypeLabel } from '../systems/petHp';
+import { feedSnack, petHpOf, petMaxHpOf, petTypeLabel, ringBell } from '../systems/petHp';
+import { bookStat, ensurePetStats, isRanged, petDerivedOf, useBook } from '../systems/petStats';
 
 type Tab = 'status' | 'equip' | 'magic' | 'party' | 'quest' | 'items' | 'save' | 'settings';
 const TABS: [Tab, string][] = [
@@ -223,7 +224,9 @@ function body(): string {
             <button class="mini" data-party="${kind}" ${!on && e.party.length >= PARTY_SIZE ? 'disabled' : ''}>${on ? '外す' : '連れて行く'}</button></div>
           <p>Lv${c.level}（経験値 ${fmtNum(c.exp)} / ${need}）</p>
           <p>得意：${STAT_LABELS[def.stat].name}　連れていると ＋${companionPoints(c.level)}${on && !e.petsOut.includes(kind) ? '（しまっている間は減る）' : ''}</p>
-          <p>戦い方：${esc(petTypeLabel(kind))}／${esc(PET_BEHAVIOR[kind].styleName)}　強さ ${petPower(c.level)}　体力 ${petMaxHp(kind, c.level)}</p>
+          <p>戦い方：${esc(petTypeLabel(kind))}／${esc(PET_BEHAVIOR[kind].styleName)}</p>
+          <p>${c.down ? '<b class="warn">倒れている</b>　' : ''}体力 ${fmtNum(petHpOf(c))} / ${fmtNum(petMaxHpOf(c))}　攻撃 ${fmtNum(petDerivedOf(c).atk)}（${isRanged(kind) ? STAT_LABELS.mag.name : STAT_LABELS.str.name}で決まる）</p>
+          <p class="pet-stats">${STAT_KEYS.map((k) => `${STAT_LABELS[k].name} ${ensurePetStats(c)[k]}`).join('　')}</p>
         </div>`;
       }).join('');
       return `<div class="card">
@@ -240,8 +243,16 @@ function body(): string {
       const items = list.length === 0 ? '<div class="card"><p>道具を持っていない。</p></div>' : list.map((i) => {
         const it = ITEMS[i.id];
         const cap = itemCapOf(i.id);
-        return `<div class="card"><div class="row"><b>${esc(it?.name ?? i.id)}</b><span>×${i.n}${cap < Infinity ? `／${cap}` : ''}</span><span class="spacer"></span>
-          <button class="mini" data-use="${i.id}">使う</button></div><p>${esc(it?.desc ?? '')}</p></div>`;
+        // 仲間に使う道具（v0.2.14 設計レビュー54）：対象の仲間ごとにボタン
+        let btns = `<button class="mini" data-use="${i.id}">使う</button>`;
+        if (it?.pet === 'snack') btns = `<button class="mini" data-pet-use="${i.id}">使う</button>`;
+        else if (it?.pet) {
+          const targets = e.companions.filter((c) => (it.pet === 'bell' ? c.down : e.party.includes(c.kind)));
+          btns = targets.length === 0 ? `<span class="note">${it.pet === 'bell' ? '倒れた仲間はいない' : '連れている仲間に使えます'}</span>`
+            : targets.map((c) => `<button class="mini" data-pet-use="${i.id}:${c.kind}">${esc(COMPANIONS[c.kind].name.replace(/^(おだやかな|やわらいだ)/, ''))}</button>`).join('');
+        }
+        return `<div class="card"><div class="row"><b>${esc(it?.name ?? i.id)}</b><span>×${i.n}${cap < Infinity ? `／${cap}` : ''}</span><span class="spacer"></span></div>
+          <div class="row wrap">${btns}</div><p>${esc(it?.desc ?? '')}</p></div>`;
       }).join('');
       // 素材（設計レビュー31）
       const mats = Object.values(MATERIALS).filter((m) => (e.materials[m.id] ?? 0) > 0);
@@ -343,6 +354,36 @@ function bind(el: HTMLElement): void {
       setSlot(ear().magicSlots, Number(b.dataset.slot), b.dataset.spell as SpellId);
       render();
       bus.emit('hud');
+    }),
+  );
+  // 仲間に使う道具（v0.2.14）
+  el.querySelectorAll<HTMLButtonElement>('[data-pet-use]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const [id, kind] = b.dataset.petUse!.split(':');
+      const e = ear();
+      if (itemCount(id) <= 0) return;
+      const c = kind ? e.companions.find((v) => v.kind === kind) : undefined;
+      let used = false;
+      let msg = '';
+      if (ITEMS[id].pet === 'snack') {
+        const n = feedSnack(e.companions, e.party);
+        used = n > 0;
+        msg = used ? `仲間${n}匹の体力が戻った` : '体力の減った仲間がいない';
+      } else if (ITEMS[id].pet === 'bell' && c) {
+        used = ringBell(c);
+        msg = used ? `${COMPANIONS[c.kind].name}が目を覚ました！` : '倒れていない';
+      } else if (ITEMS[id].pet === 'book' && c) {
+        const k = bookStat(id);
+        if (k) {
+          useBook(c, k);
+          used = true;
+          msg = `${COMPANIONS[c.kind].name}の${STAT_LABELS[k].name}が上がった（${ensurePetStats(c)[k]}）`;
+        }
+      }
+      if (used) addItem(id, -1);
+      toast(msg, used ? 'good' : 'warn');
+      bus.emit('hud');
+      render();
     }),
   );
   el.querySelectorAll<HTMLButtonElement>('[data-use]').forEach((b) =>

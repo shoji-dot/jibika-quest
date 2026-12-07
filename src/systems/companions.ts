@@ -1,7 +1,8 @@
 // 仲間（v0.2.6：設計レビュー39 第2部）。Phaser に依存しない純粋ロジック。数値はすべて仮。
 // 病の精が仲間になるのはゲームの演出で、病原体や病気が人の役に立つという意味ではない。
 
-import { expToNext, LEVEL_CAP, type StatKey } from './progression';
+import { expToNext, LEVEL_CAP, type StatKey, type Stats } from './progression';
+import { addGrowth, ensurePetStats, zeroStats } from './petStats';
 
 export type CompanionKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge' | 'aeru' | 'staph' | 'niger' | 'plug';
 
@@ -105,6 +106,9 @@ export interface Companion {
   kind: CompanionKind;
   level: number;
   exp: number;
+  stats?: Stats; // 仲間の能力値（v0.2.14 設計レビュー54 BB2。ないときは今のレベルまでの伸びを入れる）
+  hp?: number; // 今の体力（v0.2.14 BB1。ないときは全部）
+  down?: boolean; // 倒れている（集落か目覚めの鈴で復活）
 }
 
 export function isCompanionKind(k: string): k is CompanionKind {
@@ -122,7 +126,7 @@ export function recruitChance(dropMul: number): number {
  */
 export function recruit(list: Companion[], party: CompanionKind[], kind: CompanionKind, out?: CompanionKind[]): boolean {
   if (list.some((c) => c.kind === kind)) return false;
-  list.push({ kind, level: 1, exp: 0 });
+  list.push({ kind, level: 1, exp: 0, stats: zeroStats() });
   if (party.length < PARTY_SIZE) {
     party.push(kind);
     if (out && !out.includes(kind)) out.push(kind); // 枠に入ったらすぐ出す
@@ -172,9 +176,11 @@ export function giveCompanionExp(
     // しまっている仲間は割合だけ（切り捨て、最低1）
     c.exp += out.includes(c.kind) ? amount : Math.max(1, Math.floor(amount * rate));
     let gained = false;
+    ensurePetStats(c);
     while (c.level < LEVEL_CAP && c.exp >= expToNext(c.level)) {
       c.exp -= expToNext(c.level);
       c.level++;
+      addGrowth(c.stats!, c.kind, 1); // レベルごとに自動で3ポイント（v0.2.14）
       gained = true;
     }
     if (c.level >= LEVEL_CAP) c.exp = 0;
