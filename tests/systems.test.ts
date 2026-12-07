@@ -34,7 +34,7 @@ describe('成長：レベルアップ', () => {
   });
   it('上限を超えない・上限では経験値0', () => {
     const p = fresh();
-    addExp(p, 1_000_000);
+    addExp(p, 1e9); // v0.3.0：上限100（合計で約4,000万）
     expect(p.level).toBe(LEVEL_CAP);
     expect(p.exp).toBe(0);
     expect(addExp(p, 100)).toBe(0);

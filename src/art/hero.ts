@@ -165,18 +165,49 @@ export const WEAPON_OVERLAYS: Record<string, Record<Dir, [number, number, string
   },
 };
 
-/** 体の絵に武器の重ね絵を合成した行データを返す（weaponId が null なら武器なし） */
-export function composeHero(frame: HeroFrame, weaponId: string | null): string[] {
+/**
+ * クラスごとの色（v0.3.0：設計レビュー52 AA2）。体の絵の色だけを差し替える。
+ * R・r：白衣の縁取り、Y・y：帯と名札、w：白衣。開業医は派手な色の白衣とサングラス（ポップ・パリピの演出）
+ */
+export const HERO_CLASS_PALETTE: Record<string, Partial<Record<string, string>>> = {
+  resident: {},
+  specialist: { R: '#2f5a9a', r: '#4f86d0' },
+  assistant: { R: '#2f7a50', r: '#4fae78', y: '#ffffff' },
+  lecturer: { R: '#5a3a90', r: '#8a66c8', y: '#ffe9a0' },
+  associate: { R: '#1f2a50', r: '#3a4a80', Y: '#c0c8d8' },
+  professor: { R: '#1a2030', r: '#30384a', Y: '#f0c040', y: '#ffe066' },
+  practitioner: { w: '#6fe0d0', R: '#ff4fa0', r: '#ffd23a', Y: '#ff8a2a', y: '#ffffff', K: '#101018', L: '#7fd8ff' },
+};
+export const HERO_CLASS_IDS = Object.keys(HERO_CLASS_PALETTE);
+
+/** クラスの色をかけた色の表 */
+export function heroPalette(classId = 'resident'): Record<string, string> {
+  return { ...HERO_PALETTE, ...(HERO_CLASS_PALETTE[classId] ?? {}) } as Record<string, string>;
+}
+
+/** 体の絵に武器の重ね絵を合成した行データを返す（weaponId が null なら武器なし）。開業医はサングラスをかける */
+export function composeHero(frame: HeroFrame, weaponId: string | null, classId = 'resident'): string[] {
   const rows = HERO_BASE[frame].map((r) => [...r]);
   if (weaponId) {
     const dir = frame.slice(0, -1) as Dir;
     const ov = WEAPON_OVERLAYS[weaponId]?.[dir] ?? [];
     for (const [x, y, c] of ov) rows[y][x] = c;
   }
+  if (classId === 'practitioner') {
+    // 目の行：目の両側までを黒いレンズに（光る点つき）
+    for (const r of rows) {
+      const first = r.indexOf('e');
+      if (first < 0) continue;
+      const last = r.lastIndexOf('e');
+      for (let x = Math.max(0, first - 1); x <= Math.min(r.length - 1, last + 1); x++) if (r[x] !== 'k') r[x] = 'K';
+      r[first] = 'L';
+    }
+  }
   return rows.map((r) => r.join(''));
 }
 
-/** テクスチャ名：武器なしは hero_<frame>、武器ありは hero_<frame>_<weaponId> */
-export function heroTextureKey(frame: HeroFrame, weaponId: string | null): string {
-  return weaponId ? `hero_${frame}_${weaponId}` : `hero_${frame}`;
+/** テクスチャ名：武器なしは hero_<frame>、武器ありは hero_<frame>_<weaponId>。研修医以外はクラスを後ろにつける */
+export function heroTextureKey(frame: HeroFrame, weaponId: string | null, classId = 'resident'): string {
+  const base = weaponId ? `hero_${frame}_${weaponId}` : `hero_${frame}`;
+  return classId === 'resident' ? base : `${base}_${classId}`;
 }

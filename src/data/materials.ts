@@ -52,8 +52,9 @@ export const EXCHANGES: ExchangeDef[] = [
     cost: { mats: { m_heat: 5, m_shell: 5, m_feather: 5, m_grain: 5 }, money: 50 }, gain: { kind: 'statPoint' }, limit: 5,
   },
   {
-    id: 'x_review', name: '振り返りノート', desc: '能力値をすべてポイントに戻して振り直す',
-    cost: { mats: { m_cerumen: 10 }, money: 30 }, gain: { kind: 'respec' },
+    // v0.3.0：その場で振り直す代わりに、振り直しの道具「白紙の研修計画書」を1枚もらう（値段は同じ）
+    id: 'x_review', name: '振り返りノート', desc: '道具「白紙の研修計画書」（能力値の振り直し）を1枚',
+    cost: { mats: { m_cerumen: 10 }, money: 30 }, gain: { kind: 'item', id: 'i_plan' },
   },
   {
     id: 'x_abstracts', name: '学会の抄録集', desc: '10分間、経験値1.5倍',

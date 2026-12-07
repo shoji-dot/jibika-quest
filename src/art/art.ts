@@ -1,7 +1,7 @@
 // ドット絵・タイルをコードで描いて Phaser のテクスチャとして登録する
 import type Phaser from 'phaser';
 import { SPRITES, expandRows } from './sprites';
-import { HERO_FRAMES, HERO_H, HERO_PALETTE, HERO_W, composeHero, heroTextureKey } from './hero';
+import { HERO_CLASS_IDS, HERO_FRAMES, HERO_H, HERO_W, composeHero, heroPalette, heroTextureKey } from './hero';
 import { WEAPONS } from '../data/gameData';
 import { TILE } from '../data/map';
 
@@ -237,11 +237,14 @@ export function registerArt(scene: Phaser.Scene): void {
     scene.textures.addCanvas(key, c);
   }
   // 主人公（16×24）：武器なし＋武器ごとの合成画像
-  for (const weaponId of [null, ...Object.keys(WEAPONS)]) {
-    for (const frame of HERO_FRAMES) {
-      const [c, ctx] = makeCanvas(HERO_W, HERO_H);
-      drawRows(ctx, composeHero(frame, weaponId), HERO_PALETTE);
-      scene.textures.addCanvas(heroTextureKey(frame, weaponId), c);
+  // クラスごとの色（v0.3.0）
+  for (const classId of HERO_CLASS_IDS) {
+    for (const weaponId of [null, ...Object.keys(WEAPONS)]) {
+      for (const frame of HERO_FRAMES) {
+        const [c, ctx] = makeCanvas(HERO_W, HERO_H);
+        drawRows(ctx, composeHero(frame, weaponId, classId), heroPalette(classId));
+        scene.textures.addCanvas(heroTextureKey(frame, weaponId, classId), c);
+      }
     }
   }
   const [tc, tctx] = makeCanvas(TILE * TILE_PAINTERS.length, TILE);

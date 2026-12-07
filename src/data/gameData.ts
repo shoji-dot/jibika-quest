@@ -135,6 +135,7 @@ export interface ItemDef {
   fullHeal?: boolean;
   price?: number; // 医療材料室での値段（研究費）
   pet?: 'snack' | 'bell' | 'book'; // 仲間に使う道具（v0.2.14）
+  special?: 'respec'; // 特別な道具（v0.3.0：振り直し）
 }
 
 export const ITEMS: Record<string, ItemDef> = {
@@ -149,6 +150,8 @@ export const ITEMS: Record<string, ItemDef> = {
   i_book_mag: { id: 'i_book_mag', name: '鍛錬の書（処置力）', desc: '選んだ仲間の処置力＋1（ずっと。遠距離の仲間の威力が上がる）', pet: 'book' },
   i_book_def: { id: 'i_book_def', name: '鍛錬の書（防御）', desc: '選んだ仲間の防御＋1（ずっと）', pet: 'book' },
   i_book_res: { id: 'i_book_res', name: '鍛錬の書（抵抗力）', desc: '選んだ仲間の抵抗力＋1（ずっと）', pet: 'book' },
+  // v0.3.0（設計レビュー52 AA1 改訂）：振り直しの道具。転生のたびに1枚もらえる。振り返りノートの交換でも手に入る
+  i_plan: { id: 'i_plan', name: '白紙の研修計画書', desc: '振った能力値をすべてポイントに戻して、最初から振り直せる', special: 'respec' },
   i_book_luk: { id: 'i_book_luk', name: '鍛錬の書（幸運）', desc: '選んだ仲間の幸運＋1（ずっと）', pet: 'book' },
 };
 

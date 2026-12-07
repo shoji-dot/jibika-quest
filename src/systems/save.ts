@@ -67,6 +67,7 @@ export interface SaveData {
     name: string;
     titles: string[];
     proficiency: Proficiency;
+    rebirths: number; // 転生の回数（v0.3.0。クラスはここから決まる。シリーズ共通）
   };
   apps: {
     ear: EarAppData;
@@ -93,6 +94,7 @@ export function createNewSave(name: string, playerId: string, now: Date): SaveDa
       name: normalizeName(name),
       titles: ['新人医師'],
       proficiency: { anatomy: 0, disease: 0, diagnosis: 0, surgery: 0, instrument: 0, judgement: 0 },
+      rebirths: 0,
     },
     apps: {
       ear: {
@@ -157,6 +159,7 @@ export function migrate(raw: unknown): SaveData {
     throw new Error('新しい版のセーブデータです。ゲームを更新してください');
   }
   // v1 → 現行：欠けている任意項目を補う（前方互換）
+  d.series.rebirths ??= 0; // v0.3.0
   const ear = d.apps.ear;
   ear.ownedWeapons ??= ['w_pick', 'w_suction'];
   ear.areasVisited ??= [];

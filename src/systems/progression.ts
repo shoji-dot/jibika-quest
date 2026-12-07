@@ -33,8 +33,20 @@ export const SPEED_MAX_MUL = 1.6; // 移動速度の上限（基本の1.6倍）
 
 export type Stats = Record<StatKey, number>;
 
-export const LEVEL_CAP = 10;
+// v0.3.0（設計レビュー52 AA1 改訂・承認）：上限は第1章から100。Lv100 で転生できる
+export const LEVEL_CAP = 100;
 export const POINTS_PER_LEVEL = 3;
+/** Lv10 から1レベルごとに必要な経験値が何倍ずつ重くなるか */
+export const EXP_GROWTH = 1.06;
+/** 転生1回ごとに必要な経験値が何倍になるか */
+export const EXP_REBIRTH_MUL = 3;
+/** 転生回数ごとに、レベルアップでもらえるポイントが増える数 */
+export const POINTS_PER_REBIRTH = 2;
+
+/** レベルアップでもらえるポイント：3＋2×転生回数 */
+export function pointsPerLevel(rebirths = 0): number {
+  return POINTS_PER_LEVEL + POINTS_PER_REBIRTH * rebirths;
+}
 
 export interface ProgressState {
   level: number;
@@ -48,23 +60,30 @@ export function emptyStats(): Stats {
 }
 
 /** 次のレベルまでに必要な経験値：floor(10 × L^1.6) */
-export function expToNext(level: number): number {
+/**
+ * 次のレベルまでの経験値。
+ * Lv1〜9 は 10×レベルの1.6乗（すぐ上がる）。Lv10 からは1レベルごとに1.06倍ずつ重くなる。転生ごとに3倍。
+ * 仲間は rebirths を渡さない（転生の3倍は主人公だけ）
+ */
+export function expToNext(level: number, rebirths = 0): number {
   if (level >= LEVEL_CAP) return Infinity;
-  return Math.floor(10 * Math.pow(level, 1.6));
+  let n = 10 * Math.pow(level, 1.6);
+  if (level >= 10) n *= Math.pow(EXP_GROWTH, level - 9);
+  return Math.floor(n * Math.pow(EXP_REBIRTH_MUL, rebirths));
 }
 
 /**
  * 経験値を加算し、レベルアップを処理する。
  * @returns 上がったレベル数
  */
-export function addExp(p: ProgressState, amount: number): number {
+export function addExp(p: ProgressState, amount: number, rebirths = 0): number {
   if (amount <= 0 || p.level >= LEVEL_CAP) return 0;
   p.exp += Math.floor(amount);
   let gained = 0;
-  while (p.level < LEVEL_CAP && p.exp >= expToNext(p.level)) {
-    p.exp -= expToNext(p.level);
+  while (p.level < LEVEL_CAP && p.exp >= expToNext(p.level, rebirths)) {
+    p.exp -= expToNext(p.level, rebirths);
     p.level += 1;
-    p.statPoints += POINTS_PER_LEVEL;
+    p.statPoints += pointsPerLevel(rebirths);
     gained += 1;
   }
   if (p.level >= LEVEL_CAP) p.exp = 0;
@@ -72,10 +91,12 @@ export function addExp(p: ProgressState, amount: number): number {
 }
 
 /** ステータスポイントを1つ配分する。ポイントが無ければ false */
-export function allocate(p: ProgressState, key: StatKey): boolean {
+export function allocate(p: ProgressState, key: StatKey, n = 1): boolean {
   if (p.statPoints <= 0) return false;
-  p.stats[key] += 1;
-  p.statPoints -= 1;
+  // まとめて振る（v0.3.0：転生でポイントが多くなるため）。残りより多いときは残り全部
+  const k = Math.max(1, Math.min(Math.floor(n), p.statPoints));
+  p.stats[key] += k;
+  p.statPoints -= k;
   return true;
 }
 

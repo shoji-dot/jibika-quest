@@ -6,6 +6,7 @@ import { GEARS } from '../data/gameData';
 import { BUFF_POWER } from '../data/materials';
 import { applyEquipment, gearBonus } from '../systems/equipment';
 import { addItemCapped, BAG_EXCHANGE, itemCap, itemRoom } from '../systems/items';
+import { applyClassStats, classOf, type ClassDef } from '../systems/rebirth';
 
 type Handler<T> = (payload: T) => void;
 
@@ -24,14 +25,16 @@ export interface Events {
   /** メニューから道具を使う（v0.2.3） */
   useItem: { id: string };
   /** 医療材料室・器械の手入れを開く（設計レビュー24） */
-  shop: { kind: 'shop' | 'smith' | 'exchange' | 'board'; trader?: string };
+  shop: { kind: 'shop' | 'smith' | 'exchange' | 'board' | 'professor'; trader?: string };
   boss: { show: boolean; name?: string; hp?: number; max?: number; gauge?: number; incise?: boolean; noGauge?: boolean };
   cooldown: { special: number; specialMax: number };
   /** 魔法の枠を使う（設計レビュー37） */
   cast: { slot: number };
   /** 仲間を出す・しまう（設計レビュー41 R3） */
   petToggle: { kind: string };
-  petHp: Record<string, { r: number; down: number }>; // 仲間の体力の割合と休みの残り秒（v0.2.13）
+  petHp: Record<string, { r: number; down: number }>;
+  rebirth: { count: number }; // 転生した（v0.3.0）
+  classChange: { classId: string; pop: boolean }; // クラスが上がった（v0.3.0） // 仲間の体力の割合と休みの残り秒（v0.2.13）
   /** 依頼の報酬の経験値（レベルアップの処理はフィールドで：設計レビュー44） */
   questExp: { amount: number };
   /** 処置ポイントと魔法の待ち時間の表示（0.1秒ごと） */
@@ -69,12 +72,29 @@ export function progress(): ProgressState {
   return ear(); // EarAppData は ProgressState の項目を含む
 }
 
+/** 転生の回数（v0.3.0） */
+export function rebirths(): number {
+  return store.data?.series.rebirths ?? 0;
+}
+
+/** 今のクラス（v0.3.0） */
+export function curClass(): ClassDef {
+  return classOf(rebirths());
+}
+
+/** 研究費の倍率（開業医は＋30%：v0.3.0） */
+export function moneyMul(): number {
+  return 1 + (curClass().moneyPct ?? 0);
+}
+
 export function derived(): Derived {
   const e = ear();
   // 能力値から求めた値に、防具・アクセサリーと武器の強化を足す（設計レビュー24）
   const b = curGearBonus();
   // 差し入れのアメの効果中は移動速度＋25%（設計レビュー31）
   if (e.buffs?.speed > 0) b.move += BUFF_POWER.speed;
+  // 開業医は足＋10%（v0.3.0）
+  b.move += curClass().movePct ?? 0;
   return applyEquipment(derive(e.level, effectiveStats()), b, e.weaponPlus[e.equipment.weapon] ?? 0);
 }
 
@@ -95,7 +115,8 @@ export function effectiveStats(): Stats {
   const bonus = companionBonus(e.companions, e.party, e.petsOut, petStowedRate());
   const out = { ...e.stats };
   for (const k of Object.keys(bonus) as StatKey[]) out[k] += bonus[k] ?? 0;
-  return out;
+  // クラスの全能力値アップ（v0.3.0：設計レビュー52 AA2）
+  return applyClassStats(out, rebirths());
 }
 
 export function itemCount(id: string): number {

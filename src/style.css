@@ -293,3 +293,11 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
 /* v0.2.14：仲間に使う道具のボタンを折り返す */
 #menu .row.wrap { flex-wrap: wrap; gap: 4px; }
 #menu .pet-stats { font-size: 11px; opacity: 0.85; }
+/* v0.2.15：道具・装備・交換品の絵（設計レビュー56） */
+.item-ico { width: 24px; height: 24px; image-rendering: pixelated; flex: none; margin-right: 6px; }
+
+/* v0.3.0：まとめて振る・教授の部屋 */
+#menu .alloc-step { margin: 4px 0 8px; align-items: center; font-size: 12px; }
+#menu .alloc-step .mini.on, #menu .stat.now { border-color: #ffd23a; color: #ffe9a0; }
+#menu .quiz-choice.right { background: rgba(80,180,110,0.5); }
+#menu .quiz-choice.wrong { background: rgba(200,80,80,0.5); }

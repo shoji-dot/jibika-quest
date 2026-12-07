@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 import { registerArt } from '../art/art';
 import { registerBossArt } from '../art/boss';
 import { WorldPainter } from '../art/world';
-import { heroTextureKey, type HeroFrame } from '../art/hero';
+import { HERO_CLASS_IDS, heroTextureKey, type HeroFrame } from '../art/hero';
 import { ARENA_BOTTOM, CAVE_MIN_LEVEL, LAIR_BOTTOM, LAIR_TOP, PLUG_TILE, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearLightWithLevel, giveAccExp } from '../systems/equipment';
@@ -19,6 +19,7 @@ import {
 import { fmtNum } from '../systems/format';
 import { BULGE, BULGE_SUMMONS, bulgeDefense, canIncise, stepGauge, waveHits } from '../systems/boss';
 import { canSummon, PLUG, PLUG_SUMMONS, shellCracked, shellDamage } from '../systems/plug';
+import { REBIRTH_LEVEL } from '../systems/rebirth';
 import { hurtCompanion, PET_HP, PET_SHOT_COLOR, PET_SHOT_SPEED, petContactDamage, petHpOf, petMaxHpOf, petSpecialDamage, pickChaseTarget, restoreAll } from '../systems/petHp';
 import { petDerivedOf } from '../systems/petStats';
 import { CERUMEN, ENEMIES, GEARS, ITEMS, WEAPONS, type EnemyDef } from '../data/gameData';
@@ -31,7 +32,7 @@ import {
   CAUTERY_RADIUS, CAUTERY_RANGE, CAUTERY_SEC, CAUTERY_TICK, castBlock, INCISED_MULT, INCISED_SEC, INCISION_HALF_ANGLE,
   INCISION_LEVEL, INCISION_RADIUS, inCone, learnSpell, SPELLS, spellPower, spRegen, type SpellId,
 } from '../systems/magic';
-import { addItem, bus, curGearBonus, derived, ear, gainItem, itemCount, itemRoomOf, petStowedRate, progress, store } from '../game/store';
+import { addItem, bus, curClass, curGearBonus, derived, ear, gainItem, itemCount, itemRoomOf, moneyMul, petStowedRate, progress, rebirths, store } from '../game/store';
 import { writeSave } from '../game/storage';
 
 type Body = Phaser.Physics.Arcade.Body;
@@ -229,22 +230,22 @@ export class FieldScene extends Phaser.Scene {
     const start = this.mapData.playerStart;
     const px = e.position.x >= 0 ? e.position.x : start.tx * TILE + 8;
     const py = e.position.y >= 0 ? e.position.y : start.ty * TILE + 8;
-    this.player = this.physics.add.sprite(px, py, heroTextureKey('down0', e.equipment.weapon));
+    this.player = this.physics.add.sprite(px, py, heroTextureKey('down0', e.equipment.weapon, curClass().id));
     // 16×16 の絵（2頭身）。座標の基準点は絵の中心
     const pb = this.player.body as Body;
     // 当たり判定（10×7）：基準点の1px下から（v0.1.1〜v0.1.2 と同じ位置）
     pb.setSize(10, 7).setOffset(3, 9);
     this.player.setCollideWorldBounds(true);
     // 歩きアニメ（正面・背中・横 × 武器ごと）。左向きは横向きを反転して使う
-    for (const weaponId of Object.keys(WEAPONS)) {
+    for (const classId of HERO_CLASS_IDS) for (const weaponId of Object.keys(WEAPONS)) {
       for (const group of ['down', 'up', 'side'] as const) {
-        const key = `walk_${group}_${weaponId}`;
+        const key = `walk_${group}_${weaponId}_${classId}`;
         if (this.anims.exists(key)) continue;
         this.anims.create({
           key,
           frames: [
-            { key: heroTextureKey(`${group}0` as HeroFrame, weaponId) },
-            { key: heroTextureKey(`${group}1` as HeroFrame, weaponId) },
+            { key: heroTextureKey(`${group}0` as HeroFrame, weaponId, classId) },
+            { key: heroTextureKey(`${group}1` as HeroFrame, weaponId, classId) },
           ],
           frameRate: 7,
           repeat: -1,
@@ -412,6 +413,8 @@ export class FieldScene extends Phaser.Scene {
       bus.on('cast', (c) => this.cast(c.slot)),
       bus.on('petToggle', (p) => this.togglePet(p.kind as CompanionKind)),
       bus.on('questExp', (q) => this.gainPlayerExp(q.amount)),
+      bus.on('rebirth', () => this.rebirthFx()),
+      bus.on('classChange', (c) => this.classChangeFx(c.pop)),
       bus.on('respawn', () => this.respawn()),
       bus.on('menuOpen', () => this.scene.pause()),
       bus.on('menuClose', () => this.scene.resume()),
@@ -537,6 +540,7 @@ export class FieldScene extends Phaser.Scene {
     const fighting = this.bossActive && !!this.boss?.active && this.inArena();
     const flow = regionAtRow(Math.floor(this.player.y / TILE)).canal && !fighting ? CONVEYOR_SPEED : 0;
     body.setVelocity(vx * speed, vy * speed + flow);
+    this.updatePopTrail(this.game.loop.delta / 1000, moving); // 開業医の紙吹雪（v0.3.0）
 
     if (moving) {
       this.facing.set(vx, vy).normalize();
@@ -575,12 +579,13 @@ export class FieldScene extends Phaser.Scene {
     const group = this.dir === 'left' || this.dir === 'right' ? 'side' : this.dir;
     this.player.setFlipX(this.dir === 'left');
     const weaponId = ear().equipment.weapon; // 持っている武器の絵も切り替える
-    const anim = `walk_${group}_${weaponId}`;
+    const classId = curClass().id; // クラスごとの色（v0.3.0）
+    const anim = `walk_${group}_${weaponId}_${classId}`;
     if (moving) {
       if (this.player.anims.currentAnim?.key !== anim || !this.player.anims.isPlaying) this.player.play(anim);
     } else {
       if (this.player.anims.isPlaying) this.player.stop();
-      const idle = heroTextureKey(`${group}0` as HeroFrame, weaponId);
+      const idle = heroTextureKey(`${group}0` as HeroFrame, weaponId, classId);
       if (this.player.texture.key !== idle) this.player.setTexture(idle);
     }
   }
@@ -839,7 +844,7 @@ export class FieldScene extends Phaser.Scene {
   /** 依頼の報酬の経験値（主人公だけ。レベルアップの処理は敵を倒したときと同じ） */
   private gainPlayerExp(amount: number): void {
     if (amount <= 0) return;
-    const gained = addExp(progress(), amount);
+    const gained = addExp(progress(), amount, rebirths());
     if (gained > 0) {
       const e = ear();
       e.hp = derived().maxHp;
@@ -1652,7 +1657,7 @@ export class FieldScene extends Phaser.Scene {
     if (mates.length === 0 && st.group < SUMMON_GI0) this.groupsDead.set(st.group, this.time.now);
 
     // 経験値
-    const gained = addExp(progress(), Math.round(st.def.exp * this.expMul()));
+    const gained = addExp(progress(), Math.round(st.def.exp * this.expMul()), rebirths());
     this.popNumber(s.x, s.y - 14, `EXP+${fmtNum(st.def.exp)}`, '#9fd8ff');
     if (gained > 0) {
       const e = ear();
@@ -1670,7 +1675,7 @@ export class FieldScene extends Phaser.Scene {
     // 素材（設計レビュー31）
     if (st.def.mat && Math.random() < st.def.mat.chance * this.matMul()) this.gainMaterial(st.def.mat.id, s.x, s.y);
     // 研究費（設計レビュー24 F2）
-    ear().money += st.def.money;
+    ear().money += Math.round(st.def.money * moneyMul()); // 開業医は＋30%（v0.3.0）
     this.popNumber(s.x, s.y - 24, `研究費+${fmtNum(st.def.money)}`, '#ffd76a');
     // まれにアクセサリーを落とす（F5）。持っていないものだけ
     // 幸運で落とし物の確率が上がる
@@ -2093,7 +2098,7 @@ export class FieldScene extends Phaser.Scene {
     this.puff(BOSS_X + 20, BOSS_Y + 6, 0xffffff);
     this.tweens.add({ targets: b, alpha: 0, scaleY: 0.6, duration: 900, onComplete: () => b.destroy() });
     // 経験値・図鑑
-    const gained = addExp(progress(), Math.round(ENEMIES.bulge.exp * this.expMul()));
+    const gained = addExp(progress(), Math.round(ENEMIES.bulge.exp * this.expMul()), rebirths());
     this.gainMaterial('m_core', BOSS_X, BOSS_Y + 20);
     this.popNumber(BOSS_X, BOSS_Y + 30, `EXP+${fmtNum(ENEMIES.bulge.exp)}`, '#9fd8ff');
     if (gained > 0) {
@@ -2106,7 +2111,7 @@ export class FieldScene extends Phaser.Scene {
     this.joinCompanion('bulge', BOSS_X, BOSS_Y + 24);
     if (!e.bestiary.includes('bulge')) e.bestiary.push('bulge');
     // 研究費と「鼓膜切開刀のさや」（設計レビュー24 F4）
-    e.money += ENEMIES.bulge.money;
+    e.money += Math.round(ENEMIES.bulge.money * moneyMul());
     this.popNumber(BOSS_X, BOSS_Y + 42, `研究費+${fmtNum(ENEMIES.bulge.money)}`, '#ffd76a');
     this.gainGear('g_sheath');
     bus.emit('hud');
@@ -2401,6 +2406,11 @@ export class FieldScene extends Phaser.Scene {
   private professorTalk(): void {
     const e = ear();
     if (!e.flags.intro) return;
+    // Lv100 になったら、または転生したことがあれば、教授の部屋（転生・クラス）を開く（v0.3.0）
+    if (e.level >= REBIRTH_LEVEL || rebirths() > 0) {
+      bus.emit('shop', { kind: 'professor' });
+      return;
+    }
     if (e.level >= INCISION_LEVEL && !e.skills.includes('incision')) {
       this.teachIncision();
       return;
@@ -2419,7 +2429,67 @@ export class FieldScene extends Phaser.Scene {
     } else {
       lines = ['峡部を抜けたか。その先の骨部は皮膚が薄い。気をつけて進みなさい。', '敵を倒して集めた研究費は、器械室で装備に換えられる。診療所の入口では器械の手入れ（武器の強化）もできるぞ。'];
     }
+    if (e.level >= 30) lines.push(`Lv${REBIRTH_LEVEL} まで鍛えたら、また来なさい。研修を最初からやり直す「転生」の話をしよう。`);
     bus.emit('dialog', { speaker: '教授', lines });
+  }
+
+  // ---------------- 転生・クラスチェンジの演出（v0.3.0） ----------------
+
+  private popT = 0;
+
+  /** 転生したとき：主人公のまわりに白い光 */
+  private rebirthFx(): void {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const d = this.add.circle(this.player.x, this.player.y, 2, 0xffffff).setDepth(9999);
+      this.tweens.add({ targets: d, x: this.player.x + Math.cos(a) * 26, y: this.player.y + Math.sin(a) * 26, alpha: 0, duration: 700, onComplete: () => d.destroy() });
+    }
+    this.popNumber(this.player.x, this.player.y - 18, '転生！', '#ffffff');
+  }
+
+  /** 紙吹雪を1つ */
+  private confetti(x: number, y: number, spread = 18): void {
+    const cols = [0xff4fa0, 0xffd23a, 0x6fe0d0, 0x8fd8ff, 0xffffff, 0xa080e0];
+    const c = this.add.rectangle(x + (Math.random() - 0.5) * spread, y - 10 - Math.random() * 6, 2, 3, cols[Math.floor(Math.random() * cols.length)]).setDepth(9999);
+    this.tweens.add({
+      targets: c, y: c.y + 18 + Math.random() * 12, x: c.x + (Math.random() - 0.5) * 10, angle: 180, alpha: 0,
+      duration: 700 + Math.random() * 400, onComplete: () => c.destroy(),
+    });
+  }
+
+  /** クラスが上がったとき：紙吹雪。開業医はミラーボールの光も（ポップ・パリピの演出） */
+  private classChangeFx(pop: boolean): void {
+    for (let i = 0; i < 30; i++) this.time.delayedCall(i * 30, () => this.confetti(this.player.x, this.player.y, 40));
+    this.popNumber(this.player.x, this.player.y - 22, `${curClass().name}になった！`, '#ffe9a0');
+    if (!pop) return;
+    // ミラーボール：色の光がくるくる回る（3秒）
+    const cols = [0xff4fa0, 0xffd23a, 0x6fe0d0, 0x8fd8ff, 0xa080e0];
+    const lights = cols.map((c) => this.add.circle(this.player.x, this.player.y, 10, c, 0.35).setDepth(9998).setBlendMode(Phaser.BlendModes.ADD));
+    const t0 = this.time.now;
+    const ev = this.time.addEvent({
+      delay: 30, loop: true, callback: () => {
+        const t = (this.time.now - t0) / 1000;
+        lights.forEach((l, i) => l.setPosition(this.player.x + Math.cos(t * 4 + i * 1.26) * 28, this.player.y + Math.sin(t * 4 + i * 1.26) * 18));
+        if (t > 3) {
+          ev.remove();
+          lights.forEach((l) => l.destroy());
+        }
+      },
+    });
+    bus.emit('dialog', { speaker: '教授（伝声管）', lines: ['……君はもう医局には戻らないのだな。', '自由に生きなさい。たまには顔を見せに来るんだぞ。'] });
+  }
+
+  /** 開業医が歩くと、紙吹雪と音符がこぼれる（v0.3.0） */
+  private updatePopTrail(dt: number, moving: boolean): void {
+    if (!curClass().pop || !moving) return;
+    this.popT -= dt;
+    if (this.popT > 0) return;
+    this.popT = 0.18;
+    this.confetti(this.player.x, this.player.y + 4, 10);
+    if (Math.random() < 0.35) {
+      const n = this.add.image(this.player.x + (Math.random() - 0.5) * 10, this.player.y - 8, 'fx_note').setDepth(9999).setScale(0.7);
+      this.tweens.add({ targets: n, y: n.y - 14, alpha: 0, duration: 800, onComplete: () => n.destroy() });
+    }
   }
 
   // ---------------- 演出 ----------------

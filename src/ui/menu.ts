@@ -1,6 +1,6 @@
 // メニュー（ステータス・装備・道具・セーブ・設定）
 import { GEARS, ITEMS, WEAPONS, gearLight } from '../data/gameData';
-import { EXCHANGES, MATERIALS, SELL_PRICE, TRADERS, UNSELLABLE } from '../data/materials';
+import { EXCHANGES, MATERIALS, SELL_PRICE, TRADERS, UNSELLABLE, type ExchangeDef } from '../data/materials';
 import { materialIconURL } from '../art/materialIcons';
 import { addBuff, exchangeBlock, payExchange } from '../systems/exchange';
 import { fmtNum } from '../systems/format';
@@ -8,7 +8,7 @@ import { accExpToNext, accMul, ACC_LV_MAX, ARMOR_PLUS_MAT, armorPlusDef, buyGear
 import { equipmentLight, lightRadius } from '../systems/lighting';
 import { allocate, attackInterval, resetAllocation, expToNext, LEVEL_CAP, STAT_KEYS, STAT_LABELS } from '../systems/progression';
 import { decodeSaveCode, encodeSaveCode } from '../systems/save';
-import { addItem, bus, derived, ear, gainItem, itemCapOf, itemCount, itemRoomOf, petStowedRate, store } from '../game/store';
+import { addItem, bus, curClass, derived, ear, gainItem, itemCapOf, itemCount, itemRoomOf, petStowedRate, rebirths, store } from '../game/store';
 import { writeSave } from '../game/storage';
 import { toast } from './hud';
 import { COMPANION_KINDS, COMPANIONS, companionBonus, companionPoints, PARTY_SIZE, PET_BEHAVIOR, toggleParty, type CompanionKind } from '../systems/companions';
@@ -17,6 +17,8 @@ import { bindBoard, boardBody, questTabBody, resetBoard } from './board';
 import { learnSpell, setSlot, SLOT_COUNT, SPELL_IDS, SPELLS, spRegen, type SpellId } from '../systems/magic';
 import { feedSnack, petHpOf, petMaxHpOf, petTypeLabel, ringBell } from '../systems/petHp';
 import { bookStat, ensurePetStats, isRanged, petDerivedOf, useBook } from '../systems/petStats';
+import { itemIconURL } from '../art/itemIcons';
+import { bindProfessor, professorBody, resetProfessor } from './professor';
 
 type Tab = 'status' | 'equip' | 'magic' | 'party' | 'quest' | 'items' | 'save' | 'settings';
 const TABS: [Tab, string][] = [
@@ -32,7 +34,9 @@ const TABS: [Tab, string][] = [
 
 let tab: Tab = 'status';
 /** menu：通常のメニュー／shop：医療材料室／smith：器械の手入れ（設計レビュー24） */
-let mode: 'menu' | 'shop' | 'smith' | 'exchange' | 'board' = 'menu';
+/** 1回に振るポイントの数（0は残り全部。v0.3.0） */
+let allocStep = 1;
+let mode: 'menu' | 'shop' | 'smith' | 'exchange' | 'board' | 'professor' = 'menu';
 let trader = 't_pharmacist'; // 交換画面を開いた NPC（設計レビュー34）
 let saveFn: () => Promise<void> = async () => {};
 
@@ -55,7 +59,7 @@ export function openMenu(): void {
   render();
 }
 
-function openShop(kind: 'shop' | 'smith' | 'exchange' | 'board'): void {
+function openShop(kind: 'shop' | 'smith' | 'exchange' | 'board' | 'professor'): void {
   mode = kind;
   document.getElementById('menu')!.hidden = false;
   bus.emit('menuOpen');
@@ -65,6 +69,7 @@ function openShop(kind: 'shop' | 'smith' | 'exchange' | 'board'): void {
 function closeMenu(): void {
   mode = 'menu';
   resetBoard();
+  resetProfessor();
   document.getElementById('menu')!.hidden = true;
   bus.emit('menuClose');
   bus.emit('hud');
@@ -80,6 +85,16 @@ function render(): void {
       <div id="menu-body">${boardBody()}</div>`;
     el.querySelector('[data-close]')!.addEventListener('click', closeMenu);
     bindBoard(el, render);
+    return;
+  }
+  if (mode === 'professor') {
+    // 教授の部屋：転生・クラスチェンジ・昇進試験（v0.3.0）
+    el.innerHTML = `
+      <button class="close-x" data-close aria-label="閉じる">✕</button>
+      <h2>教授の部屋</h2>
+      <div id="menu-body">${professorBody()}</div>`;
+    el.querySelector('[data-close]')!.addEventListener('click', closeMenu);
+    bindProfessor(el, render);
     return;
   }
   if (mode !== 'menu') {
@@ -114,11 +129,11 @@ function body(): string {
   const s = store.data!.series;
   switch (tab) {
     case 'status': {
-      const need = e.level >= LEVEL_CAP ? '—' : String(expToNext(e.level));
+      const need = e.level >= LEVEL_CAP ? '—' : String(expToNext(e.level, rebirths()));
       const petBonus = companionBonus(e.companions, e.party, e.petsOut, petStowedRate());
       const stats = STAT_KEYS.map(
         (k) => `<div class="stat"><span>${STAT_LABELS[k].name}</span><span class="note">${STAT_LABELS[k].desc}</span>
-          <span class="v">${e.stats[k]}${petBonus[k] ? `<span class="pet-bonus">（＋${petBonus[k]}）</span>` : ''}</span>
+          <span class="v">${fmtNum(e.stats[k])}${petBonus[k] ? `<span class="pet-bonus">（＋${petBonus[k]}）</span>` : ''}</span>
           <button class="mini" data-alloc="${k}" ${e.statPoints > 0 ? '' : 'disabled'}>＋</button></div>`,
       ).join('');
       const p = s.proficiency;
@@ -129,7 +144,8 @@ function body(): string {
       return `
         <div class="card">
           <div class="row"><b style="font-size:18px">${esc(s.name)}</b><span class="spacer"></span><span>${esc(s.titles[0] ?? '')}</span></div>
-          <div class="stat"><span>レベル</span><span class="v">${e.level}</span></div>
+          <div class="stat"><span>クラス</span><span class="v">${esc(curClass().name)}${rebirths() > 0 ? `（転生 ${rebirths()} 回）` : ''}</span></div>
+          <div class="stat"><span>レベル</span><span class="v">${e.level} / ${LEVEL_CAP}</span></div>
           <div class="stat"><span>研究費</span><span class="v">${fmtNum(e.money)}</span></div>
           <div class="stat"><span>経験値</span><span class="v">${fmtNum(e.exp)} / ${need === '—' ? need : fmtNum(Number(need))}</span></div>
           <div class="stat"><span>HP</span><span class="v">${fmtNum(Math.ceil(e.hp))} / ${fmtNum(d.maxHp)}</span></div>
@@ -143,7 +159,8 @@ function body(): string {
           <div class="stat"><span>命中補正・回避</span><span class="v">+${(d.hitBonus * 100).toFixed(1)}%・${(d.evade * 100).toFixed(1)}%</span></div>
           <div class="stat"><span>明かりの広さ</span><span class="v">${lightRadius(e.stats.luk, equipmentLight(e.equipment, gearLight))}</span></div>
         </div>
-        <h3>ステータス配分（残り ${e.statPoints} ポイント）</h3>
+        <h3>ステータス配分（残り ${fmtNum(e.statPoints)} ポイント）</h3>
+        <div class="row wrap alloc-step">1回に振る数：${[1, 10, 100, 0].map((n) => `<button class="mini ${allocStep === n ? 'on' : ''}" data-alloc-step="${n}">${n === 0 ? '全部' : n}</button>`).join('')}</div>
         <div class="card">${stats}</div>
         <h3>医学的習熟度</h3>
         <div class="card">${prof.map(([n, v]) => `<div class="stat"><span>${n}</span><span class="v">${v}</span></div>`).join('')}
@@ -155,7 +172,7 @@ function body(): string {
         const w = WEAPONS[id];
         const on = e.equipment.weapon === id;
         return `<div class="card ${on ? 'selected' : ''}">
-          <div class="row"><b>${esc(w.name)}${(e.weaponPlus[id] ?? 0) > 0 ? ` ＋${e.weaponPlus[id]}` : ''}</b><span class="spacer"></span>
+          <div class="row">${itemIco(id)}<b>${esc(w.name)}${(e.weaponPlus[id] ?? 0) > 0 ? ` ＋${e.weaponPlus[id]}` : ''}</b><span class="spacer"></span>
             ${on ? '<span style="color:var(--accent)">装備中</span>' : `<button class="mini" data-equip="${id}">装備する</button>`}</div>
           <p>ゲーム効果：${esc(w.gameEffect)}</p>
           <p>特殊技「${esc(w.special.name)}」：${esc(w.special.desc)}（再使用 ${w.special.cooldown}秒）</p>
@@ -168,7 +185,7 @@ function body(): string {
         const g = GEARS[id];
         const on = e.equipment.armor === id || e.equipment.acc1 === id || e.equipment.acc2 === id;
         return `<div class="card ${on ? 'selected' : ''}">
-          <div class="row"><b>${esc(g.name)}${g.slot === 'armor' && (e.armorPlus[id] ?? 0) > 0 ? ` ＋${e.armorPlus[id]}` : ''}</b><span class="spacer"></span>
+          <div class="row">${itemIco(id)}<b>${esc(g.name)}${g.slot === 'armor' && (e.armorPlus[id] ?? 0) > 0 ? ` ＋${e.armorPlus[id]}` : ''}</b><span class="spacer"></span>
             ${on ? `<button class="mini" data-unequip-gear="${id}">外す</button>` : `<button class="mini" data-equip-gear="${id}">装備する</button>`}</div>
           <p>ゲーム効果：${esc(g.desc)}</p>
           ${g.slot === 'acc' ? accLine(id) : ''}
@@ -246,12 +263,13 @@ function body(): string {
         // 仲間に使う道具（v0.2.14 設計レビュー54）：対象の仲間ごとにボタン
         let btns = `<button class="mini" data-use="${i.id}">使う</button>`;
         if (it?.pet === 'snack') btns = `<button class="mini" data-pet-use="${i.id}">使う</button>`;
+        else if (it?.special === 'respec') btns = `<button class="mini" data-respec-use="${i.id}">使う</button>`;
         else if (it?.pet) {
           const targets = e.companions.filter((c) => (it.pet === 'bell' ? c.down : e.party.includes(c.kind)));
           btns = targets.length === 0 ? `<span class="note">${it.pet === 'bell' ? '倒れた仲間はいない' : '連れている仲間に使えます'}</span>`
             : targets.map((c) => `<button class="mini" data-pet-use="${i.id}:${c.kind}">${esc(COMPANIONS[c.kind].name.replace(/^(おだやかな|やわらいだ)/, ''))}</button>`).join('');
         }
-        return `<div class="card"><div class="row"><b>${esc(it?.name ?? i.id)}</b><span>×${i.n}${cap < Infinity ? `／${cap}` : ''}</span><span class="spacer"></span></div>
+        return `<div class="card"><div class="row">${itemIco(i.id)}<b>${esc(it?.name ?? i.id)}</b><span>×${i.n}${cap < Infinity ? `／${cap}` : ''}</span><span class="spacer"></span></div>
           <div class="row wrap">${btns}</div><p>${esc(it?.desc ?? '')}</p></div>`;
       }).join('');
       // 素材（設計レビュー31）
@@ -298,11 +316,17 @@ function body(): string {
 }
 
 function bind(el: HTMLElement): void {
+  el.querySelectorAll<HTMLButtonElement>('[data-alloc-step]').forEach((b) =>
+    b.addEventListener('click', () => {
+      allocStep = Number(b.dataset.allocStep);
+      render();
+    }),
+  );
   el.querySelectorAll<HTMLButtonElement>('[data-alloc]').forEach((b) =>
     b.addEventListener('click', () => {
       const e = ear();
       const before = derived().maxHp;
-      if (allocate(e, b.dataset.alloc as never)) {
+      if (allocate(e, b.dataset.alloc as never, allocStep === 0 ? e.statPoints : allocStep)) {
         // 体力を上げた分だけ現在HPも増やす
         e.hp += derived().maxHp - before;
         render();
@@ -356,6 +380,21 @@ function bind(el: HTMLElement): void {
       bus.emit('hud');
     }),
   );
+  // 白紙の研修計画書：振った能力値をすべてポイントに戻す（v0.3.0）
+  el.querySelector<HTMLButtonElement>('[data-respec-use]')?.addEventListener('click', () => {
+    const e = ear();
+    if (itemCount('i_plan') <= 0) return;
+    if (STAT_KEYS.every((k) => e.stats[k] === 0)) {
+      toast('まだ能力値を振っていない', 'warn');
+      return;
+    }
+    resetAllocation(e);
+    addItem('i_plan', -1);
+    e.hp = Math.min(e.hp, derived().maxHp);
+    toast(`能力値をポイントに戻した（残り ${fmtNum(e.statPoints)} ポイント）。「ステータス」で振り直せます`, 'good');
+    bus.emit('hud');
+    render();
+  });
   // 仲間に使う道具（v0.2.14）
   el.querySelectorAll<HTMLButtonElement>('[data-pet-use]').forEach((b) =>
     b.addEventListener('click', () => {
@@ -457,13 +496,13 @@ function shopBody(): string {
   const gears = Object.values(GEARS).filter((g) => g.price !== undefined);
   const cards = gears.map((g) => {
     const owned = e.ownedGear.includes(g.id);
-    return `<div class="card"><div class="row"><b>${esc(g.name)}</b><span class="spacer"></span>
+    return `<div class="card"><div class="row">${itemIco(g.id)}<b>${esc(g.name)}</b><span class="spacer"></span>
       ${owned ? '<span class="note">持っている</span>' : `<span>${g.price}</span><button class="mini" data-buy-gear="${g.id}" ${e.money >= g.price! ? '' : 'disabled'}>買う</button>`}</div>
       <p>${g.slot === 'armor' ? '防具' : 'アクセサリー'}｜${esc(g.desc)}｜モチーフ：${esc(g.motif)}</p></div>`;
   }).join('');
   const items = Object.values(ITEMS).filter((i) => i.price !== undefined).map((i) => {
     const n = e.inventory.find((x) => x.id === i.id)?.n ?? 0;
-    return `<div class="card"><div class="row"><b>${esc(i.name)}</b><span>×${n}</span><span class="spacer"></span>
+    return `<div class="card"><div class="row">${itemIco(i.id)}<b>${esc(i.name)}</b><span>×${n}</span><span class="spacer"></span>
       <span>${i.price}</span><button class="mini" data-buy-item="${i.id}" ${e.money >= i.price! && itemRoomOf(i.id) > 0 ? '' : 'disabled'}>${itemRoomOf(i.id) > 0 ? '買う' : '持てない'}</button></div>
       <p>${esc(i.desc)}</p></div>`;
   }).join('');
@@ -481,21 +520,21 @@ function accLine(id: string): string {
 function smithBody(): string {
   const e = ear();
   // 強化の1枚：研究費と素材（v0.2.8：設計レビュー41 R5）
-  const card = (name: string, now: number, mat: string, attr: string, effect: string) => {
+  const card = (name: string, now: number, mat: string, attr: string, effect: string, id: string) => {
     const max = now >= PLUS_MAX;
     const cost = plusCost(now + 1);
     const need = plusMatCost(now + 1);
     const have = e.materials[mat] ?? 0;
     const ok = e.money >= cost && have >= need;
-    return `<div class="card"><div class="row"><b>${esc(name)} ＋${now}</b><span class="spacer"></span>
+    return `<div class="card"><div class="row">${itemIco(id)}<b>${esc(name)} ＋${now}</b><span class="spacer"></span>
       ${max ? '<span class="note">最大まで強化済み</span>' : `<button class="mini" ${attr} ${ok ? '' : 'disabled'}>＋${now + 1} に強化</button>`}</div>
       ${max ? '' : `<p class="cost">研究費 ${fmtNum(cost)}（所持 ${fmtNum(e.money)}）・${icon(mat)}${esc(MATERIALS[mat].name)} ${need}（所持 ${have}）</p>`}
       <p>${effect}（最大 ＋${PLUS_MAX}）</p></div>`;
   };
   const weapons = e.ownedWeapons.map((id) =>
-    card(WEAPONS[id].name, e.weaponPlus[id] ?? 0, WEAPON_PLUS_MAT, `data-enhance="${id}"`, `強化1段ごとに攻撃＋${PLUS_ATK}`)).join('');
+    card(WEAPONS[id].name, e.weaponPlus[id] ?? 0, WEAPON_PLUS_MAT, `data-enhance="${id}"`, `強化1段ごとに攻撃＋${PLUS_ATK}`, id)).join('');
   const armors = e.ownedGear.filter((id) => GEARS[id]?.slot === 'armor').map((id) =>
-    card(GEARS[id].name, e.armorPlus[id] ?? 0, ARMOR_PLUS_MAT, `data-enhance-armor="${id}"`, `強化1段ごとに防御＋${armorPlusDef(GEARS[id].def ?? 0)}`)).join('');
+    card(GEARS[id].name, e.armorPlus[id] ?? 0, ARMOR_PLUS_MAT, `data-enhance-armor="${id}"`, `強化1段ごとに防御＋${armorPlusDef(GEARS[id].def ?? 0)}`, id)).join('');
   return `<p>教授「器械の手入れは医者の基本だ。研究費と素材をかければ、そのぶん良くなる」</p>
     <h3>武器</h3>${weapons}
     <h3>防具</h3>${armors || '<div class="card"><p>持っていない。器械室（医療材料室）で買える。</p></div>'}`;
@@ -575,6 +614,18 @@ function icon(id: string): string {
   return url ? `<img class="mat-ico" src="${url}" alt="">` : '';
 }
 
+/** 道具・装備・交換品の絵（v0.2.15：設計レビュー56） */
+function itemIco(id: string): string {
+  const url = itemIconURL(id) || materialIconURL(id);
+  return url ? `<img class="item-ico" src="${url}" alt="">` : '';
+}
+
+/** 交換品の絵：手に入るものが装備・道具なら、その絵 */
+function exchangeIco(x: ExchangeDef): string {
+  const g = x.gain;
+  return itemIco(g.kind === 'gear' || g.kind === 'item' ? g.id : x.id);
+}
+
 function exchangeBody(): string {
   const e = ear();
   const t = TRADERS.find((v) => v.id === trader)!;
@@ -584,7 +635,7 @@ function exchangeBody(): string {
     const block = exchangeBlock(e, x, (g) => e.ownedGear.includes(g), (sp) => e.skills.includes(sp), itemRoomOf);
     const used = e.exchangeCount[x.id] ?? 0;
     const limit = x.limit !== undefined ? `（あと ${Math.max(0, x.limit - used)} 回）` : '';
-    return `<div class="card"><div class="row"><b>${esc(x.name)}</b><span class="spacer"></span>
+    return `<div class="card"><div class="row">${exchangeIco(x)}<b>${esc(x.name)}</b><span class="spacer"></span>
       <button class="mini" data-exchange="${x.id}" ${block ? 'disabled' : ''}>交換</button></div>
       <p>${esc(x.desc)}${limit}</p><p class="note cost">${costText(x)}</p></div>`;
   }).join('');
