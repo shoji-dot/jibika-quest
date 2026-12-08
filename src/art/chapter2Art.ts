@@ -4,26 +4,26 @@ import type Phaser from 'phaser';
 import { drawRows } from './art';
 
 const ART: Record<string, { palette: Record<string, string>; rows: string[] }> = {
-  // 滲出のしずく：薄い黄色の大きなしずく。目と口のある「病の精」（演出）
+  // 滲出のしずく → ウーズ（粘体）の姿。中に泡が見える、どろどろの琥珀色のかたまり（設計レビュー65 II1）
   effusion: {
-    palette: { k: '#5a4a20', y: '#e8d890', l: '#fff4c8', d: '#b8a050', e: '#2a2010', w: '#ffffff' },
+    palette: { k: '#5a4a20', y: '#e8d890', l: '#fff4c8', d: '#b8a050', w: '#ffffff', e: '#2a2010' },
     rows: [
-      '.......kk.......',
-      '......kyyk......',
-      '.....kyyyyk.....',
-      '.....kylyyk.....',
-      '....kylwyyyk....',
-      '...kyllyyyyyk...',
-      '..kyyyyyyyyyyk..',
-      '..kyyekyyekyyk..',
-      '.kyyyekyyekyyyk.',
-      '.kyyyyyyyyyyyyk.',
-      '.kyyyykeekyyydk.',
-      '.kdyyyyyyyyyddk.',
-      '..kddyyyyyydddk.',
-      '...kdddddddddk..',
-      '....kkkkkkkkk...',
       '................',
+      '................',
+      '.....kkkkkk.....',
+      '...kkyyyyyykk...',
+      '..kyylwyyyyyyk..',
+      '..kylwlyyyyyyk..',
+      '.kyylyyyyyyyyyk.',
+      '.kyyekyyyyekyyk.',
+      '.kyyeeyyyyeeyyk.',
+      'kyyyyyyyyyylllyk',
+      'kyllyyykkyylylyk',
+      'kdllyyyyyyylllyk',
+      'kddyyyyyyyyyyydk',
+      '.kdddyddddyddddk',
+      '..kkdkkdkkkdkkk.',
+      '....k..k...k....',
     ],
   },
   // 皮弁の扉（鼓室側）：めくれた皮膚の弧。触れると外耳道へ戻る
