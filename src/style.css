@@ -303,3 +303,8 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
 #menu .quiz-choice.wrong { background: rgba(200,80,80,0.5); }
 /* 仲間のタブの中の切り替え（一覧／研究ノート。v0.3.2） */
 #menu .party-view .mini.on { border-color: var(--accent); color: var(--accent); }
+/* 仲間のスキル（v0.3.3） */
+#menu .skills p { margin: 4px 0 2px; }
+#menu .skills ul { margin: 0; padding-left: 1.2em; font-size: 0.92em; }
+#menu .skills li.got { color: #ffe9a0; }
+#menu .skills li.locked { color: #8a7a90; }

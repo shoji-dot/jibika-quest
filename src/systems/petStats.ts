@@ -67,9 +67,18 @@ export function petDerived(kind: CompanionKind, level: number, s: Stats): PetDer
   };
 }
 
-/** 仲間1匹の能力（能力値がなければ入れてから） */
+/** 仲間全員にかかる割合（仲間のスキル：v0.3.3。ゲームの状態は store が渡す） */
+let petMods: () => { atkPct: number; hpPct: number } = () => ({ atkPct: 0, hpPct: 0 });
+export function setPetModsProvider(f: () => { atkPct: number; hpPct: number }): void {
+  petMods = f;
+}
+
+/** 仲間1匹の能力（能力値がなければ入れてから）。仲間のスキルの割合をかける */
 export function petDerivedOf(c: Companion): PetDerived {
-  return petDerived(c.kind, c.level, ensurePetStats(c));
+  const d = petDerived(c.kind, c.level, ensurePetStats(c));
+  const m = petMods();
+  if (!m.atkPct && !m.hpPct) return d;
+  return { ...d, maxHp: Math.round(d.maxHp * (1 + m.hpPct)), atk: Math.round(d.atk * (1 + m.atkPct)) };
 }
 
 // ---- 鍛錬の書（能力値アップの道具） ----

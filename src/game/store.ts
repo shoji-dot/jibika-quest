@@ -1,5 +1,7 @@
 // ゲーム全体の状態と、画面（DOM）⇔ゲーム（Phaser）間のイベント
-import { derive, type Derived, type ProgressState, type StatKey, type Stats } from '../systems/progression';
+import { CRIT_MAX, derive, EVADE_MAX, type Derived, type ProgressState, type StatKey, type Stats } from '../systems/progression';
+import { skillTotals, type SkillTotals } from '../systems/petSkills';
+import { setPetModsProvider } from '../systems/petStats';
 import { companionBonus, stowedRate } from '../systems/companions';
 import type { SaveData, EarAppData } from '../systems/save';
 import { GEARS } from '../data/gameData';
@@ -85,9 +87,22 @@ export function curClass(): ClassDef {
   return classOf(rebirths());
 }
 
-/** 研究費の倍率（開業医は＋30%：v0.3.0） */
+/** 効いている仲間のスキルの合計（v0.3.3：設計レビュー61 GG4） */
+export function petSkills(): SkillTotals {
+  const e = ear();
+  return skillTotals(e.companions, e.party);
+}
+
+// 仲間の攻撃・体力のスキル（スタフィ房）を、仲間の能力値の計算に渡す（データがないときは0）
+setPetModsProvider(() => {
+  if (!store.data) return { atkPct: 0, hpPct: 0 };
+  const t = petSkills();
+  return { atkPct: t.petAtkPct, hpPct: t.petHpPct };
+});
+
+/** 研究費の倍率（開業医は＋30%：v0.3.0。モラクセのスキル：v0.3.3） */
 export function moneyMul(): number {
-  return 1 + (curClass().moneyPct ?? 0);
+  return 1 + (curClass().moneyPct ?? 0) + petSkills().moneyPct;
 }
 
 export function derived(): Derived {
@@ -98,7 +113,15 @@ export function derived(): Derived {
   if (e.buffs?.speed > 0) b.move += BUFF_POWER.speed;
   // 開業医は足＋10%（v0.3.0）
   b.move += curClass().movePct ?? 0;
-  return applyEquipment(derive(e.level, effectiveStats()), b, e.weaponPlus[e.equipment.weapon] ?? 0);
+  // 仲間のスキル（v0.3.3）：足・最大HP・攻撃の速さ・会心・回避（上限は今のまま）
+  const t = petSkills();
+  b.move += t.movePct;
+  const d = applyEquipment(derive(e.level, effectiveStats()), b, e.weaponPlus[e.equipment.weapon] ?? 0);
+  if (t.maxHpPct) d.maxHp = Math.floor(d.maxHp * (1 + t.maxHpPct));
+  if (t.aspdPct) d.aspdMul *= 1 + t.aspdPct;
+  if (t.crit) d.crit = Math.min(CRIT_MAX, d.crit + t.crit);
+  if (t.evade) d.evade = Math.min(EVADE_MAX, d.evade + t.evade);
+  return d;
 }
 
 /** 今の装備の効果（アクセサリーのレベル・防具の強化つき：v0.2.8） */
@@ -118,8 +141,14 @@ export function effectiveStats(): Stats {
   const bonus = companionBonus(e.companions, e.party, e.petsOut, petStowedRate());
   const out = { ...e.stats };
   for (const k of Object.keys(bonus) as StatKey[]) out[k] += bonus[k] ?? 0;
+  // 仲間のスキルの点数（v0.3.3）
+  const t = petSkills();
+  for (const k of Object.keys(t.stat) as StatKey[]) out[k] += t.stat[k] ?? 0;
   // クラスの全能力値アップ（v0.3.0：設計レビュー52 AA2）
-  return applyClassStats(out, rebirths());
+  const c = applyClassStats(out, rebirths());
+  // 仲間のスキルの割合（v0.3.3）。クラスのあとにかける
+  for (const k of Object.keys(t.statPct) as StatKey[]) c[k] = Math.floor(c[k] * (1 + (t.statPct[k] ?? 0)) + 1e-9);
+  return c;
 }
 
 export function itemCount(id: string): number {

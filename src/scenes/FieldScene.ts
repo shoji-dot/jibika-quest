@@ -35,7 +35,7 @@ import {
   CAUTERY_RADIUS, CAUTERY_RANGE, CAUTERY_SEC, CAUTERY_TICK, castBlock, INCISED_MULT, INCISED_SEC, INCISION_HALF_ANGLE,
   INCISION_LEVEL, INCISION_RADIUS, inCone, learnSpell, SPELLS, spellPower, spRegen, type SpellId,
 } from '../systems/magic';
-import { addItem, bus, curClass, curGearBonus, derived, ear, gainItem, itemCount, itemRoomOf, moneyMul, petStowedRate, progress, rebirths, store } from '../game/store';
+import { addItem, bus, curClass, curGearBonus, derived, ear, gainItem, itemCount, itemRoomOf, moneyMul, petSkills, petStowedRate, progress, rebirths, store } from '../game/store';
 import { writeSave } from '../game/storage';
 
 type Body = Phaser.Physics.Arcade.Body;
@@ -110,6 +110,8 @@ const BOSS_Y = BULGE.height / 2; // 絵の上端を行0にそろえる
 const INCISE_Y = BOSS_Y + 26; // 切開する場所（膨らみの下端）
 const SUMMON_GI0 = 1000; // 呼び出した起炎菌の組番号はここから（再出現しない）
 const PLUG_GI0 = 2000; // 洞窟の主が呼び出した菌の組番号はここから（再出現しない。v0.2.11）
+const SKILL_REGEN_SEC = 5; // アエルギのスキル：5秒ごとに回復（v0.3.3）
+const PICKUP_BASE = 16; // 拾う範囲（体が触れる程度。大耳垢のスキルで広がる：v0.3.3）
 const DREAM_GI0 = 3000; // 夢回廊の幻の組番号はここから（再出現しない。v0.3.1）
 const DREAM_REGION_Y0 = REGIONS.find((r) => r.id === 'dream')!.y0;
 const ARENA_DARK = 0.35; // 戦いの間（膨隆の主の赤い光）と撃破後（光錐の戻った鼓膜）は広間が少し明るい（演出）
@@ -514,6 +516,7 @@ export class FieldScene extends Phaser.Scene {
       this.gateShown = false;
     }
     tickBuffs(ear().buffs, dt);
+    this.updateSkillTicks(dt);
     this.updateCerumenRegrow(dt);
     this.handleAttack();
     this.updateEnemies(dt);
@@ -727,6 +730,9 @@ export class FieldScene extends Phaser.Scene {
     });
     // ノックバック（吸引は手前に引く）。ボスは動かない
     this.applyHit(s, r.amount, r.crit, '#ffffff', w.type === 'suction' ? -70 : 110, w.type === 'suction');
+    // ホテリのスキル「攻撃が当たると、その10%の追加ダメージ」（v0.3.3）。小さな炎の演出
+    const heat = petSkills().heatHitPct;
+    if (heat > 0 && s.active) this.heatHit(s, Math.max(1, Math.round(r.amount * heat)));
   }
 
   /**
@@ -1267,7 +1273,7 @@ export class FieldScene extends Phaser.Scene {
   private updateMagic(dt: number): void {
     const e = ear();
     const dv = derived();
-    e.sp = Math.min(dv.maxSp, e.sp + spRegen(dv.mag) * dt);
+    e.sp = Math.min(dv.maxSp, e.sp + spRegen(dv.mag) * (1 + petSkills().spRegenPct) * dt); // ニゲルのスキル（v0.3.3）
     for (const k of Object.keys(this.spellCd) as SpellId[]) this.spellCd[k] = Math.max(0, this.spellCd[k] - dt);
     // 「切開」の状態の残り時間と印
     this.markG.clear();
@@ -1318,7 +1324,7 @@ export class FieldScene extends Phaser.Scene {
       atk: pow,
       weaponMult:
         mult * (vuln ? BULGE.vulnMult : 1) * (isBoss ? 1 + curGearBonus().bossDmg : 1) *
-        (st.incisedT > 0 ? INCISED_MULT : 1),
+        (st.incisedT > 0 ? INCISED_MULT : 1) * (1 + petSkills().magicPct), // ニゲルのスキル（v0.3.3）
       typeMult: 1,
       critRate: derived().crit,
       targetDef: isBoss ? bulgeDefense(this.gauge, vuln) : st.def.def,
@@ -1353,7 +1359,7 @@ export class FieldScene extends Phaser.Scene {
       if (!inCone(px, py, this.facing.x, this.facing.y, t.x, t.y, INCISION_RADIUS, INCISION_HALF_ANGLE, this.enemyExtra(t))) continue;
       const st = t.getData('st') as EnemyState;
       this.spellHit(t, SPELLS.incision.mult, 80);
-      if (t.active) st.incisedT = INCISED_SEC;
+      if (t.active) st.incisedT = INCISED_SEC + petSkills().incisedSec; // 膨隆の主のスキル（v0.3.3）
     }
     return true;
   }
@@ -1378,6 +1384,7 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private updateBurns(dt: number): void {
+    const CAUTERY_R = CAUTERY_RADIUS * (1 + (this.burns.length ? petSkills().cauteryPct : 0)); // ニゲルのスキル（v0.3.3）
     for (const b of this.burns) {
       b.t -= dt;
       b.tick -= dt;
@@ -1385,19 +1392,19 @@ export class FieldScene extends Phaser.Scene {
       const flick = 0.25 + 0.1 * Math.sin(this.time.now / 60);
       b.g.clear();
       b.g.fillStyle(0xff8a3a, flick * Math.min(1, b.t / 0.4));
-      b.g.fillCircle(b.x, b.y, CAUTERY_RADIUS);
+      b.g.fillCircle(b.x, b.y, CAUTERY_R);
       b.g.lineStyle(1, 0xffd27a, 0.7 * Math.min(1, b.t / 0.4));
-      b.g.strokeCircle(b.x, b.y, CAUTERY_RADIUS);
+      b.g.strokeCircle(b.x, b.y, CAUTERY_R);
       if (b.tick <= 0 && b.t > 0) {
         b.tick = CAUTERY_TICK;
         for (const s of this.targets()) {
           const d = Math.hypot(s.x - b.x, s.y - b.y);
-          if (d - this.enemyExtra(s) > CAUTERY_RADIUS) continue;
+          if (d - this.enemyExtra(s) > CAUTERY_R) continue;
           const st = s.getData('st') as EnemyState;
           st.regenBlockT = CAUTERY_TICK + 0.1; // 円の中にいる間は再生が止まる
           this.spellHit(s, SPELLS.cautery.mult, 0);
         }
-        this.puff(b.x + (Math.random() - 0.5) * CAUTERY_RADIUS, b.y + (Math.random() - 0.5) * CAUTERY_RADIUS, 0xffb060);
+        this.puff(b.x + (Math.random() - 0.5) * CAUTERY_R, b.y + (Math.random() - 0.5) * CAUTERY_R, 0xffb060);
       }
     }
     for (const b of this.burns.filter((v) => v.t <= 0)) b.g.destroy();
@@ -1433,7 +1440,8 @@ export class FieldScene extends Phaser.Scene {
       return;
     }
     addItem(id, -1);
-    const heal = ITEMS[id].fullHeal ? max - e.hp : (ITEMS[id].heal ?? 0);
+    // アエルギのスキル「おにぎりの回復＋20%」（v0.3.3）
+    const heal = ITEMS[id].fullHeal ? max - e.hp : Math.round((ITEMS[id].heal ?? 0) * (1 + petSkills().onigiriPct));
     e.hp = Math.min(max, e.hp + heal);
     this.popNumber(this.player.x, this.player.y - 12, `+${fmtNum(heal)}`, '#7dff9a');
     bus.emit('hud');
@@ -1766,7 +1774,7 @@ export class FieldScene extends Phaser.Scene {
     this.companionExp(Math.round(st.def.exp * this.expMul()));
     this.questNotice(onKill(ear().questLog, st.def.kind, ear().petsOut.some((k) => ear().party.includes(k))));
     // まれに仲間になる（設計レビュー39 Q1）。夢回廊の幻も仲間になる（v0.3.1：2026-12-07 ユーザー。幻の主はならない）
-    if (isCompanionKind(st.def.kind) && !st.def.boss && !st.def.miniBoss && !st.def.dreamBoss && Math.random() < recruitChance(derived().dropMul)) {
+    if (isCompanionKind(st.def.kind) && !st.def.boss && !st.def.miniBoss && !st.def.dreamBoss && Math.random() < recruitChance(derived().dropMul * (1 + petSkills().recruitPct))) {
       this.joinCompanion(st.def.kind, s.x, s.y);
     }
     // 素材（設計レビュー31）
@@ -1839,8 +1847,11 @@ export class FieldScene extends Phaser.Scene {
   private hurtPlayer(dmg: number): void {
     if (this.invuln > 0 || this.dead) return;
     const e = ear();
+    // 仲間のスキル（v0.3.3）：受けるダメージを減らす・無敵時間を延ばす
+    const t = petSkills();
+    if (t.dmgTakenPct > 0) dmg = Math.max(1, Math.round(dmg * (1 - t.dmgTakenPct)));
     e.hp = Math.max(0, e.hp - dmg);
-    this.invuln = INVULN;
+    this.invuln = INVULN + t.invulnSec;
     this.popNumber(this.player.x, this.player.y - 12, `-${fmtNum(dmg)}`, '#ff8080');
     // 画面の揺れはなくした（v0.2.13 設計レビュー51 Z1）。ダメージの数字は残す
     bus.emit('hud');
@@ -2297,6 +2308,9 @@ export class FieldScene extends Phaser.Scene {
   /** 素材を拾う（頭上に名前を出す） */
   private gainMaterial(id: string, x: number, y: number): void {
     addMaterial(ear(), id);
+    // 大耳垢のスキル「耳垢の塊の素材が2倍」（v0.3.3）
+    const mul = id === 'm_cerumen' ? petSkills().cerumenMatMul : 1;
+    if (mul > 1) addMaterial(ear(), id, mul - 1);
     this.popNumber(x, y - 34, MATERIALS[id].name, '#c8f0b0');
     // 素材の絵：その場に小さく跳ねて落ち、約1.5秒待ってから主人公に吸い寄せられて消える
     // （設計レビュー34 N1、2026-12-02 ユーザー指定：1〜2秒その場で待機してから吸収）
@@ -2322,7 +2336,7 @@ export class FieldScene extends Phaser.Scene {
   /** 経験値の倍率（学会の抄録集の効果中は1.5倍） */
   /** 素材が落ちる確率の倍率：幸運の倍率×（1＋耳垢腺のしずく）（v0.2.11） */
   private matMul(): number {
-    return derived().dropMul * (1 + curGearBonus().drop);
+    return derived().dropMul * (1 + curGearBonus().drop) * (1 + petSkills().matDropPct); // 仲間のスキル（v0.3.3）
   }
 
   private expMul(): number {
@@ -2551,6 +2565,44 @@ export class FieldScene extends Phaser.Scene {
     }
     if (e.level >= 30) lines.push(`Lv${REBIRTH_LEVEL} まで鍛えたら、また来なさい。研修を最初からやり直す「転生」の話をしよう。`);
     bus.emit('dialog', { speaker: '教授', lines });
+  }
+
+  // ---------------- 仲間のスキル（v0.3.3：設計レビュー61 GG4） ----------------
+
+  private regenT = 0;
+
+  /** 時間で効くスキル：5秒ごとの回復（アエルギ）・拾う範囲（大耳垢） */
+  private updateSkillTicks(dt: number): void {
+    const t = petSkills();
+    if (t.regenPct > 0) {
+      this.regenT += dt;
+      if (this.regenT >= SKILL_REGEN_SEC) {
+        this.regenT = 0;
+        const e = ear();
+        const max = derived().maxHp;
+        if (e.hp < max) {
+          const n = Math.max(1, Math.round(max * t.regenPct));
+          e.hp = Math.min(max, e.hp + n);
+          this.popNumber(this.player.x, this.player.y - 12, `+${fmtNum(n)}`, '#7dff9a');
+          bus.emit('hud');
+        }
+      }
+    } else this.regenT = 0;
+    if (t.pickupPct > 0) {
+      // ふつうは体が触れたら拾う。範囲が広がると、少し離れたおにぎりも拾う
+      const r = PICKUP_BASE * (1 + t.pickupPct);
+      for (const it of this.drops.getChildren() as Phaser.GameObjects.Image[]) {
+        if (it.active && Phaser.Math.Distance.Between(it.x, it.y, this.player.x, this.player.y) < r) this.pickUp(it);
+      }
+    }
+  }
+
+  /** 追加ダメージ（小さな炎）。会心・押し返しはない */
+  private heatHit(s: Sprite, amount: number): void {
+    const st = s.getData('st') as EnemyState;
+    if (st.hp <= 0) return;
+    this.puff(s.x + (Math.random() - 0.5) * 8, s.y - 4, 0xff7a3a);
+    this.applyHit(s, amount, false, '#ff9a5a', 0);
   }
 
   // ---------------- 当直明けの夢回廊（v0.3.1：設計レビュー58） ----------------

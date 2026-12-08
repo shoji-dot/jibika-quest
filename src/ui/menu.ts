@@ -13,8 +13,9 @@ import { writeSave } from '../game/storage';
 import { toast } from './hud';
 import {
   COMPANION_KINDS, COMPANIONS, companionBonus, companionPoints, NO_RESEARCH, NOTE_REWARDS, PARTY_SIZE, PET_BEHAVIOR, petExpToNext, petLevelCap,
-  RESEARCH_MAX, researchOf, researchTitle, toggleParty, type CompanionKind,
+  RESEARCH_MAX, researchOf, researchTitle, toggleParty, type Companion, type CompanionKind,
 } from '../systems/companions';
+import { PET_SKILLS } from '../systems/petSkills';
 import { companionIconURL } from '../art/companionArt';
 import { bindBoard, boardBody, questTabBody, resetBoard } from './board';
 import { learnSpell, setSlot, SLOT_COUNT, SPELL_IDS, SPELLS, spRegen, type SpellId } from '../systems/magic';
@@ -39,6 +40,18 @@ const TABS: [Tab, string][] = [
 let tab: Tab = 'status';
 /** 仲間のタブの中の表示：一覧／研究ノート（v0.3.2 設計レビュー61 GG5） */
 let partyView: 'list' | 'note' = 'list';
+/** 仲間のスキルの一覧（v0.3.3 設計レビュー61 GG4）：覚えたもの・まだのもの */
+function skillLines(c: Companion, inParty: boolean): string {
+  const cap = petLevelCap(c);
+  const rows = PET_SKILLS[c.kind].map((sk) => {
+    const got = c.level >= sk.lv;
+    const note = got ? '' : sk.lv > cap ? `（研究 ${(sk.lv - 100) * 2} で届く）` : '';
+    return `<li class="${got ? 'got' : 'locked'}">Lv${sk.lv}　${got ? esc(sk.name) : '？？？'}${note}</li>`;
+  }).join('');
+  const state = !inParty ? '連れて行くと効きます' : c.down ? '倒れている間は効きません' : '効いています';
+  return `<div class="skills"><p>スキル（${state}）</p><ul>${rows}</ul></div>`;
+}
+
 /** 研究ノート（v0.3.2 設計レビュー61 GG5）：仲間ごとの研究数・レベルの上限・次の区切り、敵ごとの倒した数 */
 function researchNoteBody(): string {
   const e = ear();
@@ -293,6 +306,7 @@ function body(): string {
           <p>Lv${c.level} / ${cap}（経験値 ${fmtNum(c.exp)} / ${need}）　研究 ${researchOf(c)}/${NO_RESEARCH.includes(kind) ? 1 : RESEARCH_MAX}</p>
           <p>得意：${STAT_LABELS[def.stat].name}　連れていると ＋${companionPoints(c.level)}${on && !e.petsOut.includes(kind) ? '（しまっている間は減る）' : ''}</p>
           <p>戦い方：${esc(petTypeLabel(kind))}／${esc(PET_BEHAVIOR[kind].styleName)}</p>
+          ${skillLines(c, on)}
           <p>${c.down ? '<b class="warn">倒れている</b>　' : ''}体力 ${fmtNum(petHpOf(c))} / ${fmtNum(petMaxHpOf(c))}　攻撃 ${fmtNum(petDerivedOf(c).atk)}（${isRanged(kind) ? STAT_LABELS.mag.name : STAT_LABELS.str.name}で決まる）</p>
           <p class="pet-stats">${STAT_KEYS.map((k) => `${STAT_LABELS[k].name} ${ensurePetStats(c)[k]}`).join('　')}</p>
         </div>`;
