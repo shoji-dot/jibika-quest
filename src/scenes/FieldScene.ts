@@ -115,6 +115,7 @@ const SUMMON_GI0 = 1000; // 呼び出した起炎菌の組番号はここから�
 const PLUG_GI0 = 2000; // 洞窟の主が呼び出した菌の組番号はここから（再出現しない。v0.2.11）
 const SKILL_REGEN_SEC = 5; // アエルギのスキル：5秒ごとに回復（v0.3.3）
 const PICKUP_BASE = 16; // 拾う範囲（体が触れる程度。大耳垢のスキルで広がる：v0.3.3）
+const ENEMY_ANIM_FPS = 3; // 敵の2コマの速さ（1秒に3コマ。響きの民と同じ。仮：設計レビュー65 II4）
 const MARUTO_ID = 'i_maruto'; // 丸刀（第2章の鍵になる道具：v0.4.0）
 const DREAM_GI0 = 3000; // 夢回廊の幻の組番号はここから（再出現しない。v0.3.1）
 const DREAM_REGION_Y0 = REGIONS.find((r) => r.id === 'dream')!.y0;
@@ -222,7 +223,7 @@ export class FieldScene extends Phaser.Scene {
     registerBossArt(this);
     registerMaterialIcons(this);
     registerCompanionArt(this);
-    registerDreamArt(this, [...DREAM_KINDS, 'plug0']); // 幻の絵（紫の濃淡）も作る
+    registerDreamArt(this, [...DREAM_KINDS, ...DREAM_KINDS.map((k) => `${k}_f1`), 'plug0']); // 幻の絵（紫の濃淡）も作る。2コマ目も（v0.4.1）
     registerChapter2Art(this); // 第2章 鼓室の絵（v0.4.0）
     this.mapData = buildMap();
     store.dreamFloor = 0; // 夢の中で終わっていても、読み込んだら起きている
@@ -1462,6 +1463,16 @@ export class FieldScene extends Phaser.Scene {
    * 組を出す。count を渡すとその数だけ（洞窟の主の呼び出しは1匹ずつ）。
    * defOverride を渡すと、その定義で出す（夢回廊の幻：v0.3.1）
    */
+  /** 敵の2コマの動き（v0.4.1：設計レビュー65 II4）。2コマ目の絵（キー_f1）があるときだけ動かす。動かしたら true */
+  private playEnemyAnim(s: Sprite, tex: string): boolean {
+    const f1 = `${tex}_f1`;
+    if (!this.textures.exists(tex) || !this.textures.exists(f1)) return false;
+    const key = `enemy_${tex}`;
+    if (!this.anims.exists(key)) this.anims.create({ key, frames: [{ key: tex }, { key: f1 }], frameRate: ENEMY_ANIM_FPS, repeat: -1 });
+    s.play({ key, startFrame: Math.random() < 0.5 ? 0 : 1 });
+    return true;
+  }
+
   private spawnGroup(gi: number, sp: Spawn, count?: number, defOverride?: EnemyDef): void {
     const def = defOverride ?? ENEMIES[sp.kind];
     const n = count ?? def.group;
@@ -1470,6 +1481,7 @@ export class FieldScene extends Phaser.Scene {
       const x = sp.tx * TILE + 8 + (i - (n - 1) / 2) * 12;
       const y = sp.ty * TILE + 8 + (i % 2) * 6;
       const s = this.enemies.create(x, y, bigPlug ? 'plug0' : def.kind) as Sprite;
+      if (!bigPlug) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）
       const b = s.body as Body;
       if (bigPlug) {
         // 洞窟の主（48×48）：当たり判定は絵より一回り小さく、動かない
@@ -2934,7 +2946,9 @@ export class FieldScene extends Phaser.Scene {
     }
     for (const s of this.dreamEnemies()) {
       // 幻の絵（紫の濃淡。設計レビュー58 EE1）に差し替える
-      if (this.textures.exists(dreamTextureKey(s.texture.key))) s.setTexture(dreamTextureKey(s.texture.key));
+      // 2コマで動いている敵は、幻の2コマに切り替える（v0.4.1）
+      const dk = dreamTextureKey(s.texture.key.replace(/_f1$/, ''));
+      if (!this.playEnemyAnim(s, dk) && this.textures.exists(dk)) s.setTexture(dk);
       s.setAlpha(0);
       this.tweens.add({ targets: s, alpha: 0.92, duration: 500 }); // ふわっと現れる
     }

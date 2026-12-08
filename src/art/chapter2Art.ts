@@ -26,6 +26,28 @@ const ART: Record<string, { palette: Record<string, string>; rows: string[] }> =
       '....k..k...k....',
     ],
   },
+  // 滲出のしずくの2コマ目（v0.4.1：設計レビュー65 II4）
+  effusion_f1: {
+    palette: { k: '#5a4a20', y: '#e8d890', l: '#fff4c8', d: '#b8a050', w: '#ffffff', e: '#2a2010' },
+    rows: [
+      '................',
+      '................',
+      '.....kkkkkk.....',
+      '...kkyyyyyykk...',
+      '..kyylwyyyyyyk..',
+      '..kylwlyyyyyyk..',
+      '.kyylyyyyyyyyyk.',
+      '.kyyekyyyyekyyk.',
+      '.kyyeeyyyyeeyyk.',
+      'kyyyyyyyyyylllyk',
+      'kyllyyykkyylylyk',
+      'kdllyyyyyyylllyk',
+      'kddyyyyyyyyyyydk',
+      '.kdddyddddyddddk',
+      '..kkdkkdkkkdkkk.',
+      '..k...k....k..k.',
+    ],
+  },
   // 皮弁の扉（鼓室側）：めくれた皮膚の弧。触れると外耳道へ戻る
   tymp_door: {
     palette: { k: '#5a2a2a', s: '#f0b8a8', d: '#d08878', l: '#ffd8cc', g: '#a8c8e8' },
@@ -150,4 +172,8 @@ export function registerChapter2Art(scene: Phaser.Scene): void {
   makeInflamed(scene, 'pneumo', 'me_pneumo');
   makeInflamed(scene, 'hflu', 'me_hflu');
   makeInflamed(scene, 'morax', 'me_morax');
+  // 2コマ目も同じ色替えにする（v0.4.1：設計レビュー65 II4）
+  makeInflamed(scene, 'pneumo_f1', 'me_pneumo_f1');
+  makeInflamed(scene, 'hflu_f1', 'me_hflu_f1');
+  makeInflamed(scene, 'morax_f1', 'me_morax_f1');
 }
