@@ -70,7 +70,8 @@ export interface EnemyDef {
   respawnSec: number; // 組が全滅してから再出現までの基本時間（秒）。ステージの倍率を掛ける（設計レビュー17 R2）
   weak: Partial<Record<WeaponType, number>>; // 相性倍率
   medicalIds: string[];
-  size?: number; // 絵の大きさ（ドット）。省略時は16（設計レビュー21 B1）
+  size?: number; // 戦いに使う大きさ（ドット）。省略時は16（設計レビュー21 B1）。攻撃の届く距離・出現エリアの決まりに使う
+  art?: number; // 絵の大きさ（ドット・正方形）。省略時は16。判定には使わない（v0.4.2：設計レビュー67 JJ2）
   boss?: boolean; // ボス（再出現しない・押し戻されない・動かない。設計レビュー21 B6）
   miniBoss?: boolean; // 洞窟の主（決まった場所に戻る・動かない・押し戻されない。v0.2.11 設計レビュー46 V4）
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
@@ -85,39 +86,39 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   hoteri: {
     kind: 'hoteri', name: 'ホテリ', motif: '炎症',
     hp: 18, atk: 4, def: 0, evade: 0, speed: 28, wander: 14, sight: 70, exp: 6, group: 1, respawnSec: 20, money: 3, rare: { id: 'g_cotton', chance: 0.03 }, mat: { id: 'm_heat', chance: 0.3 },
-    weak: { blade: 1.0, suction: 1.0 }, medicalIds: [],
+    weak: { blade: 1.0, suction: 1.0 }, medicalIds: [], art: 32,
   },
   pneumo: {
     kind: 'pneumo', name: 'ニューモ兄弟', motif: '肺炎球菌',
     hp: 15, atk: 5, def: 0, evade: 0.05, speed: 42, wander: 18, sight: 80, exp: 7, group: 2, respawnSec: 25, money: 3, rare: { id: 'g_otoscope', chance: 0.02 }, mat: { id: 'm_shell', chance: 0.25 },
-    weak: { blade: 1.2, suction: 0.8 }, medicalIds: ['MED-AOM-02'],
+    weak: { blade: 1.2, suction: 0.8 }, medicalIds: ['MED-AOM-02'], art: 32,
   },
   hflu: {
     kind: 'hflu', name: 'ヘモフィ', motif: 'インフルエンザ菌（無莢膜型）',
     hp: 9, atk: 3, def: 0, evade: 0.15, speed: 60, wander: 30, sight: 90, exp: 4, group: 3, respawnSec: 15, money: 2, rare: { id: 'g_otoscope', chance: 0.02 }, mat: { id: 'm_feather', chance: 0.25 },
-    weak: { blade: 0.9, suction: 1.5 }, medicalIds: ['MED-AOM-02'],
+    weak: { blade: 0.9, suction: 1.5 }, medicalIds: ['MED-AOM-02'], art: 24,
   },
   morax: {
     kind: 'morax', name: 'モラクセ姉妹', motif: 'モラクセラ・カタラーリス',
     hp: 20, atk: 4, def: 1, evade: 0.05, speed: 36, wander: 16, sight: 80, exp: 7, group: 2, respawnSec: 25, money: 3, rare: { id: 'g_otoscope', chance: 0.02 }, mat: { id: 'm_grain', chance: 0.25 },
-    weak: { blade: 1.2, suction: 0.9 }, medicalIds: ['MED-AOM-02'],
+    weak: { blade: 1.2, suction: 0.9 }, medicalIds: ['MED-AOM-02'], art: 32,
   },
   // ---- 耳垢の洞窟（v0.2.10：設計レビュー46 V3）。外耳道の約2倍の強さ。数値は仮 ----
   aeru: {
     kind: 'aeru', name: 'アエルギ', motif: '緑膿菌（外耳炎）',
     hp: 40, atk: 8, def: 1, evade: 0.1, speed: 55, wander: 28, sight: 90, exp: 14, group: 2, respawnSec: 20, money: 6, mat: { id: 'm_slime', chance: 0.25 },
-    weak: { blade: 1.0, suction: 1.2 }, medicalIds: ['MED-OE-01'],
+    weak: { blade: 1.0, suction: 1.2 }, medicalIds: ['MED-OE-01'], art: 32,
   },
   staph: {
     kind: 'staph', name: 'スタフィ房', motif: '黄色ブドウ球菌（外耳炎）',
     hp: 22, atk: 6, def: 2, evade: 0, speed: 34, wander: 16, sight: 80, exp: 8, group: 4, respawnSec: 25, money: 4, mat: { id: 'm_cluster', chance: 0.2 },
-    weak: { blade: 1.2, suction: 0.8 }, medicalIds: ['MED-OE-01'],
+    weak: { blade: 1.2, suction: 0.8 }, medicalIds: ['MED-OE-01'], art: 24,
   },
   // 動かない。胞子を飛ばし、時間で体力が戻る（焼灼の円の中では戻らない）
   niger: {
     kind: 'niger', name: 'ニゲル', motif: 'アスペルギルス（外耳道真菌症）',
     hp: 70, atk: 7, def: 3, evade: 0, speed: 0, wander: 0, sight: 100, exp: 18, group: 1, respawnSec: 30, money: 7, mat: { id: 'm_spore', chance: 0.3 },
-    weak: { blade: 0.8, suction: 1.3 }, medicalIds: ['MED-OM-01'],
+    weak: { blade: 0.8, suction: 1.3 }, medicalIds: ['MED-OM-01'], art: 32,
   },
   // 耳垢の洞窟の最奥の主（v0.2.11：設計レビュー46 V4）。数値は systems/plug.ts の PLUG にまとめている
   plug: {
@@ -130,23 +131,23 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   me_pneumo: {
     kind: 'me_pneumo', name: '中耳のニューモ兄弟', motif: '肺炎球菌（急性中耳炎）', base: 'pneumo',
     hp: 60, atk: 13, def: 3, evade: 0.05, speed: 46, wander: 20, sight: 90, exp: 30, group: 2, respawnSec: 25, money: 10, mat: { id: 'm_shell', chance: 0.3 },
-    weak: { blade: 1.2, suction: 0.8 }, medicalIds: ['MED-AOM-02'],
+    weak: { blade: 1.2, suction: 0.8 }, medicalIds: ['MED-AOM-02'], art: 32,
   },
   me_hflu: {
     kind: 'me_hflu', name: '中耳のヘモフィ', motif: 'インフルエンザ菌（急性中耳炎）', base: 'hflu',
     hp: 36, atk: 10, def: 2, evade: 0.15, speed: 64, wander: 32, sight: 100, exp: 20, group: 3, respawnSec: 18, money: 7, mat: { id: 'm_feather', chance: 0.3 },
-    weak: { blade: 0.9, suction: 1.5 }, medicalIds: ['MED-AOM-02'],
+    weak: { blade: 0.9, suction: 1.5 }, medicalIds: ['MED-AOM-02'], art: 24,
   },
   me_morax: {
     kind: 'me_morax', name: '中耳のモラクセ姉妹', motif: 'モラクセラ・カタラーリス（急性中耳炎）', base: 'morax',
     hp: 75, atk: 12, def: 4, evade: 0.05, speed: 40, wander: 18, sight: 90, exp: 32, group: 2, respawnSec: 25, money: 10, mat: { id: 'm_grain', chance: 0.3 },
-    weak: { blade: 1.2, suction: 0.9 }, medicalIds: ['MED-AOM-02'],
+    weak: { blade: 1.2, suction: 0.9 }, medicalIds: ['MED-AOM-02'], art: 32,
   },
   // 中耳にとどまった分泌物（台帳 MED-AOM-06 の等級Aの部分）をモチーフにした、ゆっくり動く大きなしずく。吸引がよく効く
   effusion: {
     kind: 'effusion', name: '滲出のしずく', motif: '中耳の分泌物（急性中耳炎）',
     hp: 90, atk: 9, def: 5, evade: 0, speed: 18, wander: 10, sight: 80, exp: 28, group: 1, respawnSec: 30, money: 8, mat: { id: 'm_drop', chance: 0.3 },
-    weak: { blade: 0.8, suction: 1.5 }, medicalIds: ['MED-AOM-06'],
+    weak: { blade: 0.8, suction: 1.5 }, medicalIds: ['MED-AOM-06'], art: 32,
   },
   // 中ボス（鼓膜の門）。数値は systems/boss.ts の BULGE にまとめている（設計レビュー21）
   bulge: {

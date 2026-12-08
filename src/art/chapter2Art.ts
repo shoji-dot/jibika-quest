@@ -1,51 +1,45 @@
-// 第2章 鼓室（v0.4.0：設計レビュー63）の絵：中耳の菌（元の絵を赤みがかった色に）・滲出のしずく・扉・看板・骨の壁（16×16）。
+// 第2章 鼓室（v0.4.0：設計レビュー63）の絵：中耳の菌（元の絵を赤みがかった色に）・滲出のしずく（32×32）・扉・看板・骨の壁（16×16）。
 // すべて演出で、菌や構造の実際の形・色を表すものではない。
 import type Phaser from 'phaser';
 import { drawRows } from './art';
 
 const ART: Record<string, { palette: Record<string, string>; rows: string[] }> = {
-  // 滲出のしずく → ウーズ（粘体）の姿。中に泡が見える、どろどろの琥珀色のかたまり（設計レビュー65 II1）
+  // 滲出のしずく（中耳の分泌物） → ウーズ（粘体）。32×32・ポップ（v0.4.2：設計レビュー67 JJ1・JJ3。描き方は docs/mockups/67_kit.py）
   effusion: {
-    palette: { k: '#5a4a20', y: '#e8d890', l: '#fff4c8', d: '#b8a050', w: '#ffffff', e: '#2a2010' },
+    palette: { a: '#000000', b: '#fff4c0', c: '#f0d870', d: '#fff6d0', e: '#c8a840', f: '#ffffff', g: '#2a2010' },
     rows: [
-      '................',
-      '................',
-      '.....kkkkkk.....',
-      '...kkyyyyyykk...',
-      '..kyylwyyyyyyk..',
-      '..kylwlyyyyyyk..',
-      '.kyylyyyyyyyyyk.',
-      '.kyyekyyyyekyyk.',
-      '.kyyeeyyyyeeyyk.',
-      'kyyyyyyyyyylllyk',
-      'kyllyyykkyylylyk',
-      'kdllyyyyyyylllyk',
-      'kddyyyyyyyyyyydk',
-      '.kdddyddddyddddk',
-      '..kkdkkdkkkdkkk.',
-      '....k..k...k....',
-    ],
-  },
-  // 滲出のしずくの2コマ目（v0.4.1：設計レビュー65 II4）
-  effusion_f1: {
-    palette: { k: '#5a4a20', y: '#e8d890', l: '#fff4c8', d: '#b8a050', w: '#ffffff', e: '#2a2010' },
-    rows: [
-      '................',
-      '................',
-      '.....kkkkkk.....',
-      '...kkyyyyyykk...',
-      '..kyylwyyyyyyk..',
-      '..kylwlyyyyyyk..',
-      '.kyylyyyyyyyyyk.',
-      '.kyyekyyyyekyyk.',
-      '.kyyeeyyyyeeyyk.',
-      'kyyyyyyyyyylllyk',
-      'kyllyyykkyylylyk',
-      'kdllyyyyyyylllyk',
-      'kddyyyyyyyyyyydk',
-      '.kdddyddddyddddk',
-      '..kkdkkdkkkdkkk.',
-      '..k...k....k..k.',
+      '................................',
+      '................................',
+      '................................',
+      '................................',
+      '................................',
+      '................................',
+      '.............aaaaaaa............',
+      '..........aaabbbbbbbaaa.........',
+      '........aabbbbcccccccbbaa.......',
+      '.......abbbcccccccccccccba......',
+      '......abbccccccccccccccccca.....',
+      '.....abbccccccccccccccccccca....',
+      '....abbccccccccccccccccccdcca...',
+      '...abbccccccccccccccccccdddcea..',
+      '...abcdccccccccccccccccccdccea..',
+      '...abdddcccfggccccccfggcccccca..',
+      '..abbcdccccgggccccccgggccccccea.',
+      '..abcccccccgggccccccgggccccccea.',
+      '..accccccccgggccccccgggccccccea.',
+      '..accccccccgggccccccgggccccccea.',
+      '..acccccccccccccccccccdddccccea.',
+      '..accccccccccccgggcccdcccdcccea.',
+      '..accccdddccccgggggcdcccccdccea.',
+      '..acccddcddccccgggccdcccccdccea.',
+      '..acccdcccdcccccccccdcccccdccea.',
+      '..acccddcddccccccccccdcccdcccea.',
+      '..accccdddeeeeeeeeeeeedddccccea.',
+      '..aeeeeeeeeeeeeeeeeeeeeeeeeeeea.',
+      '.aeeeeeeeeeeeeeeeeeeeeeeeeeeeeea',
+      '..aeeeeeeeeeeeeeeeeeeeeeeeeeeea.',
+      '...aaaeeeeeeeeeeeeeeeeeeeaaeea..',
+      '.....aeeaaaaaaeeaaaaaaeea.aeea..',
     ],
   },
   // 皮弁の扉（鼓室側）：めくれた皮膚の弧。触れると外耳道へ戻る
@@ -164,15 +158,15 @@ export function registerChapter2Art(scene: Phaser.Scene): void {
   for (const [key, def] of Object.entries(ART)) {
     if (scene.textures.exists(key)) continue;
     const c = document.createElement('canvas');
-    c.width = 16;
-    c.height = 16;
+    c.width = def.rows[0].length; // 大きさは行のデータから（滲出のしずくは32×32：v0.4.2）
+    c.height = def.rows.length;
     drawRows(c.getContext('2d')!, def.rows, def.palette);
     scene.textures.addCanvas(key, c);
   }
   makeInflamed(scene, 'pneumo', 'me_pneumo');
   makeInflamed(scene, 'hflu', 'me_hflu');
   makeInflamed(scene, 'morax', 'me_morax');
-  // 2コマ目も同じ色替えにする（v0.4.1：設計レビュー65 II4）
+  // 2コマ目があれば同じ色替えにする（v0.4.1：設計レビュー65 II4。v0.4.2 の大きな絵の2コマ目は v0.4.2.1 で描く。それまでは元の絵がないので何もしない）
   makeInflamed(scene, 'pneumo_f1', 'me_pneumo_f1');
   makeInflamed(scene, 'hflu_f1', 'me_hflu_f1');
   makeInflamed(scene, 'morax_f1', 'me_morax_f1');

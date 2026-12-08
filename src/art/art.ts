@@ -232,7 +232,9 @@ function registerEffects(scene: Phaser.Scene): void {
 
 export function registerArt(scene: Phaser.Scene): void {
   for (const key of Object.keys(SPRITES)) {
-    const [c, ctx] = makeCanvas(16, 16);
+    // 大きさは行のデータから決める（敵は24・32もある：v0.4.2 設計レビュー67）
+    const rows = expandRows(SPRITES[key]);
+    const [c, ctx] = makeCanvas(rows[0].length, rows.length);
     drawSprite(ctx, key);
     scene.textures.addCanvas(key, c);
   }

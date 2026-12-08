@@ -10,6 +10,7 @@ import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/clas
 import { registerChapter2Art } from '../art/chapter2Art';
 import { GATE_RETURN, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
+import { artLayout, ENEMY_BODY } from '../systems/enemyArt';
 import { ARENA_BOTTOM, CAVE_MIN_LEVEL, LAIR_BOTTOM, LAIR_TOP, PLUG_TILE, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearLightWithLevel, giveAccExp } from '../systems/equipment';
@@ -721,7 +722,7 @@ export class FieldScene extends Phaser.Scene {
     const dv = derived();
     // 命中判定（吸引の杖は必中）
     if (!rollHit(hitChance(ear().stats.luk, st.def.evade, w.sureHit), Math.random)) {
-      this.popNumber(s.x, s.y - 8, 'MISS', '#b8b0c0');
+      this.popNumber(s.x, s.y - 8 - this.lift(s), 'MISS', '#b8b0c0');
       return;
     }
     const isBoss = !!st.def.boss;
@@ -765,7 +766,7 @@ export class FieldScene extends Phaser.Scene {
     st.hp -= amount;
     // ボスは数字を当たった場所（主人公に近い縁）に出す
     const nx = isBoss ? (s.x + this.player.x) / 2 : s.x;
-    const ny = isBoss ? Math.max(s.y + 10, this.player.y - 18) : big ? s.y - 18 : s.y - 8;
+    const ny = isBoss ? Math.max(s.y + 10, this.player.y - 18) : big ? s.y - 18 : s.y - 8 - this.lift(s);
     this.popNumber(nx, ny, crit ? `${fmtNum(amount)}!` : fmtNum(amount), crit ? '#ffe066' : color);
     if (!big && push !== 0) {
       const dir = new Phaser.Math.Vector2(s.x - this.player.x, s.y - this.player.y).normalize();
@@ -1295,7 +1296,7 @@ export class FieldScene extends Phaser.Scene {
       // 印：敵の上（ボスは主人公に近い下の縁）に赤い短い線
       const big = (st.def.size ?? 16) > 16;
       const mx = big ? Phaser.Math.Clamp(this.player.x, t.x - 30, t.x + 30) : t.x;
-      const my = big ? t.y + 18 : t.y - 11;
+      const my = big ? t.y + 18 : t.y - 11 - this.lift(t);
       this.markG.lineStyle(1.5, 0xff4a5a, 0.9);
       this.markG.lineBetween(mx - 4, my + 1, mx + 4, my - 1);
     }
@@ -1463,6 +1464,12 @@ export class FieldScene extends Phaser.Scene {
    * 組を出す。count を渡すとその数だけ（洞窟の主の呼び出しは1匹ずつ）。
    * defOverride を渡すと、その定義で出す（夢回廊の幻：v0.3.1）
    */
+  /** 頭の上の数字・印を、大きな絵の分だけ上に出す（v0.4.2：設計レビュー67 JJ2。見た目だけ） */
+  private lift(s: Sprite): number {
+    const st = s.getData('st') as EnemyState | undefined;
+    return st && !st.def.boss && !st.def.miniBoss && !st.def.dreamBoss ? artLayout(st.def.art).lift : 0;
+  }
+
   /** 敵の2コマの動き（v0.4.1：設計レビュー65 II4）。2コマ目の絵（キー_f1）があるときだけ動かす。動かしたら true */
   private playEnemyAnim(s: Sprite, tex: string): boolean {
     const f1 = `${tex}_f1`;
@@ -1488,7 +1495,10 @@ export class FieldScene extends Phaser.Scene {
         b.setSize(38, 30).setOffset(5, 10);
         b.setImmovable(true);
       } else {
-        b.setSize(10, 9).setOffset(3, 5);
+        // 絵の大きさ（24・32）に合わせて基準点を足元へ下げ、当たり判定は今と同じ場所に置く（v0.4.2：設計レビュー67 JJ2）
+        const L = artLayout(def.art);
+        s.setOrigin(0.5, L.originY);
+        b.setSize(ENEMY_BODY.w, ENEMY_BODY.h).setOffset(L.offX, L.offY);
       }
       s.setData('st', {
         def,
@@ -1597,7 +1607,7 @@ export class FieldScene extends Phaser.Scene {
     const ct = this.chaseTarget(s, st.def.sight);
     if (!ct) return;
     st.dropT = NIGER_SPORE_SEC;
-    const spore = this.add.circle(s.x, s.y - 6, 2.5, 0x2a2a34).setStrokeStyle(1, 0xb8b8c0).setDepth(9998);
+    const spore = this.add.circle(s.x, s.y - 6 - this.lift(s) / 2, 2.5, 0x2a2a34).setStrokeStyle(1, 0xb8b8c0).setDepth(9998);
     const tx = ct.x;
     const ty = ct.y;
     const len = Math.max(1, Math.hypot(tx - s.x, ty - s.y));
@@ -1784,7 +1794,7 @@ export class FieldScene extends Phaser.Scene {
 
     // 経験値
     const gained = addExp(progress(), Math.round(st.def.exp * this.expMul()), rebirths());
-    this.popNumber(s.x, s.y - 14, `EXP+${fmtNum(st.def.exp)}`, '#9fd8ff');
+    this.popNumber(s.x, s.y - 14 - this.lift(s), `EXP+${fmtNum(st.def.exp)}`, '#9fd8ff');
     if (gained > 0) {
       const e = ear();
       e.hp = derived().maxHp; // レベルアップで全回復
@@ -1803,7 +1813,7 @@ export class FieldScene extends Phaser.Scene {
     if (st.def.mat && Math.random() < st.def.mat.chance * this.matMul()) this.gainMaterial(st.def.mat.id, s.x, s.y);
     // 研究費（設計レビュー24 F2）
     ear().money += Math.round(st.def.money * moneyMul()); // 開業医は＋30%（v0.3.0）
-    this.popNumber(s.x, s.y - 24, `研究費+${fmtNum(st.def.money)}`, '#ffd76a');
+    this.popNumber(s.x, s.y - 24 - this.lift(s), `研究費+${fmtNum(st.def.money)}`, '#ffd76a');
     // まれにアクセサリーを落とす（F5）。持っていないものだけ
     // 幸運で落とし物の確率が上がる
     if (st.def.rare && Math.random() < st.def.rare.chance * derived().dropMul) this.gainGear(st.def.rare.id);
