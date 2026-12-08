@@ -10,7 +10,7 @@ import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/clas
 import { registerChapter2Art } from '../art/chapter2Art';
 import { GATE_RETURN, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
-import { artLayout, ENEMY_BODY } from '../systems/enemyArt';
+import { artLayout, ENEMY_BODY, groupOffset } from '../systems/enemyArt';
 import { ARENA_BOTTOM, CAVE_MIN_LEVEL, LAIR_BOTTOM, LAIR_TOP, PLUG_TILE, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearLightWithLevel, giveAccExp } from '../systems/equipment';
@@ -1485,8 +1485,10 @@ export class FieldScene extends Phaser.Scene {
     const n = count ?? def.group;
     const bigPlug = !!(def.miniBoss || def.dreamBoss); // 大耳垢の絵（48×48）
     for (let i = 0; i < n; i++) {
-      const x = sp.tx * TILE + 8 + (i - (n - 1) / 2) * 12;
-      const y = sp.ty * TILE + 8 + (i % 2) * 6;
+      // 群れの間隔は絵の大きさに合わせる（v0.4.2.2：レポート68 §3。16×16 は今までどおり12px）
+      const o = groupOffset(i, n, def.art);
+      const x = sp.tx * TILE + 8 + o.dx;
+      const y = sp.ty * TILE + 8 + o.dy;
       const s = this.enemies.create(x, y, bigPlug ? 'plug0' : def.kind) as Sprite;
       if (!bigPlug) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）
       const b = s.body as Body;

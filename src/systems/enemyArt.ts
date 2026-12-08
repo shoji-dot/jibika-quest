@@ -27,3 +27,18 @@ export function artLayout(art = 16): ArtLayout {
     lift: art - 16,
   };
 }
+
+/** 群れの横の間隔の最小（16×16 の絵のときの値） */
+export const GROUP_GAP_MIN = 12;
+/** 群れの横の間隔：絵の大きさの何割か（v0.4.2.2：レポート68 §3 の判断。32→19px、24→14px） */
+export const GROUP_GAP_RATIO = 0.6;
+
+/** 群れの横の間隔（px） */
+export function groupGap(art = 16): number {
+  return Math.max(GROUP_GAP_MIN, Math.round(art * GROUP_GAP_RATIO));
+}
+
+/** 群れの i 匹目（n 匹中）の、出現場所の中心からのずれ（px）。縦は1匹おきに6px下げる（今までどおり） */
+export function groupOffset(i: number, n: number, art = 16, gap = groupGap(art)): { dx: number; dy: number } {
+  return { dx: (i - (n - 1) / 2) * gap, dy: (i % 2) * 6 };
+}

@@ -41,3 +41,18 @@ describe('敵の絵の大きさ', () => {
     for (const k of ['hoteri', 'pneumo', 'hflu', 'morax', 'aeru', 'staph', 'niger', 'effusion'] as const) expect(ENEMIES[k].size).toBeUndefined();
   });
 });
+
+import { groupGap, groupOffset } from '../src/systems/enemyArt';
+describe('群れの間隔（v0.4.2.2）', () => {
+  it('16→12px（今までと同じ）、24→14px、32→19px', () => {
+    expect(groupGap(16)).toBe(12);
+    expect(groupGap()).toBe(12);
+    expect(groupGap(24)).toBe(14);
+    expect(groupGap(32)).toBe(19);
+  });
+  it('並び方：中心をはさんで左右に、縦は1匹おきに6px', () => {
+    expect(groupOffset(0, 2, 32)).toEqual({ dx: -9.5, dy: 0 });
+    expect(groupOffset(1, 2, 32)).toEqual({ dx: 9.5, dy: 6 });
+    expect(groupOffset(0, 1, 32)).toEqual({ dx: 0, dy: 0 });
+  });
+});
