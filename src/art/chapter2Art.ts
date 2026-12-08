@@ -42,6 +42,44 @@ const ART: Record<string, { palette: Record<string, string>; rows: string[] }> =
       '.....aeeaaaaaaeeaaaaaaeea.aeea..',
     ],
   },
+  // effusion の2コマ目（v0.4.2.1：設計レビュー65 II4・67 JJ5）
+  effusion_f1: {
+    palette: { a: '#000000', b: '#fff4c0', c: '#f0d870', d: '#fff6d0', e: '#c8a840', f: '#ffffff', g: '#2a2010' },
+    rows: [
+      '................................',
+      '................................',
+      '................................',
+      '................................',
+      '................................',
+      '................................',
+      '................................',
+      '................................',
+      '............aaaaaaaaa...........',
+      '.........aaabbbbbbbbbaaa........',
+      '.......aabbbbcccccccccbbaa......',
+      '......abbbcccccccccccccccba.....',
+      '.....abbcccccccccccccccccdca....',
+      '....abbcccccccccccccccccdddca...',
+      '...abbdccccccccccccccccccdccca..',
+      '..abbdddcccfggccccccfggccccccea.',
+      '..abccdccccgggccccccgggccccccca.',
+      '.abbcccccccgggccccccgggcccccccea',
+      '.acccccccccgggccccccgggcccccccea',
+      '.acccccccccgggccccccgggcccccccea',
+      '.accccccccccccccccccccdddcccccea',
+      '.acccccccccccccgggcccdcccdccccea',
+      '.acccccdddccccgggggcdcccccdcccea',
+      '.accccddcddccccgggccdcccccdcccea',
+      '.accccdcccdcccccccccdcccccdcccea',
+      '.accccddcddccccccccccdcccdccccea',
+      '.acccccdddeeeeeeeeeeeedddcccccea',
+      '.aeeeeeeeeeeeeeeeeeeeeeeeeeeeeea',
+      '.aeeeeeeeeeeeeeeeeeeeeeeeeeeeeea',
+      '..aeeeeeeeeeeeeeeeeeeeeeeeeeeea.',
+      '...aeeaaeeeeeeeeeeeeeeeeeeeaaa..',
+      '...aeea.aaaeeaaaaaaeeaaaaeea....',
+    ],
+  },
   // 皮弁の扉（鼓室側）：めくれた皮膚の弧。触れると外耳道へ戻る
   tymp_door: {
     palette: { k: '#5a2a2a', s: '#f0b8a8', d: '#d08878', l: '#ffd8cc', g: '#a8c8e8' },
@@ -166,7 +204,7 @@ export function registerChapter2Art(scene: Phaser.Scene): void {
   makeInflamed(scene, 'pneumo', 'me_pneumo');
   makeInflamed(scene, 'hflu', 'me_hflu');
   makeInflamed(scene, 'morax', 'me_morax');
-  // 2コマ目があれば同じ色替えにする（v0.4.1：設計レビュー65 II4。v0.4.2 の大きな絵の2コマ目は v0.4.2.1 で描く。それまでは元の絵がないので何もしない）
+  // 2コマ目も同じ色替えにする（v0.4.1：設計レビュー65 II4。大きな絵の2コマ目は v0.4.2.1）
   makeInflamed(scene, 'pneumo_f1', 'me_pneumo_f1');
   makeInflamed(scene, 'hflu_f1', 'me_hflu_f1');
   makeInflamed(scene, 'morax_f1', 'me_morax_f1');
