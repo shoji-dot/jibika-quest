@@ -16,8 +16,8 @@ import { registerMaterialIcons } from '../art/materialIcons';
 import { registerCompanionArt } from '../art/companionArt';
 import { onCerumen, onKill, onVisit, questDef } from '../systems/quests';
 import {
-  COMPANIONS, type Companion, giveCompanionExp, isCompanionKind, PET_BEHAVIOR, petPower, pickPetTarget, recruit,
-  recruitChance, RETURN_DIST, TOGGLE_COOLDOWN, toggleOut, type CompanionKind,
+  COMPANIONS, type Companion, giveCompanionExp, isCompanionKind, PET_BEHAVIOR, petPower, pickPetTarget,
+  recruitChance, recruitOrResearch, RESEARCH_DONE_MONEY, RESEARCH_MAX, researchTitle, RETURN_DIST, takeNoteRewards, TOGGLE_COOLDOWN, toggleOut, type CompanionKind,
 } from '../systems/companions';
 import { fmtNum } from '../systems/format';
 import { BULGE, BULGE_SUMMONS, bulgeDefense, canIncise, stepGauge, waveHits } from '../systems/boss';
@@ -907,20 +907,68 @@ export class FieldScene extends Phaser.Scene {
     }
   }
 
-  /** 仲間に加える（同じ種類は1匹だけ）。倒した場所に小さな光を出す */
+  /**
+   * 仲間に加える。同じ種類の2匹目からは研究数が増える（v0.3.2 設計レビュー61 GG1）。
+   * 倒した場所に小さな光を出す
+   */
   private joinCompanion(kind: CompanionKind, x: number, y: number): void {
     const e = ear();
-    if (!recruit(e.companions, e.party, kind, e.petsOut)) return;
+    const r = recruitOrResearch(e.companions, e.party, kind, e.petsOut);
+    if (r.kind === 'none') return;
     const glow = this.add.image(x, y, `pet_${kind}`).setDepth(9999).setScale(0.2).setAlpha(0);
     this.tweens.add({ targets: glow, alpha: 1, scale: 1.6, duration: 450, yoyo: true, hold: 300, onComplete: () => glow.destroy() });
     this.puff(x, y, 0xfff2a0);
-    const following = e.party.includes(kind);
-    bus.emit('toast', {
-      text: `${COMPANIONS[kind].name}が仲間になった！${following ? '一緒に戦ってくれる（左下のアイコンで出す・しまう）' : '（メニューの「仲間」で連れて行けます）'}`,
-      kind: 'good',
-    });
+    const name = COMPANIONS[kind].name;
+    if (r.kind === 'new') {
+      const following = e.party.includes(kind);
+      bus.emit('toast', {
+        text: `${name}が仲間になった！${following ? '一緒に戦ってくれる（左下のアイコンで出す・しまう）' : '（メニューの「仲間」で連れて行けます）'}`,
+        kind: 'good',
+      });
+    } else if (r.kind === 'research') {
+      bus.emit('toast', {
+        text: `${name}の研究が進んだ！ ${r.research}/${RESEARCH_MAX}${r.capUp ? `（レベルの上限 ${r.cap}）` : ''}`,
+        kind: 'good',
+      });
+      this.giveNoteRewards(kind);
+    } else {
+      // 研究が終わっている：研究費に変わる
+      e.money += RESEARCH_DONE_MONEY;
+      bus.emit('toast', { text: `${name}の研究はもう十分だ。研究費 ＋${fmtNum(RESEARCH_DONE_MONEY)}`, kind: 'good' });
+    }
     bus.emit('hud');
     void this.save(false);
+  }
+
+  /** 研究ノートの区切りのご褒美（v0.3.2 GG5） */
+  private giveNoteRewards(kind: CompanionKind): void {
+    const e = ear();
+    const c = e.companions.find((v) => v.kind === kind);
+    if (!c) return;
+    for (const rw of takeNoteRewards(c)) {
+      const got: string[] = [];
+      if (rw.money > 0) {
+        e.money += rw.money;
+        got.push(`研究費 ${fmtNum(rw.money)}`);
+      }
+      if (rw.books > 0) {
+        const id = `i_book_${COMPANIONS[kind].stat}`;
+        const n = gainItem(id, rw.books);
+        got.push(n > 0 ? `${ITEMS[id].name}×${n}` : `${ITEMS[id].name}（持ちきれない）`);
+      }
+      if (rw.title) {
+        const t = researchTitle(kind);
+        const titles = store.data!.series.titles; // 称号はシリーズ共通（v0.3.0 の「首席」と同じ）
+        if (!titles.includes(t)) titles.push(t);
+        got.push(`称号「${t}」`);
+      }
+      this.time.delayedCall(700, () =>
+        bus.emit('dialog', {
+          speaker: '研究ノート',
+          lines: [`${COMPANIONS[kind].name}の研究が ${rw.at} に届いた。`, `ご褒美：${got.join('・')}`],
+        }),
+      );
+    }
   }
 
   /** 左下のアイコンで出す・しまう（設計レビュー41 R3）。連打は1秒防ぐ */
@@ -1637,7 +1685,11 @@ export class FieldScene extends Phaser.Scene {
     if (Math.random() < 0.1 * derived().dropMul) rare('i_pet_bell');
     if (Math.random() < 0.1 * derived().dropMul) rare(`i_book_${STAT_KEYS[Math.floor(Math.random() * STAT_KEYS.length)]}`);
     const e = ear();
-    if (e.flags.plugDefeated) return;
+    if (e.flags.plugDefeated) {
+      // 2回目からは、倒すたびに研究数が増える（v0.3.2 設計レビュー61 GG1）
+      this.joinCompanion('plug', s.x, s.y);
+      return;
+    }
     e.flags.plugDefeated = true;
     this.gainGear('g_gland');
     this.joinCompanion('plug', s.x, s.y);
@@ -1728,6 +1780,9 @@ export class FieldScene extends Phaser.Scene {
     // 図鑑（v0.1 は記録のみ。表示は v0.2）
     const bes = ear().bestiary;
     if (!bes.includes(st.def.kind)) bes.push(st.def.kind);
+    // 倒した数（研究ノート。v0.3.2 設計レビュー61 GG5）。夢回廊の幻は元の種類に数える
+    const kills = (ear().kills ??= {});
+    kills[st.def.kind] = (kills[st.def.kind] ?? 0) + 1;
     // 洞窟の主：呼び出した菌を消し、初めてなら報酬（仲間は経験値を配ったあとに加える。膨隆の主と同じ順番）
     if (st.def.miniBoss) this.defeatPlug(s);
     // 夢回廊：主の初回のご褒美・部屋の幻を全部倒したら階段（v0.3.1）

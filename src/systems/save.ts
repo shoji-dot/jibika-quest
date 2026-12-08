@@ -55,6 +55,8 @@ export interface EarAppData {
   areasCleared: string[];
   quests: Record<string, string>;
   bestiary: string[];
+  /** 敵の種類ごとの倒した数（v0.3.2 設計レビュー61 GG5。それより前の分は数えていない） */
+  kills?: Record<string, number>;
   flags: Record<string, boolean>;
   settings: { controlMode: 'A' | 'C' };
   playTimeSec: number;
@@ -129,6 +131,7 @@ export function createNewSave(name: string, playerId: string, now: Date): SaveDa
         areasCleared: [],
         quests: {},
         bestiary: [],
+        kills: {},
         flags: {},
         settings: { controlMode: 'A' },
         playTimeSec: 0,
@@ -189,6 +192,8 @@ export function migrate(raw: unknown): SaveData {
   ear.magicSlots ??= emptySlots();
   ear.companions ??= []; // v0.2.6 で追加
   for (const c of ear.companions) ensurePetStats(c); // v0.2.14：仲間の能力値（今のレベルまでの伸びを入れる）
+  for (const c of ear.companions) c.research ??= 1; // v0.3.2：研究数（今いる仲間は1から）
+  ear.kills ??= {}; // v0.3.2：倒した数
   ear.party ??= [];
   ear.dream ??= { best: 0, bossCleared: 0 }; // v0.3.1 で追加
   ear.petsOut ??= [...ear.party]; // v0.2.7 で追加：これまで連れていた仲間は出している扱い

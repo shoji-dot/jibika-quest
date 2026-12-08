@@ -1,5 +1,5 @@
 // メニュー（ステータス・装備・道具・セーブ・設定）
-import { GEARS, ITEMS, WEAPONS, gearLight } from '../data/gameData';
+import { ENEMIES, GEARS, ITEMS, WEAPONS, gearLight } from '../data/gameData';
 import { EXCHANGES, MATERIALS, SELL_PRICE, TRADERS, UNSELLABLE, type ExchangeDef } from '../data/materials';
 import { materialIconURL } from '../art/materialIcons';
 import { addBuff, exchangeBlock, payExchange } from '../systems/exchange';
@@ -11,7 +11,10 @@ import { decodeSaveCode, encodeSaveCode } from '../systems/save';
 import { addItem, bus, curClass, derived, ear, gainItem, itemCapOf, itemCount, itemRoomOf, petStowedRate, rebirths, store } from '../game/store';
 import { writeSave } from '../game/storage';
 import { toast } from './hud';
-import { COMPANION_KINDS, COMPANIONS, companionBonus, companionPoints, PARTY_SIZE, PET_BEHAVIOR, toggleParty, type CompanionKind } from '../systems/companions';
+import {
+  COMPANION_KINDS, COMPANIONS, companionBonus, companionPoints, NO_RESEARCH, NOTE_REWARDS, PARTY_SIZE, PET_BEHAVIOR, petExpToNext, petLevelCap,
+  RESEARCH_MAX, researchOf, researchTitle, toggleParty, type CompanionKind,
+} from '../systems/companions';
 import { companionIconURL } from '../art/companionArt';
 import { bindBoard, boardBody, questTabBody, resetBoard } from './board';
 import { learnSpell, setSlot, SLOT_COUNT, SPELL_IDS, SPELLS, spRegen, type SpellId } from '../systems/magic';
@@ -34,6 +37,42 @@ const TABS: [Tab, string][] = [
 ];
 
 let tab: Tab = 'status';
+/** 仲間のタブの中の表示：一覧／研究ノート（v0.3.2 設計レビュー61 GG5） */
+let partyView: 'list' | 'note' = 'list';
+/** 研究ノート（v0.3.2 設計レビュー61 GG5）：仲間ごとの研究数・レベルの上限・次の区切り、敵ごとの倒した数 */
+function researchNoteBody(): string {
+  const e = ear();
+  const pets = COMPANION_KINDS.map((kind) => {
+    const c = e.companions.find((v) => v.kind === kind);
+    if (!c) return `<div class="card locked"><div class="row"><b>？？？</b></div><p>まだ仲間になっていない。</p></div>`;
+    const r = researchOf(c);
+    if (NO_RESEARCH.includes(kind)) {
+      return `<div class="card"><div class="row"><img class="pet-ico" src="${companionIconURL(kind)}" alt=""><b>${esc(COMPANIONS[kind].name)}</b></div>
+        <p>研究：1回しか会えないため、研究は進まない。レベルの上限 ${petLevelCap(c)}</p></div>`;
+    }
+    const next = NOTE_REWARDS.find((v) => v.at > (c.noteReward ?? 0));
+    const reward = (v: (typeof NOTE_REWARDS)[number]) =>
+      [v.money ? `研究費 ${fmtNum(v.money)}` : '', v.books ? `鍛錬の書（${STAT_LABELS[COMPANIONS[kind].stat].name}）×${v.books}` : '', v.title ? `称号「${researchTitle(kind)}」` : '']
+        .filter(Boolean).join('・');
+    return `<div class="card"><div class="row"><img class="pet-ico" src="${companionIconURL(kind)}" alt=""><b>${esc(COMPANIONS[kind].name)}</b>
+        <span class="spacer"></span><span class="v">${r} / ${RESEARCH_MAX}</span></div>
+      <div class="bar exp" style="flex:none"><i style="width:${Math.min(100, (r / RESEARCH_MAX) * 100)}%"></i></div>
+      <p>レベルの上限 ${petLevelCap(c)}（今 Lv${c.level}）</p>
+      <p class="note">${next ? `次の区切り：研究 ${next.at}（${esc(reward(next))}）` : '研究は完了。これからは仲間になるたびに研究費に変わる。'}</p></div>`;
+  }).join('');
+  const kills = e.kills ?? {};
+  const en = ENEMIES as Record<string, (typeof ENEMIES)[keyof typeof ENEMIES]>;
+  const seen = e.bestiary.filter((k) => en[k]);
+  const killRows = seen.length === 0 ? '<p>まだ記録がない。</p>'
+    : seen.map((k) => `<div class="stat"><span>${esc(en[k].name)}</span><span class="v">${fmtNum(kills[k] ?? 0)}</span></div>`).join('');
+  return `<div class="row party-view"><button class="mini" data-party-view="list">仲間</button><button class="mini on" data-party-view="note">研究ノート</button></div>
+    <p class="note">病の精が仲間になるのは演出で、病気が人の役に立つという意味ではありません。</p>
+    <p class="note">同じ種類がまた仲間になると研究が進みます。研究数が 2 増えるごとにレベルの上限が 1 上がり、研究数 200 で Lv200 まで育てられます。</p>
+    ${pets}
+    <h3>倒した数</h3><div class="card">${killRows}</div>
+    <p class="note">倒した数は v0.3.2 から数えています。夢回廊の幻は、元の種類に数えます。</p>`;
+}
+
 /** menu：通常のメニュー／shop：医療材料室／smith：器械の手入れ（設計レビュー24） */
 /** 1回に振るポイントの数（0は残り全部。v0.3.0） */
 let allocStep = 1;
@@ -246,21 +285,24 @@ function body(): string {
           return `<div class="card locked"><div class="row"><b>？？？</b></div><p>${esc(def.how)}</p></div>`;
         }
         const on = e.party.includes(kind);
-        const need = c.level >= LEVEL_CAP ? '—' : fmtNum(expToNext(c.level));
+        const cap = petLevelCap(c);
+        const need = c.level >= cap ? '—' : fmtNum(petExpToNext(c.level));
         return `<div class="card ${on ? 'selected' : ''}">
           <div class="row"><img class="pet-ico" src="${companionIconURL(kind)}" alt=""><b>${esc(def.name)}</b><span class="spacer"></span>
             <button class="mini" data-party="${kind}" ${!on && e.party.length >= PARTY_SIZE ? 'disabled' : ''}>${on ? '外す' : '連れて行く'}</button></div>
-          <p>Lv${c.level}（経験値 ${fmtNum(c.exp)} / ${need}）</p>
+          <p>Lv${c.level} / ${cap}（経験値 ${fmtNum(c.exp)} / ${need}）　研究 ${researchOf(c)}/${NO_RESEARCH.includes(kind) ? 1 : RESEARCH_MAX}</p>
           <p>得意：${STAT_LABELS[def.stat].name}　連れていると ＋${companionPoints(c.level)}${on && !e.petsOut.includes(kind) ? '（しまっている間は減る）' : ''}</p>
           <p>戦い方：${esc(petTypeLabel(kind))}／${esc(PET_BEHAVIOR[kind].styleName)}</p>
           <p>${c.down ? '<b class="warn">倒れている</b>　' : ''}体力 ${fmtNum(petHpOf(c))} / ${fmtNum(petMaxHpOf(c))}　攻撃 ${fmtNum(petDerivedOf(c).atk)}（${isRanged(kind) ? STAT_LABELS.mag.name : STAT_LABELS.str.name}で決まる）</p>
           <p class="pet-stats">${STAT_KEYS.map((k) => `${STAT_LABELS[k].name} ${ensurePetStats(c)[k]}`).join('　')}</p>
         </div>`;
       }).join('');
-      return `<div class="card">
+      if (partyView === 'note') return researchNoteBody();
+      return `<div class="row party-view"><button class="mini on" data-party-view="list">仲間</button><button class="mini" data-party-view="note">研究ノート</button></div>
+        <div class="card">
           <div class="stat"><span>連れて歩く</span><span class="v">${e.party.length} / ${PARTY_SIZE}</span></div>
           <div class="stat"><span>仲間</span><span class="v">${e.companions.length} / ${COMPANION_KINDS.length}</span></div></div>
-        <p class="note">連れている仲間（3匹まで）は、左下のアイコンで出す・しまうを切り替えられます。出している仲間は自分の範囲で敵を倒しに行き、主人公と同じだけ経験値を得て、得意の能力値を上げてくれます（レベル÷2、切り上げ。同じ得意を3匹で1.5倍）。しまっている仲間に入る経験値・能力値は ${Math.round(petStowedRate() * 100)}% です。</p>
+        <p class="note">連れている仲間（3匹まで）は、左下のアイコンで出す・しまうを切り替えられます。出している仲間は自分の範囲で敵を倒しに行き、主人公と同じだけ経験値を得て、得意の能力値を上げてくれます（Lv100 まではレベル÷2、切り上げ。そこから先は5レベルごとに＋1。同じ得意を3匹で1.5倍）。同じ種類がまた仲間になると研究が進み、レベルの上限が上がります（100＋研究数÷2）。しまっている仲間に入る経験値・能力値は ${Math.round(petStowedRate() * 100)}% です。</p>
         ${cards}
         <p class="note">病の精が仲間になるのはゲームの演出です。病原体や病気が人の役に立つという意味ではありません。</p>`;
     }
@@ -374,6 +416,12 @@ function bind(el: HTMLElement): void {
       if (eq.acc1 === id) eq.acc1 = null;
       if (eq.acc2 === id) eq.acc2 = null;
       afterGearChange();
+    }),
+  );
+  el.querySelectorAll<HTMLButtonElement>('[data-party-view]').forEach((b) =>
+    b.addEventListener('click', () => {
+      partyView = b.dataset.partyView as 'list' | 'note';
+      render();
     }),
   );
   el.querySelectorAll<HTMLButtonElement>('[data-party]').forEach((b) =>

@@ -1,7 +1,7 @@
 // 仲間（v0.2.6：設計レビュー39 第2部）。Phaser に依存しない純粋ロジック。数値はすべて仮。
 // 病の精が仲間になるのはゲームの演出で、病原体や病気が人の役に立つという意味ではない。
 
-import { expToNext, LEVEL_CAP, type StatKey, type Stats } from './progression';
+import { expToNext, type StatKey, type Stats } from './progression';
 import { addGrowth, ensurePetStats, zeroStats } from './petStats';
 
 export type CompanionKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge' | 'aeru' | 'staph' | 'niger' | 'plug';
@@ -109,6 +109,58 @@ export interface Companion {
   stats?: Stats; // 仲間の能力値（v0.2.14 設計レビュー54 BB2。ないときは今のレベルまでの伸びを入れる）
   hp?: number; // 今の体力（v0.2.14 BB1。ないときは全部）
   down?: boolean; // 倒れている（集落か目覚めの鈴で復活）
+  research?: number; // 研究数＝この種類が仲間になった回数（1匹目も1。v0.3.2 設計レビュー61 GG1。ないときは1）
+  noteReward?: number; // 研究ノートのご褒美を受け取った、いちばん大きい区切り（v0.3.2 GG5）
+}
+
+// ---- 仲間の研究とレベルの上限（v0.3.2：設計レビュー61 GG1〜GG3。数値は仮） ----
+export const PET_BASE_CAP = 100; // 研究していないときのレベルの上限
+export const RESEARCH_MAX = 200; // 研究数の上限（研究数200で Lv200）
+export const RESEARCH_DONE_MONEY = 500; // 研究が終わったあとに仲間になった分の研究費
+export const PET_EXP_GROWTH = 1.02; // Lv100 から先の必要経験値の伸び（GG2 案b）
+/** 研究数を増やせない種類（1回しか倒せないボス。GG1：再戦を作るときに見直す） */
+export const NO_RESEARCH: readonly CompanionKind[] = ['bulge'];
+
+/** 研究数（ないときは1） */
+export function researchOf(c: Pick<Companion, 'research'>): number {
+  return Math.max(1, Math.min(RESEARCH_MAX, c.research ?? 1));
+}
+
+/** 仲間のレベルの上限：100＋研究数÷2（切り捨て） */
+export function petLevelCap(c: Pick<Companion, 'research' | 'kind'>): number {
+  if (NO_RESEARCH.includes(c.kind)) return PET_BASE_CAP;
+  return PET_BASE_CAP + Math.floor(researchOf(c) / 2);
+}
+
+/** 仲間の必要経験値：Lv100 までは主人公と同じ表（転生の倍率なし）。そこから先は Lv99→100 の量から1.02倍ずつ */
+export function petExpToNext(level: number): number {
+  if (level >= RESEARCH_MAX) return Infinity;
+  if (level < PET_BASE_CAP) return expToNext(level);
+  return Math.floor(expToNext(PET_BASE_CAP - 1) * Math.pow(PET_EXP_GROWTH, level - (PET_BASE_CAP - 1)));
+}
+
+export type RecruitResult =
+  | { kind: 'new' }
+  | { kind: 'research'; research: number; cap: number; capUp: boolean }
+  | { kind: 'done' } // 研究が終わっている（研究費に変わる）
+  | { kind: 'none' }; // 研究できない種類（膨隆の主の2回目など）
+
+/**
+ * 仲間になった：初めてなら仲間に加え、2匹目からは研究数を1増やす（GG1）
+ */
+export function recruitOrResearch(list: Companion[], party: CompanionKind[], kind: CompanionKind, out?: CompanionKind[]): RecruitResult {
+  const c = list.find((v) => v.kind === kind);
+  if (!c) {
+    recruit(list, party, kind, out);
+    return { kind: 'new' };
+  }
+  if (NO_RESEARCH.includes(kind)) return { kind: 'none' };
+  const r = researchOf(c);
+  if (r >= RESEARCH_MAX) return { kind: 'done' };
+  const before = petLevelCap(c);
+  c.research = r + 1;
+  const cap = petLevelCap(c);
+  return { kind: 'research', research: c.research, cap, capUp: cap > before };
 }
 
 export function isCompanionKind(k: string): k is CompanionKind {
@@ -126,7 +178,7 @@ export function recruitChance(dropMul: number): number {
  */
 export function recruit(list: Companion[], party: CompanionKind[], kind: CompanionKind, out?: CompanionKind[]): boolean {
   if (list.some((c) => c.kind === kind)) return false;
-  list.push({ kind, level: 1, exp: 0, stats: zeroStats() });
+  list.push({ kind, level: 1, exp: 0, stats: zeroStats(), research: 1 });
   if (party.length < PARTY_SIZE) {
     party.push(kind);
     if (out && !out.includes(kind)) out.push(kind); // 枠に入ったらすぐ出す
@@ -172,26 +224,57 @@ export function giveCompanionExp(
   const up: CompanionKind[] = [];
   if (amount <= 0) return up;
   for (const c of list) {
-    if (!party.includes(c.kind) || c.level >= LEVEL_CAP) continue;
+    const cap = petLevelCap(c); // 研究で上がる（v0.3.2 GG1）
+    if (!party.includes(c.kind) || c.level >= cap) continue;
     // しまっている仲間は割合だけ（切り捨て、最低1）
     c.exp += out.includes(c.kind) ? amount : Math.max(1, Math.floor(amount * rate));
     let gained = false;
     ensurePetStats(c);
-    while (c.level < LEVEL_CAP && c.exp >= expToNext(c.level)) {
-      c.exp -= expToNext(c.level);
+    while (c.level < cap && c.exp >= petExpToNext(c.level)) {
+      c.exp -= petExpToNext(c.level);
       c.level++;
-      addGrowth(c.stats!, c.kind, 1); // レベルごとに自動で3ポイント（v0.2.14）
+      addGrowth(c.stats!, c.kind, 1); // レベルごとに自動で3ポイント（v0.2.14。Lv100 から先も同じ：GG3）
       gained = true;
     }
-    if (c.level >= LEVEL_CAP) c.exp = 0;
+    if (c.level >= cap) c.exp = 0;
     if (gained) up.push(c.kind);
   }
   return up;
 }
 
-/** 1匹ぶんの強化の点数：レベル÷2（切り上げ） */
+/** 1匹ぶんの強化の点数：Lv100 まではレベル÷2（切り上げ）。そこから先は5レベルごとに＋1（v0.3.2 GG3） */
 export function companionPoints(level: number): number {
-  return Math.ceil(Math.max(0, level) / 2);
+  const L = Math.max(0, level);
+  if (L <= PET_BASE_CAP) return Math.ceil(L / 2);
+  return PET_BASE_CAP / 2 + Math.floor((L - PET_BASE_CAP) / 5);
+}
+
+// ---- 研究ノートの区切りのご褒美（v0.3.2 GG5。数値は仮） ----
+export interface NoteReward {
+  at: number; // 研究数
+  money: number;
+  books: number; // その仲間の得意の「鍛錬の書」
+  title?: boolean; // 称号「○○研究の第一人者」
+}
+export const NOTE_REWARDS: readonly NoteReward[] = [
+  { at: 10, money: 500, books: 0 },
+  { at: 50, money: 0, books: 1 },
+  { at: 100, money: 5000, books: 2 },
+  { at: 200, money: 0, books: 3, title: true },
+];
+
+/** 受け取れるご褒美（まだ受け取っていない区切り）を返し、受け取ったことにする */
+export function takeNoteRewards(c: Companion): NoteReward[] {
+  const r = researchOf(c);
+  const got = c.noteReward ?? 0;
+  const list = NOTE_REWARDS.filter((v) => v.at > got && v.at <= r);
+  if (list.length) c.noteReward = list[list.length - 1].at;
+  return list;
+}
+
+/** 研究の称号（例：「ホテリ研究の第一人者」） */
+export function researchTitle(kind: CompanionKind): string {
+  return `${COMPANIONS[kind].name.replace(/^(おだやかな|やわらいだ|しずまった)/, '')}研究の第一人者`;
 }
 
 /**

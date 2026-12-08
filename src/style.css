@@ -301,3 +301,5 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
 #menu .alloc-step .mini.on, #menu .stat.now { border-color: #ffd23a; color: #ffe9a0; }
 #menu .quiz-choice.right { background: rgba(80,180,110,0.5); }
 #menu .quiz-choice.wrong { background: rgba(200,80,80,0.5); }
+/* 仲間のタブの中の切り替え（一覧／研究ノート。v0.3.2） */
+#menu .party-view .mini.on { border-color: var(--accent); color: var(--accent); }
