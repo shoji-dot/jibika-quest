@@ -308,3 +308,9 @@ textarea { min-height: 120px; font-family: ui-monospace, Menlo, monospace; font-
 #menu .skills ul { margin: 0; padding-left: 1.2em; font-size: 0.92em; }
 #menu .skills li.got { color: #ffe9a0; }
 #menu .skills li.locked { color: #8a7a90; }
+/* クラスの技のボタン（v0.3.4）：魔法の枠の上、右端 */
+#btn-class { position: absolute; right: calc(12px + var(--safe-right)); bottom: calc(138px + var(--safe-bottom)); width: 52px; height: 52px;
+  background: rgba(120,70,20,0.7); border-color: rgba(255,210,120,0.9); }
+#btn-class .mname { font-size: 12px; }
+#btn-class.active { box-shadow: 0 0 10px 3px rgba(255,120,220,0.8); }
+#controls.has-class #boss-bar { bottom: calc(198px + var(--safe-bottom)); }

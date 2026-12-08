@@ -6,6 +6,7 @@ import { WorldPainter } from '../art/world';
 import { HERO_CLASS_IDS, heroTextureKey, type HeroFrame } from '../art/hero';
 import { BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM_START } from '../data/map';
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
+import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
 import { ARENA_BOTTOM, CAVE_MIN_LEVEL, LAIR_BOTTOM, LAIR_TOP, PLUG_TILE, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
@@ -449,6 +450,7 @@ export class FieldScene extends Phaser.Scene {
       }),
       bus.on('useItem', (u) => this.useItem(u.id)),
       bus.on('cast', (c) => this.cast(c.slot)),
+      bus.on('classSkill', () => this.useClassSkill()),
       bus.on('petToggle', (p) => this.togglePet(p.kind as CompanionKind)),
       bus.on('questExp', (q) => this.gainPlayerExp(q.amount)),
       bus.on('rebirth', () => this.rebirthFx()),
@@ -517,6 +519,7 @@ export class FieldScene extends Phaser.Scene {
     }
     tickBuffs(ear().buffs, dt);
     this.updateSkillTicks(dt);
+    this.updateClassSkill(dt);
     this.updateCerumenRegrow(dt);
     this.handleAttack();
     this.updateEnemies(dt);
@@ -675,12 +678,12 @@ export class FieldScene extends Phaser.Scene {
     if (!target) {
       if (mode === 'C') {
         // 空振り（向いている方向）
-        this.attackCd = attackInterval(w.cooldown, derived().aspdMul);
+        this.attackCd = attackInterval(w.cooldown, derived().aspdMul * partySpeedMul(this.partyT));
         this.showFx(px + this.facing.x * 14, py + this.facing.y * 14, w.type);
       }
       return;
     }
-    this.attackCd = attackInterval(w.cooldown, derived().aspdMul);
+    this.attackCd = attackInterval(w.cooldown, derived().aspdMul * partySpeedMul(this.partyT)); // パーティータイム（v0.3.4）
     this.facing.set(target.x - px, target.y - py).normalize();
     // 攻撃した敵の方を向く
     this.dir = facingFrom(this.facing.x, this.facing.y, this.dir, 0);
@@ -1221,7 +1224,7 @@ export class FieldScene extends Phaser.Scene {
     const b = PET_BEHAVIOR[p.kind];
     const c = this.compOf(p.kind);
     const d = c ? petDerivedOf(c) : null;
-    p.cd = attackInterval(b.interval, d?.aspdMul ?? 1);
+    p.cd = attackInterval(b.interval, (d?.aspdMul ?? 1) * partySpeedMul(this.partyT)); // パーティータイム（v0.3.4）
     const pow = d?.atk ?? petPower(1);
     const crit = d?.crit ?? 0;
     if (b.aoe) {
@@ -2603,6 +2606,89 @@ export class FieldScene extends Phaser.Scene {
     if (st.hp <= 0) return;
     this.puff(s.x + (Math.random() - 0.5) * 8, s.y - 4, 0xff7a3a);
     this.applyHit(s, amount, false, '#ff9a5a', 0);
+  }
+
+  // ---------------- クラスの技（v0.3.4：設計レビュー52 E3） ----------------
+
+  private classCd = 0; // 待ち時間の残り（秒）
+  private partyT = 0; // パーティータイムの残り（秒）
+  private classUiT = 0;
+  private classUiKey = '';
+
+  private updateClassSkill(dt: number): void {
+    this.classCd = Math.max(0, this.classCd - dt);
+    this.partyT = Math.max(0, this.partyT - dt);
+    if (this.partyT > 0) {
+      // パーティータイムの間は、紙吹雪がこぼれ続ける
+      if (Math.random() < dt * 12) this.confetti(this.player.x, this.player.y, 30);
+    }
+    this.classUiT -= dt;
+    if (this.classUiT > 0) return;
+    this.classUiT = 0.2;
+    const def = classSkillOf(curClass().id);
+    const ui = { id: def?.id ?? null, short: def?.short ?? '', cd: def ? this.classCd / def.cooldown : 0, active: this.partyT > 0 };
+    const key = JSON.stringify(ui);
+    if (key === this.classUiKey) return;
+    this.classUiKey = key;
+    bus.emit('classSkillUi', ui);
+  }
+
+  private useClassSkill(): void {
+    if (this.dead) return;
+    const def = classSkillOf(curClass().id);
+    if (!def) return;
+    if (this.classCd > 0) {
+      bus.emit('toast', { text: `${def.name}はまだ使えない（あと ${Math.ceil(this.classCd)} 秒）` });
+      return;
+    }
+    this.classCd = def.cooldown;
+    if (def.id === 'rounds') this.grandRounds();
+    else this.partyTime();
+    this.classUiT = 0;
+  }
+
+  /** 総回診：画面の中の敵すべてに攻撃し、出している仲間の体力を半分回復する */
+  private grandRounds(): void {
+    const v = this.cameras.main.worldView;
+    const px = this.player.x;
+    const py = this.player.y;
+    // 見た目：白い輪が画面いっぱいに広がる
+    const ring = this.add.circle(px, py, 10).setStrokeStyle(3, 0xffffff, 0.9).setDepth(9999);
+    this.tweens.add({ targets: ring, scale: Math.max(v.width, v.height) / 10, alpha: 0, duration: 600, onComplete: () => ring.destroy() });
+    this.popNumber(px, py - 22, '総回診！', '#ffffff');
+    for (const t of this.targets()) {
+      if (!v.contains(t.x, t.y)) continue;
+      this.spellHit(t, ROUNDS.mult, ROUNDS.push);
+    }
+    const e = ear();
+    for (const kind of e.petsOut) {
+      const c = this.compOf(kind);
+      if (!c || c.down) continue;
+      const max = petMaxHpOf(c);
+      c.hp = Math.min(max, petHpOf(c) + Math.round(max * ROUNDS.petHealPct));
+    }
+    bus.emit('toast', { text: '総回診だ。全員、ついてきなさい！', kind: 'good' });
+  }
+
+  /** パーティータイム：10秒の間、主人公と仲間の攻撃が速くなる。ミラーボールの光と紙吹雪 */
+  private partyTime(): void {
+    this.partyT = PARTY_TIME.sec;
+    this.popNumber(this.player.x, this.player.y - 22, 'パーティータイム！', '#ff9ad8');
+    for (let i = 0; i < 24; i++) this.time.delayedCall(i * 30, () => this.confetti(this.player.x, this.player.y, 40));
+    const cols = [0xff4fa0, 0xffd23a, 0x6fe0d0, 0x8fd8ff, 0xa080e0];
+    const lights = cols.map((c) => this.add.circle(this.player.x, this.player.y, 10, c, 0.35).setDepth(9998).setBlendMode(Phaser.BlendModes.ADD));
+    const t0 = this.time.now;
+    const ev = this.time.addEvent({
+      delay: 30, loop: true, callback: () => {
+        const t = (this.time.now - t0) / 1000;
+        lights.forEach((l, i) => l.setPosition(this.player.x + Math.cos(t * 4 + i * 1.26) * 28, this.player.y + Math.sin(t * 4 + i * 1.26) * 18));
+        if (this.partyT <= 0 || this.dead) {
+          ev.remove();
+          lights.forEach((l) => l.destroy());
+        }
+      },
+    });
+    bus.emit('toast', { text: 'パーティータイム！ みんなノッていこう！（10秒）', kind: 'good' });
   }
 
   // ---------------- 当直明けの夢回廊（v0.3.1：設計レビュー58） ----------------

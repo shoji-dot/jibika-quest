@@ -34,6 +34,9 @@ export interface Events {
   cooldown: { special: number; specialMax: number };
   /** 魔法の枠を使う（設計レビュー37） */
   cast: { slot: number };
+  /** クラスの技（v0.3.4：設計レビュー52 E3）を使う／ボタンの表示（cd は残りの割合 0〜1） */
+  classSkill: void;
+  classSkillUi: { id: string | null; short: string; cd: number; active: boolean };
   /** 仲間を出す・しまう（設計レビュー41 R3） */
   petToggle: { kind: string };
   petHp: Record<string, { r: number; down: number }>;

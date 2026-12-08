@@ -1,4 +1,5 @@
 // 教授の部屋：転生・クラスチェンジ・昇進試験（v0.3.0：設計レビュー52 AA1 改訂・AA2・AA5 E1、設計レビュー56）
+import { CLASS_SKILLS, classSkillOf } from '../systems/classSkills';
 import { bus, curClass, derived, ear, gainItem, rebirths, store } from '../game/store';
 import { fmtNum } from '../systems/format';
 import { expToNext, LEVEL_CAP, pointsPerLevel } from '../systems/progression';
@@ -22,12 +23,14 @@ export function resetProfessor(): void {
 
 function classTable(): string {
   const r = rebirths();
+  const skills = Object.values(CLASS_SKILLS).map((k) => `<p class="note">技「${esc(k.name)}」：${esc(k.desc)}（待ち ${k.cooldown} 秒。右下の上のボタン）</p>`).join('');
   return `<div class="card">${CLASSES.map((c) => {
-    const eff = [c.statPct > 0 ? `全能力値＋${Math.round(c.statPct * 100)}%` : 'なし', c.moneyPct ? `研究費＋${Math.round(c.moneyPct * 100)}%` : '', c.movePct ? `足＋${Math.round(c.movePct * 100)}%` : '']
+    const sk = classSkillOf(c.id); // クラスの技（v0.3.4）
+    const eff = [c.statPct > 0 ? `全能力値＋${Math.round(c.statPct * 100)}%` : 'なし', c.moneyPct ? `研究費＋${Math.round(c.moneyPct * 100)}%` : '', c.movePct ? `足＋${Math.round(c.movePct * 100)}%` : '', sk ? `技「${sk.name}」` : '']
       .filter(Boolean).join('・');
     const now = classOf(r).id === c.id;
     return `<div class="stat ${now ? 'now' : ''}"><span>${now ? '▶ ' : ''}${esc(c.name)}</span><span class="note">転生${c.minRebirths}回　${esc(eff)}</span></div>`;
-  }).join('')}</div>`;
+  }).join('')}${skills}</div>`;
 }
 
 export function professorBody(): string {

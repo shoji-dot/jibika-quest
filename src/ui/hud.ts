@@ -58,6 +58,17 @@ export function initHud(): void {
       b.classList.toggle('dim', !!id && (sp < SPELLS[id].cost || (cds[i] ?? 0) > 0));
     });
   });
+  // クラスの技（v0.3.4）：教授・開業医だけボタンを出す
+  bus.on('classSkillUi', ({ id, short, cd, active }) => {
+    const b = $('btn-class');
+    b.hidden = !id;
+    $('controls').classList.toggle('has-class', !!id);
+    if (!id) return;
+    b.querySelector('.mname')!.textContent = short;
+    b.style.setProperty('--cd', String(cd));
+    b.classList.toggle('dim', cd > 0);
+    b.classList.toggle('active', active);
+  });
   bus.on('cooldown', ({ special, specialMax }) => {
     $('special-cd').style.height = specialMax > 0 ? `${(special / specialMax) * 100}%` : '0';
   });

@@ -116,6 +116,19 @@ export function initControls(): void {
     el.addEventListener('pointercancel', up);
     el.addEventListener('pointerleave', up);
   });
+  // クラスの技（v0.3.4）
+  {
+    const el = document.getElementById('btn-class')!;
+    el.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      el.classList.add('pressed');
+      bus.emit('classSkill');
+    });
+    const up = () => el.classList.remove('pressed');
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('pointerleave', up);
+  }
   // 魔法の枠（設計レビュー37）
   document.querySelectorAll<HTMLElement>('#magic .mbtn').forEach((el) => {
     const slot = Number(el.dataset.slot);
