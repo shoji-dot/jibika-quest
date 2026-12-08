@@ -3,7 +3,9 @@
 // 素材で作る「当直カバン」で持てる数が増える（素材集め → アイテム → クリア）。
 
 /** 持てる数の上限（ここにない道具は上限なし） */
-export const ITEM_CAP: Record<string, number> = { i_onigiri: 5, i_onigiri_plus: 2, i_pet_snack: 5, i_pet_bell: 1 };
+export const ITEM_CAP: Record<string, number> = { i_onigiri: 5, i_onigiri_plus: 2, i_pet_snack: 5, i_pet_bell: 1, i_maruto: 1 };
+/** 当直カバンで増えない道具（大切な物：v0.4.0） */
+export const NO_BAG: readonly string[] = ['i_maruto'];
 /** 当直カバン1つで増える数（ふつうは3。目覚めの鈴は1：v0.2.14 設計レビュー54 BB1） */
 export const BAG_BONUS = 3;
 export const BAG_BONUS_BY: Record<string, number> = { i_pet_bell: 1 };
@@ -13,7 +15,8 @@ export const BAG_EXCHANGE = 'x_bag';
 /** 上限（当直カバンの数 bags を反映）。上限のない道具は Infinity */
 export function itemCap(id: string, bags: number): number {
   const base = ITEM_CAP[id];
-  return base === undefined ? Infinity : base + (BAG_BONUS_BY[id] ?? BAG_BONUS) * bags;
+  if (base === undefined) return Infinity;
+  return NO_BAG.includes(id) ? base : base + (BAG_BONUS_BY[id] ?? BAG_BONUS) * bags;
 }
 
 /** あと何個持てるか（上限より多く持っているときは0） */

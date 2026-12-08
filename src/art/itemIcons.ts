@@ -513,6 +513,24 @@ const ICONS: Record<string, { palette: Record<string, string>; rows: string[] }>
       '.kk......kk.',
     ],
   },
+  // 丸刀（v0.4.0）：先の丸い小さな刃と細い柄
+  i_maruto: {
+    palette: { k: '#2a2230', s: '#e8eef4', S: '#a8b8c8', h: '#5a6a7a' },
+    rows: [
+      '............',
+      '........kk..',
+      '.......ksSk.',
+      '.......kssk.',
+      '......kSsk..',
+      '......khk...',
+      '.....khk....',
+      '....khk.....',
+      '...khk......',
+      '..khk.......',
+      '..kk........',
+      '............',
+    ],
+  },
 };
 
 function draw(id: string, scale = 1): HTMLCanvasElement {

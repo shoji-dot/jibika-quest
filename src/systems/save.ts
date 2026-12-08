@@ -64,6 +64,10 @@ export interface EarAppData {
   dream?: DreamRecord;
 }
 
+/** 診療科（v0.4.0）：耳鼻咽喉科・脳神経外科・整形外科（後の2つは続編） */
+export type Dept = 'ent' | 'nsg' | 'ortho';
+export const DEPT_NAMES: Record<Dept, string> = { ent: '耳鼻咽喉科', nsg: '脳神経外科', ortho: '整形外科' };
+
 export interface SaveData {
   schemaVersion: number;
   savedAt: string;
@@ -73,6 +77,10 @@ export interface SaveData {
     titles: string[];
     proficiency: Proficiency;
     rebirths: number; // 転生の回数（v0.3.0。クラスはここから決まる。シリーズ共通）
+    /** 診療科（v0.4.0 設計レビュー63 HH3。立場（クラス）とは別の軸。エンディングで転科を選ぶ。シリーズ共通） */
+    dept: Dept;
+    /** これまでの診療科（続編への引き継ぎ用） */
+    deptHistory: Dept[];
   };
   apps: {
     ear: EarAppData;
@@ -98,6 +106,8 @@ export function createNewSave(name: string, playerId: string, now: Date): SaveDa
       playerId,
       name: normalizeName(name),
       titles: ['新人医師'],
+      dept: 'ent',
+      deptHistory: ['ent'],
       proficiency: { anatomy: 0, disease: 0, diagnosis: 0, surgery: 0, instrument: 0, judgement: 0 },
       rebirths: 0,
     },
@@ -167,6 +177,8 @@ export function migrate(raw: unknown): SaveData {
   }
   // v1 → 現行：欠けている任意項目を補う（前方互換）
   d.series.rebirths ??= 0; // v0.3.0
+  d.series.dept ??= 'ent'; // v0.4.0
+  d.series.deptHistory ??= [d.series.dept];
   const ear = d.apps.ear;
   ear.ownedWeapons ??= ['w_pick', 'w_suction'];
   ear.areasVisited ??= [];

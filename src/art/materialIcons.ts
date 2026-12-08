@@ -74,6 +74,14 @@ const ICONS: Record<string, { palette: Record<string, string>; rows: string[] }>
       'krrrrrrrrddk', 'krrrrrrrdddk', '.krrrrrdddk.', '.kdrrrdddk..', '..kkddddkk..', '....kkkk....',
     ],
   },
+  // 濁ったしずく（v0.4.0）：薄い黄色の、少し濁ったしずく
+  m_drop: {
+    palette: { k: '#5a4a20', y: '#e8d890', l: '#fff4c8', d: '#b8a050', w: '#ffffff' },
+    rows: [
+      '.....kk.....', '....kyyk....', '....kyyk....', '...kyyyyk...', '...kylyyk...', '..kylwyyyk..',
+      '..kyllyyyk..', '.kyyyyyyddk.', '.kyyyyyddk..', '.kdyyyydddk.', '..kddddddk..', '...kkkkkk...',
+    ],
+  },
   // 夢のかけら（v0.3.1）：紫に光るとがった欠片と、小さな星
   m_dream: {
     palette: { k: '#2a1a4a', p: '#9a7ae0', l: '#d8c8ff', w: '#ffffff', d: '#5a3aa0', s: '#ffe9a0' },

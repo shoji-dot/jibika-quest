@@ -147,10 +147,11 @@ describe('夢のかけらと交換（EE3）', () => {
 
 describe('夢回廊の部屋（地図）', () => {
   const m = buildMap();
-  it('地図のいちばん下に部屋があり、場所は「夢回廊」', () => {
+  it('地図の下の方に部屋があり、場所は「夢回廊」', () => {
     expect(MAP_H).toBeGreaterThan(DREAM_ROOM.bottom);
     expect(regionAtRow(DREAM_ROOM.top).id).toBe('dream');
-    expect(regionAtRow(MAP_H - 1).id).toBe('dream');
+    expect(regionAtRow(207).id).toBe('dream'); // v0.4.0 から、地図のいちばん下は第2章の鼓室
+    expect(regionAtRow(MAP_H - 1).id).toBe('tympanum');
     expect(regionAtRow(189).id).toBe('cave');
   });
   it('立つ場所・階段・目覚まし時計は床の上、ベッドは集落の床の上', () => {
@@ -171,7 +172,8 @@ describe('夢回廊の部屋（地図）', () => {
   it('夢回廊を足しても、ほかの場所の形・敵の位置は変わらない（乱数を使わない）', () => {
     // 行0〜189（v0.3.0 までの地図）・敵の位置・耳垢の位置の指紋。値は v0.3.0 の地図から求めたもの
     // （v0.3.0 の map.ts と並べて、タイル・敵・耳垢が完全に一致することも作業中に確認済み）
-    const s = JSON.stringify([m.tiles.slice(0, 190), m.spawns, m.cerumen]);
+    // v0.4.0：第2章の敵を後ろに足したので、v0.3.0 までの敵（前の26組）だけを比べる
+    const s = JSON.stringify([m.tiles.slice(0, 190), m.spawns.slice(0, 26), m.cerumen]);
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {
       h ^= s.charCodeAt(i);

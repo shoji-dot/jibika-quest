@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 208; // v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）
+export const MAP_H = 250; // v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -52,6 +52,38 @@ export const REGIONS: Region[] = [
   { id: 'cave', name: '耳垢の洞窟', en: 'Cerumen cave', y0: 140, y1: 189, canal: false },
   // 当直明けの夢回廊（v0.3.1：設計レビュー58）。当直室のベッドで眠って見る夢。地図の上の位置は演出（行き来はベッドから）
   { id: 'dream', name: '当直明けの夢回廊', en: 'Dream corridor', y0: 190, y1: 207, canal: false },
+  // 第2章 鼓室の広間（v0.4.0：設計レビュー63 HH4）。行き来は鼓膜の門の「皮弁の扉」から（地図の上の位置は演出）。
+  // 右耳を外側（鼓膜の側）から見た図として描く：上＝上鼓室・天蓋、下＝鼓室の床、左＝耳管（前）、右＝乳突洞口（後ろ）
+  { id: 'tympanum', name: '鼓室の広間', en: 'Tympanic cavity', y0: 208, y1: 249, canal: false },
+];
+
+/** 鼓室の広間（v0.4.0）の形（タイル） */
+export const TYMP = {
+  upperTop: 216, // 上の段（上鼓室の手前）
+  upperBottom: 219,
+  chasmTop: 220, // 耳小骨の橋がかかる谷
+  chasmBottom: 222,
+  hallTop: 223, // 広間
+  hallBottom: 242,
+  left: 2,
+  right: 17,
+  bridge: [9, 10] as const, // 耳小骨の橋の列
+  chordaRow: 224, // 鼓索神経（触れてはいけない糸）の行。橋のたもとだけくぐれる
+  tubeRows: [236, 238] as const, // 耳管の口（左の壁）
+  jugular: { x0: 7, x1: 12, y0: 241, y1: 242 }, // 鼓室の床の下に頸静脈球（危険床：見た目と看板）
+} as const;
+/** 皮弁の扉：鼓室に入ったときに立つ場所と、外耳道へ戻る扉 */
+export const TYMP_ARRIVE = { tx: 10, ty: 244 } as const;
+export const TYMP_DOOR = { tx: 10, ty: 246 } as const;
+/** 外耳道へ戻ったときに立つ場所（鼓膜の前の広間の下の方。門の知らせが出ない所） */
+export const GATE_RETURN = { tx: 10, ty: 9 } as const;
+/** 看板（近づくと説明が出る）。演出 */
+export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] = [
+  { id: 'tegmen', tx: 4, ty: 216, text: '天井の薄い骨の板（鼓室天蓋）。この先 中頭蓋窩 ── 脳神経外科の領域。扉は固く閉じている' },
+  { id: 'attic', tx: 10, ty: 216, text: '上鼓室への道。骨の壁がふさいでいる（ボーンキュレットとドリルが必要：準備中）' },
+  { id: 'aditus', tx: 16, ty: 217, text: '後ろの上の奥に、乳突洞へ続く口（乳突洞口）。この先は第4章' },
+  { id: 'tube', tx: 3, ty: 237, text: '耳管の口。上咽頭へ続く（第3章：準備中）' },
+  { id: 'jugular', tx: 6, ty: 241, text: '鼓室の床。薄い骨の下には頸静脈球がある。気をつけて歩こう' },
 ];
 
 /** 夢回廊の部屋（1階＝この1部屋。階が変わるたびに敵を出し直す）の範囲（タイル） */
@@ -93,6 +125,9 @@ export const SPAWN_ZONES: SpawnZone[] = [
   { id: 'cave_hall', label: '洞窟・黒いカビの広間', stage: 'cave', top: 158, bottom: 169 },
   // 最奥の大耳垢の間（v0.2.11）。主は決まった場所に戻る（このエリアの再出現の候補は使わない）
   { id: 'cave_lair', label: '洞窟・最奥の大耳垢の間', stage: 'cave', top: 176, bottom: 186 },
+  // 第2章 鼓室の広間（v0.4.0）
+  { id: 'tymp_hall', label: '鼓室・広間', stage: 'tympanum', top: 226, bottom: 240 },
+  { id: 'tymp_upper', label: '鼓室・上の段', stage: 'tympanum', top: 216, bottom: 219 },
 ];
 
 /** 最奥の大耳垢の間（v0.2.11：設計レビュー46 V4）の行の範囲と、主の位置（タイル） */
@@ -247,6 +282,19 @@ export function buildMap(seed = 20261123): MapData {
     for (let x = DREAM_ROOM.left + inset; x <= DREAM_ROOM.right - inset; x++) floor(x, y, T.BONE_FLOOR);
   }
 
+  // --- 第2章 鼓室の広間（v0.4.0）。マップの乱数を使わない（ほかの場所の形・敵の位置を変えないため）---
+  for (let y = TYMP.upperTop; y <= TYMP.upperBottom; y++) {
+    const inset = y === (TYMP.upperTop as number) ? 1 : 0;
+    for (let x = TYMP.left + 1 + inset; x <= TYMP.right - 1 - inset; x++) floor(x, y, T.BONE_FLOOR);
+  }
+  for (let y = TYMP.chasmTop; y <= TYMP.chasmBottom; y++) for (const x of TYMP.bridge) floor(x, y, T.BONE_FLOOR); // 耳小骨の橋
+  for (let y = TYMP.hallTop; y <= TYMP.hallBottom; y++) {
+    const inset = y === (TYMP.hallBottom as number) ? 1 : 0;
+    for (let x = TYMP.left + inset; x <= TYMP.right - inset; x++) floor(x, y, T.BONE_FLOOR);
+  }
+  for (let y = TYMP.tubeRows[0]; y <= TYMP.tubeRows[1]; y++) floor(TYMP.left - 1, y, T.BONE_FLOOR); // 耳管の口（くぼみ）
+  for (let y = TYMP.hallBottom + 1; y <= TYMP_DOOR.ty; y++) for (let x = 8; x <= 11; x++) floor(x, y, T.BONE_FLOOR); // 皮弁の扉の前
+
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
     x >= 0 && x < MAP_W && y >= 0 && y < MAP_H && tiles[y][x] !== T.VOID;
@@ -306,6 +354,16 @@ export function buildMap(seed = 20261123): MapData {
     { kind: 'niger', tx: 13, ty: 168, zone: 5 },
     // 最奥の主（v0.2.11）
     { kind: 'plug', tx: PLUG_TILE.tx, ty: PLUG_TILE.ty, zone: 6 },
+    // 第2章 鼓室の広間（v0.4.0）。位置は決め打ち（マップの乱数を使わない）
+    { kind: 'me_hflu', tx: 6, ty: 218, zone: 8 },
+    { kind: 'me_pneumo', tx: 5, ty: 228, zone: 7 },
+    { kind: 'me_hflu', tx: 14, ty: 228, zone: 7 },
+    { kind: 'effusion', tx: 9, ty: 231, zone: 7 },
+    { kind: 'me_morax', tx: 4, ty: 233, zone: 7 },
+    { kind: 'me_pneumo', tx: 14, ty: 234, zone: 7 },
+    { kind: 'effusion', tx: 6, ty: 238, zone: 7 },
+    { kind: 'me_morax', tx: 13, ty: 238, zone: 7 },
+    { kind: 'effusion', tx: 15, ty: 240, zone: 7 },
   ];
 
   return {

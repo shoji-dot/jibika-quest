@@ -7,6 +7,8 @@ import { HERO_CLASS_IDS, heroTextureKey, type HeroFrame } from '../art/hero';
 import { BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM_START } from '../data/map';
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
+import { registerChapter2Art } from '../art/chapter2Art';
+import { GATE_RETURN, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
 import { ARENA_BOTTOM, CAVE_MIN_LEVEL, LAIR_BOTTOM, LAIR_TOP, PLUG_TILE, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
@@ -113,8 +115,10 @@ const SUMMON_GI0 = 1000; // 呼び出した起炎菌の組番号はここから�
 const PLUG_GI0 = 2000; // 洞窟の主が呼び出した菌の組番号はここから（再出現しない。v0.2.11）
 const SKILL_REGEN_SEC = 5; // アエルギのスキル：5秒ごとに回復（v0.3.3）
 const PICKUP_BASE = 16; // 拾う範囲（体が触れる程度。大耳垢のスキルで広がる：v0.3.3）
+const MARUTO_ID = 'i_maruto'; // 丸刀（第2章の鍵になる道具：v0.4.0）
 const DREAM_GI0 = 3000; // 夢回廊の幻の組番号はここから（再出現しない。v0.3.1）
 const DREAM_REGION_Y0 = REGIONS.find((r) => r.id === 'dream')!.y0;
+const TYMP_REGION_Y0 = REGIONS.find((r) => r.id === 'tympanum')!.y0;
 const ARENA_DARK = 0.35; // 戦いの間（膨隆の主の赤い光）と撃破後（光錐の戻った鼓膜）は広間が少し明るい（演出）
 const SWELL_SLOW = 0.55; // ホテリの「腫れ」を踏んだときの速度の倍率（v0.1 から）
 // 集落の入口（扉の1つ下のタイルの上端あたり）
@@ -219,6 +223,7 @@ export class FieldScene extends Phaser.Scene {
     registerMaterialIcons(this);
     registerCompanionArt(this);
     registerDreamArt(this, [...DREAM_KINDS, 'plug0']); // 幻の絵（紫の濃淡）も作る
+    registerChapter2Art(this); // 第2章 鼓室の絵（v0.4.0）
     this.mapData = buildMap();
     store.dreamFloor = 0; // 夢の中で終わっていても、読み込んだら起きている
 
@@ -291,6 +296,7 @@ export class FieldScene extends Phaser.Scene {
       const x = this.mapData.caveExit;
       this.add.image(x.tx * TILE + 8, x.ty * TILE + 8, 'cave_exit').setDepth(1);
     }
+    this.setupTympanum();
     {
       // 当直明けの夢回廊（v0.3.1）：集落の当直室のベッド、夢の中の目覚まし時計と階段（階段は幻を全部倒すと出る）
       this.add.image(BED_TILE.tx * TILE + 8, BED_TILE.ty * TILE + 8, 'dream_bed').setDepth(BED_TILE.ty * TILE);
@@ -1777,8 +1783,9 @@ export class FieldScene extends Phaser.Scene {
     this.companionExp(Math.round(st.def.exp * this.expMul()));
     this.questNotice(onKill(ear().questLog, st.def.kind, ear().petsOut.some((k) => ear().party.includes(k))));
     // まれに仲間になる（設計レビュー39 Q1）。夢回廊の幻も仲間になる（v0.3.1：2026-12-07 ユーザー。幻の主はならない）
-    if (isCompanionKind(st.def.kind) && !st.def.boss && !st.def.miniBoss && !st.def.dreamBoss && Math.random() < recruitChance(derived().dropMul * (1 + petSkills().recruitPct))) {
-      this.joinCompanion(st.def.kind, s.x, s.y);
+    const asPet = st.def.base ?? st.def.kind; // 第2章の強い仲間は元の種類として仲間になる（v0.4.0）
+    if (isCompanionKind(asPet) && !st.def.boss && !st.def.miniBoss && !st.def.dreamBoss && Math.random() < recruitChance(derived().dropMul * (1 + petSkills().recruitPct))) {
+      this.joinCompanion(asPet, s.x, s.y);
     }
     // 素材（設計レビュー31）
     if (st.def.mat && Math.random() < st.def.mat.chance * this.matMul()) this.gainMaterial(st.def.mat.id, s.x, s.y);
@@ -2265,7 +2272,7 @@ export class FieldScene extends Phaser.Scene {
       bus.emit('dialog', { speaker: '教授（伝声管）', lines: ['……これは放っておけない。手術の準備をしよう。'] });
       bus.emit('dialog', {
         speaker: '第1章 クリア',
-        lines: ['第2章「皮弁の扉」へ続く。', '（試遊版 v0.2.0 はここまでです。遊んでいただきありがとうございます！）'],
+        lines: ['第2章「皮弁の扉」へ続く。', '鼓膜の門の前まで行くと、教授から手術の道具が届く。'],
       });
     });
   }
@@ -2371,6 +2378,7 @@ export class FieldScene extends Phaser.Scene {
     const r = regionAtRow(Math.floor(this.player.y / TILE));
     if (!force && r.id === this.regionId) return;
     this.regionId = r.id;
+    this.tympCover?.setVisible(r.id === 'tympanum'); // 鼓室（v0.4.0）
     store.area = { name: r.name, en: r.en };
     bus.emit('areaChanged', { name: r.name, en: r.en });
     const e = ear();
@@ -2384,20 +2392,144 @@ export class FieldScene extends Phaser.Scene {
       } else if (r.id !== 'village' && !force) {
         store.data!.series.proficiency.anatomy += 1;
         bus.emit('toast', { text: `${r.name}（${r.en}）に到達　解剖学 +1`, kind: 'good' });
+        if (r.id === 'tympanum') this.tympanumMemo();
       }
     }
   }
 
-  /** 膨隆の主を倒したあと、鼓膜の目の前まで来たとき（v0.2.0 の終点） */
+  /**
+   * 膨隆の主を倒したあと、鼓膜の目の前まで来たとき（v0.4.0：第2章「皮弁の扉」。設計レビュー63 HH4）。
+   * 初めてのときは丸刀が届き、皮弁をめくって鼓室へ入る。2回目からは、そのまま鼓室へ
+   */
   private reachGate(): void {
+    const e = ear();
+    const enter = () => {
+      if (this.dead) return;
+      this.teleport(TYMP_ARRIVE.tx, TYMP_ARRIVE.ty);
+      this.cameras.main.flash(300, 255, 230, 220);
+    };
+    if (e.flags.flapOpen) {
+      enter();
+      return;
+    }
+    e.flags.flapOpen = true;
+    if (gainItem(MARUTO_ID, 1) <= 0 && itemCount(MARUTO_ID) <= 0) addItem(MARUTO_ID, 1);
+    bus.emit('dialog', { speaker: '教授（伝声管）', lines: ['手術を始めよう。丸刀を届けた。', '鼓膜そのものは切らない。外耳道の皮膚と一緒に、そっとめくって中へ入るんだ。'] });
     bus.emit('dialog', {
-      speaker: '鼓膜の門（Tympanic membrane）',
+      speaker: '医学メモ',
       lines: [
-        '膨らみの引いた鼓膜。上の方（弛緩部）に、小さなへこみが見える。',
-        '教授が手術の準備をしている。',
-        '（第2章「皮弁の扉」は v0.2.1 で開放予定です。集落に戻ってレベル上げを続けることもできます）',
+        // 台帳 MED-SUR-02（等級A）。手術の適応は書かない（設計レビュー39 P3）
+        '経外耳道的内視鏡下耳科手術では、外耳道の皮膚を切開し、鼓膜と外耳道の皮膚を一体の皮弁として、角度の付いた丸刀で持ち上げて中耳に入ります。鼓膜そのものを切るのではありません。',
+        '※ゲームの中の「扉」「丸刀で弧を描くと開く」は演出です。このゲームは医師の監修を受けていません。出典：Beckmann S ほか「Endoscopic Cholesteatoma Surgery」（JoVE 2022）、Sajjadi H（PMC5829304）',
+      ],
+      onClose: () => {
+        this.flapFx();
+        this.time.delayedCall(700, enter);
+      },
+    });
+  }
+
+  /** 丸刀で弧を描いて、皮弁をめくる演出 */
+  private flapFx(): void {
+    const cx = this.player.x;
+    const cy = this.player.y - 28;
+    const g = this.add.graphics().setDepth(9999);
+    const t0 = this.time.now;
+    const ev = this.time.addEvent({
+      delay: 20, loop: true, callback: () => {
+        const t = Math.min(1, (this.time.now - t0) / 600);
+        g.clear();
+        g.lineStyle(2, 0xffffff, 0.95);
+        g.beginPath();
+        g.arc(cx, cy, 22, Math.PI, Math.PI + Math.PI * t);
+        g.strokePath();
+        if (t >= 1) {
+          ev.remove();
+          this.tweens.add({ targets: g, alpha: 0, duration: 300, onComplete: () => g.destroy() });
+        }
+      },
+    });
+    this.popNumber(cx, cy - 10, '皮弁をめくった', '#ffe9e0');
+  }
+
+  // ---------------- 第2章 鼓室の広間（v0.4.0：設計レビュー63 HH4） ----------------
+
+  private tympSignNear: string | null = null;
+  private tympCover!: Phaser.GameObjects.Rectangle;
+  private chordaHintAt = 0;
+
+  /** 鼓室の扉・看板・閉じた扉・骨の壁・鼓索神経（触れてはいけない糸）を置く */
+  private setupTympanum(): void {
+    const at = (t: { tx: number; ty: number }) => [t.tx * TILE + 8, t.ty * TILE + 8] as const;
+    // 鼓室にいる間は、上（夢回廊など）を暗い骨の陰で隠す。奥行きは、上の場所の物より手前・鼓室の物より奥
+    const y0 = TYMP_REGION_Y0 * TILE;
+    this.tympCover = this.add.rectangle(0, 0, MAP_W * TILE, y0, 0x1a1210).setOrigin(0, 0).setDepth(y0 - 1).setVisible(false);
+    this.add.image(...at(TYMP_DOOR), 'tymp_door').setDepth(TYMP_DOOR.ty * TILE);
+    for (const sg of TYMP_SIGNS) {
+      // 天蓋の看板の横には閉じた紺の扉、上鼓室の看板の場所には骨の壁
+      if (sg.id === 'tegmen') this.add.image(sg.tx * TILE + 24, sg.ty * TILE + 4, 'nsg_door').setDepth(sg.ty * TILE);
+      const key = sg.id === 'attic' ? 'bone_wall' : 'tymp_sign';
+      this.add.image(...at(sg), key).setDepth(sg.ty * TILE + 8);
+    }
+    // 上鼓室をふさぐ骨の壁（通れない）
+    const wall = this.add.rectangle(10 * TILE, TYMP.upperTop * TILE + 4, 2 * TILE, 8).setOrigin(0.5, 0.5);
+    this.physics.add.existing(wall, true);
+    this.physics.add.collider(this.player, wall);
+    // 鼓索神経：細い糸。橋のたもと（2列）だけ、くぐって通れる
+    const y = TYMP.chordaRow * TILE + 8;
+    const g = this.add.graphics().setDepth(y);
+    g.lineStyle(1.5, 0xfff2a8, 0.95);
+    const segs: [number, number][] = [[TYMP.left, TYMP.bridge[0] - 1], [TYMP.bridge[1] + 1, TYMP.right]];
+    for (const [a, b] of segs) {
+      g.beginPath();
+      g.moveTo(a * TILE, y);
+      for (let x = a * TILE; x <= (b + 1) * TILE; x += 4) g.lineTo(x, y + Math.sin(x / 6) * 1.2);
+      g.strokePath();
+      const r = this.add.rectangle(((a + b + 1) / 2) * TILE, y, (b - a + 1) * TILE, 4);
+      this.physics.add.existing(r, true);
+      this.physics.add.collider(this.player, r, () => {
+        if (this.time.now < this.chordaHintAt) return;
+        this.chordaHintAt = this.time.now + 4000;
+        bus.emit('toast', { text: '鼓索神経：触れてはいけない糸。耳小骨の橋のたもとから、くぐって進もう', kind: 'warn' });
+      });
+    }
+    // 橋のたもとの印（糸の下をくぐれる所）
+    g.lineStyle(1, 0xfff2a8, 0.5);
+    g.strokeRect(TYMP.bridge[0] * TILE + 2, y - 3, 2 * TILE - 4, 6);
+  }
+
+  /** 鼓室の扉・看板に近づいたとき */
+  private checkTympObjects(): void {
+    const p = this.player;
+    if (p.y < 208 * TILE) return;
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    if (near(TYMP_DOOR, 10)) {
+      // 外耳道へ戻る（鼓膜の前の広間の下の方。門の知らせは出ない）
+      this.teleport(GATE_RETURN.tx, GATE_RETURN.ty);
+      this.gateShown = false;
+      this.cameras.main.flash(200, 255, 230, 220);
+      return;
+    }
+    const sg = TYMP_SIGNS.find((v) => near(v, 22));
+    if (sg && sg.id !== this.tympSignNear) {
+      this.tympSignNear = sg.id;
+      bus.emit('toast', { text: sg.text, kind: sg.id === 'tegmen' ? 'warn' : 'info' });
+    } else if (!sg) this.tympSignNear = null;
+  }
+
+  /** 鼓室に初めて入ったときの医学メモ（等級Aだけ：台帳 MED-ME-01・03・04・06） */
+  private tympanumMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '中耳腔（鼓室）は、側頭骨の中にある、空気の入った空間です。',
+        '耳小骨（ツチ骨・キヌタ骨・アブミ骨）は、鼓膜の振動を順に伝え、アブミ骨の底が内耳の液を動かします。',
+        '耳管は、中耳と上咽頭をつなぎ、中耳の換気と圧の調整を担います。',
+        '鼓室の天井（鼓室天蓋）は薄い骨の板で、その上は中頭蓋窩の硬膜です。床の下には頸静脈球があります。',
+        '※ゲームの中の地形（橋・谷・扉など）は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Ear Ossicles」・中耳（Point-of-Care）、Radiopaedia「Middle ear」',
       ],
     });
+    bus.emit('dialog', { speaker: 'ヒビキ', lines: ['ここが鼓室……。天井の向こうは、脳を包む膜なのか。'] });
   }
 
   /** 洞窟の入口・出口（設計レビュー46 V2）。入るのは Lv5 から */
@@ -2431,6 +2563,7 @@ export class FieldScene extends Phaser.Scene {
     const p = this.player;
     this.checkCaveDoors();
     this.checkDreamObjects();
+    this.checkTympObjects();
     const dProf = Phaser.Math.Distance.Between(p.x, p.y, this.professor.x, this.professor.y);
     if (dProf < 22 && !this.nearProfessor) {
       this.nearProfessor = true;

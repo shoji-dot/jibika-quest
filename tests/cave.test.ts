@@ -37,7 +37,8 @@ describe('地図', () => {
   it('洞窟の中は、入口から出口・すべての敵の場所までつながっている', () => {
     const r = reach(m.caveEntry.tx, m.caveEntry.ty);
     expect(r.has(`${m.caveExit.tx},${m.caveExit.ty}`)).toBe(true);
-    for (const sp of m.spawns.filter((s) => s.ty >= 140)) expect(r.has(`${sp.tx},${sp.ty}`)).toBe(true);
+    // 洞窟（行140〜189）の敵だけ（v0.4.0 で、その下に第2章の鼓室を足した）
+    for (const sp of m.spawns.filter((s) => s.ty >= 140 && s.ty < 190)) expect(r.has(`${sp.tx},${sp.ty}`)).toBe(true);
   });
   it('外耳道の入口は軟骨部の壁のくぼみ。手前を耳垢がふさぎ、取らないと入口に届かない', () => {
     expect(regionAtRow(CAVE_MOUTH_ROW).id).toBe('cart');

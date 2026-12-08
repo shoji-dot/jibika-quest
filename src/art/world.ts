@@ -1,6 +1,6 @@
 // マップ全体の背景を1枚の絵として描く（設計レビュー15 W1・W2）
 // 当たり判定は従来どおりタイル（map.ts）を使い、この絵は見た目だけ。起動時に1回だけ描く。
-import { MAP_H, MAP_W, REGIONS, TILE, T, WALKABLE, type MapData } from '../data/map';
+import { MAP_H, MAP_W, REGIONS, TILE, T, TYMP, WALKABLE, type MapData } from '../data/map';
 import { COLORS, bonyness, floorColorAt, hexToRgb, mix, wallColorAt, type RGB } from './worldColors';
 
 /** 再現性のある乱数（毎回同じ模様にする） */
@@ -33,6 +33,11 @@ const CAVE_FLOOR: RGB = [200, 150, 80];
 const CAVE_WALL: RGB = [120, 80, 36];
 // 当直明けの夢回廊（v0.3.1）の色
 const DREAM_SKY: RGB = [16, 12, 40];
+// 第2章 鼓室（v0.4.0）の色
+const TYMP_MUCOSA: RGB = [236, 190, 186];
+const TYMP_VESSEL: RGB = [200, 90, 100];
+const TYMP_BONE: RGB = [238, 228, 200];
+const TYMP_BONE_DARK: RGB = [190, 176, 140];
 const DREAM_FLOOR: RGB = [58, 46, 110];
 const DREAM_WALL: RGB = [96, 66, 150];
 const DREAM_GLOW: RGB = [200, 170, 255];
@@ -44,6 +49,8 @@ export class WorldPainter {
   private r = rng(20261127);
   // 夢回廊（v0.3.1）は別の乱数で描く（ほかの場所の模様を変えないため）
   private dr = rng(20261207);
+  // 第2章 鼓室（v0.4.0）も別の乱数
+  private tr = rng(20261208);
 
   constructor(private map: MapData) {
     this.data = new Uint8ClampedArray(new ArrayBuffer(this.w * this.h * 4));
@@ -83,6 +90,8 @@ export class WorldPainter {
         const y0 = ty * TILE;
         if (reg === 'dream') {
           this.paintDream(tx, ty, tile);
+        } else if (reg === 'tympanum') {
+          this.paintTympanum(tx, ty, tile);
         } else if (tile === T.VOID) {
           this.rect(x0, y0, TILE, TILE, COLORS.void);
         } else if (WALKABLE.has(tile)) {
@@ -181,6 +190,54 @@ export class WorldPainter {
       for (let x = 0; x < TILE; x++) {
         let c = r() < 0.1 ? mix(DREAM_WALL, BLACK, 0.2) : DREAM_WALL;
         if (below && y >= TILE - 3) c = mix(DREAM_WALL, DREAM_GLOW, 0.4 - (TILE - 1 - y) * 0.1);
+        this.put(x0 + x, y0 + y, c);
+      }
+    }
+  }
+
+  /**
+   * 第2章 鼓室の広間（v0.4.0）：淡い桃色の粘膜の床、象牙色の骨の壁、奥（内側）へ落ちる暗い谷。
+   * 谷にかかる耳小骨の橋（象牙色）。床の下の頸静脈球のあたりは、青みがかった影。色・形は演出
+   */
+  private paintTympanum(tx: number, ty: number, tile: number): void {
+    const x0 = tx * TILE;
+    const y0 = ty * TILE;
+    const r = this.tr;
+    const inChasm = ty >= TYMP.chasmTop && ty <= TYMP.chasmBottom;
+    if (tile === T.VOID) {
+      // 谷は深い赤紫、ほかは暗い骨の陰
+      const base: RGB = inChasm ? [40, 14, 24] : [26, 18, 16];
+      for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) this.put(x0 + x, y0 + y, r() < 0.05 ? mix(base, BLACK, 0.3) : base);
+      return;
+    }
+    if (WALKABLE.has(tile)) {
+      const bridge = inChasm && (TYMP.bridge as readonly number[]).includes(tx);
+      const j = TYMP.jugular;
+      const jug = tx >= j.x0 && tx <= j.x1 && ty >= j.y0 && ty <= j.y1;
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          let c: RGB;
+          if (bridge) {
+            // 耳小骨の橋：象牙色。上から ツチ骨・キヌタ骨・アブミ骨 の順に、少しずつ形を変える（演出）
+            const edge = x === 0 || x === TILE - 1;
+            c = edge ? TYMP_BONE_DARK : r() < 0.08 ? TYMP_BONE_DARK : TYMP_BONE;
+            if (ty === TYMP.chasmBottom && (x < 2 || x > TILE - 3)) c = TYMP_BONE_DARK; // アブミ骨の脚
+          } else {
+            c = (x + y + tx + ty) % 2 === 0 ? TYMP_MUCOSA : mix(TYMP_MUCOSA, BLACK, 0.05);
+            if (r() < 0.02) c = TYMP_VESSEL; // 細い血管の点
+            if (jug) c = mix(c, [60, 70, 140], 0.35); // 床の下の頸静脈球の影
+          }
+          this.put(x0 + x, y0 + y, c);
+        }
+      }
+      return;
+    }
+    // 壁：象牙色の骨。床に面した側を明るく
+    const below = this.walk(tx, ty + 1);
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        let c = r() < 0.1 ? TYMP_BONE_DARK : mix(TYMP_BONE, BLACK, 0.12);
+        if (below && y >= TILE - 3) c = TYMP_BONE;
         this.put(x0 + x, y0 + y, c);
       }
     }

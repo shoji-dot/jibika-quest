@@ -1,4 +1,5 @@
 // メニュー（ステータス・装備・道具・セーブ・設定）
+import { DEPT_NAMES } from '../systems/save';
 import { ENEMIES, GEARS, ITEMS, WEAPONS, gearLight } from '../data/gameData';
 import { EXCHANGES, MATERIALS, SELL_PRICE, TRADERS, UNSELLABLE, type ExchangeDef } from '../data/materials';
 import { materialIconURL } from '../art/materialIcons';
@@ -207,6 +208,7 @@ function body(): string {
       return `
         <div class="card">
           <div class="row"><b style="font-size:18px">${esc(s.name)}</b><span class="spacer"></span><span>${esc(s.titles[0] ?? '')}</span></div>
+          <div class="stat"><span>診療科</span><span class="v">${esc(DEPT_NAMES[store.data!.series.dept ?? 'ent'])}</span></div>
           <div class="stat"><span>クラス</span><span class="v">${esc(curClass().name)}${rebirths() > 0 ? `（転生 ${rebirths()} 回）` : ''}</span></div>
           <div class="stat"><span>レベル</span><span class="v">${e.level} / ${LEVEL_CAP}</span></div>
           <div class="stat"><span>研究費</span><span class="v">${fmtNum(e.money)}</span></div>
@@ -331,6 +333,7 @@ function body(): string {
         let btns = `<button class="mini" data-use="${i.id}">使う</button>`;
         if (it?.pet === 'snack') btns = `<button class="mini" data-pet-use="${i.id}">使う</button>`;
         else if (it?.special === 'respec') btns = `<button class="mini" data-respec-use="${i.id}">使う</button>`;
+        else if (it?.special === 'key') btns = `<span class="note">大切な物</span>`;
         else if (it?.pet) {
           const targets = e.companions.filter((c) => (it.pet === 'bell' ? c.down : e.party.includes(c.kind)));
           btns = targets.length === 0 ? `<span class="note">${it.pet === 'bell' ? '倒れた仲間はいない' : '連れている仲間に使えます'}</span>`

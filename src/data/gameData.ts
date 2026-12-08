@@ -49,7 +49,10 @@ export const WEAPONS: Record<string, WeaponDef> = {
   },
 };
 
-export type EnemyKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge' | 'aeru' | 'staph' | 'niger' | 'plug';
+export type EnemyKind =
+  | 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge' | 'aeru' | 'staph' | 'niger' | 'plug'
+  // 第2章 鼓室（v0.4.0：設計レビュー63）
+  | 'me_pneumo' | 'me_hflu' | 'me_morax' | 'effusion';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -72,6 +75,7 @@ export interface EnemyDef {
   miniBoss?: boolean; // 洞窟の主（決まった場所に戻る・動かない・押し戻されない。v0.2.11 設計レビュー46 V4）
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
+  base?: EnemyKind; // 元の種類（第2章の強い仲間など。仲間になるときはこの種類になる：v0.4.0）
   money: number; // 倒すと手に入る研究費（設計レビュー24 F2）
   rare?: { id: string; chance: number }; // まれに落とすアクセサリー（設計レビュー24 F5）
   mat?: { id: string; chance: number }; // 落とす素材（設計レビュー31）
@@ -121,6 +125,29 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     hp: PLUG.hp, atk: PLUG.contactAtk, def: PLUG.def, evade: 0, speed: 0, wander: 0, sight: 0, exp: PLUG.exp, group: 1, respawnSec: PLUG.respawnSec, money: PLUG.money, mat: { id: 'm_cerumen', chance: 1 },
     weak: { blade: 1.0, suction: 1.0 }, medicalIds: ['MED-CER-01', 'MED-CER-02', 'MED-CER-03', 'MED-OE-02'], size: PLUG.size, miniBoss: true,
   },
+  // ---- 第2章 鼓室の広間（v0.4.0：設計レビュー63 HH4）。第1章の約3〜4倍の強さ。数値は仮 ----
+  // 急性中耳炎の主な起炎菌（台帳 MED-AOM-02）。性格・行動は演出。倒すと元の種類（ニューモ等）として仲間になる
+  me_pneumo: {
+    kind: 'me_pneumo', name: '中耳のニューモ兄弟', motif: '肺炎球菌（急性中耳炎）', base: 'pneumo',
+    hp: 60, atk: 13, def: 3, evade: 0.05, speed: 46, wander: 20, sight: 90, exp: 30, group: 2, respawnSec: 25, money: 10, mat: { id: 'm_shell', chance: 0.3 },
+    weak: { blade: 1.2, suction: 0.8 }, medicalIds: ['MED-AOM-02'],
+  },
+  me_hflu: {
+    kind: 'me_hflu', name: '中耳のヘモフィ', motif: 'インフルエンザ菌（急性中耳炎）', base: 'hflu',
+    hp: 36, atk: 10, def: 2, evade: 0.15, speed: 64, wander: 32, sight: 100, exp: 20, group: 3, respawnSec: 18, money: 7, mat: { id: 'm_feather', chance: 0.3 },
+    weak: { blade: 0.9, suction: 1.5 }, medicalIds: ['MED-AOM-02'],
+  },
+  me_morax: {
+    kind: 'me_morax', name: '中耳のモラクセ姉妹', motif: 'モラクセラ・カタラーリス（急性中耳炎）', base: 'morax',
+    hp: 75, atk: 12, def: 4, evade: 0.05, speed: 40, wander: 18, sight: 90, exp: 32, group: 2, respawnSec: 25, money: 10, mat: { id: 'm_grain', chance: 0.3 },
+    weak: { blade: 1.2, suction: 0.9 }, medicalIds: ['MED-AOM-02'],
+  },
+  // 中耳にとどまった分泌物（台帳 MED-AOM-06 の等級Aの部分）をモチーフにした、ゆっくり動く大きなしずく。吸引がよく効く
+  effusion: {
+    kind: 'effusion', name: '滲出のしずく', motif: '中耳の分泌物（急性中耳炎）',
+    hp: 90, atk: 9, def: 5, evade: 0, speed: 18, wander: 10, sight: 80, exp: 28, group: 1, respawnSec: 30, money: 8, mat: { id: 'm_drop', chance: 0.3 },
+    weak: { blade: 0.8, suction: 1.5 }, medicalIds: ['MED-AOM-06'],
+  },
   // 中ボス（鼓膜の門）。数値は systems/boss.ts の BULGE にまとめている（設計レビュー21）
   bulge: {
     kind: 'bulge', name: BULGE.name, motif: '急性中耳炎（鼓膜の膨隆）',
@@ -137,7 +164,7 @@ export interface ItemDef {
   fullHeal?: boolean;
   price?: number; // 医療材料室での値段（研究費）
   pet?: 'snack' | 'bell' | 'book'; // 仲間に使う道具（v0.2.14）
-  special?: 'respec'; // 特別な道具（v0.3.0：振り直し）
+  special?: 'respec' | 'key'; // 特別な道具（v0.3.0：振り直し。v0.4.0：大切な物＝使わずに持っているだけ）
 }
 
 export const ITEMS: Record<string, ItemDef> = {
@@ -155,6 +182,8 @@ export const ITEMS: Record<string, ItemDef> = {
   // v0.3.0（設計レビュー52 AA1 改訂）：振り直しの道具。転生のたびに1枚もらえる。振り返りノートの交換でも手に入る
   i_plan: { id: 'i_plan', name: '白紙の研修計画書', desc: '振った能力値をすべてポイントに戻して、最初から振り直せる', special: 'respec' },
   i_book_luk: { id: 'i_book_luk', name: '鍛錬の書（幸運）', desc: '選んだ仲間の幸運＋1（ずっと）', pet: 'book' },
+  // v0.4.0（設計レビュー63）：第2章の手術の道具。持っていると皮弁の扉を開けられる（大切な物）
+  i_maruto: { id: 'i_maruto', name: '丸刀', desc: '先の丸い小さな刃。皮弁をめくって中耳に入るための手術の道具（大切な物）', special: 'key' },
 };
 
 /** 耳垢の塊（敵ではなく除去対象）。耳垢は本来、外耳道を守る生理的なもの */
