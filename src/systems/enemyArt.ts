@@ -44,3 +44,16 @@ export function groupGap(art = 16): number {
 export function groupOffset(i: number, n: number, art = 16, gap = groupGap(art)): { dx: number; dy: number } {
   return { dx: (i - (n - 1) / 2) * gap, dy: (i % 2) * 6 };
 }
+
+/** 仲間の絵の置き方（v0.4.2.4）。当たり判定（8×6）と足元（基準点から3ドット下）は、12×12 の絵のときと同じ場所に置く */
+export interface PetLayout {
+  /** 絵の基準点（ドット）：横は真ん中、縦は足元の3ドット上 */
+  dispX: number;
+  dispY: number;
+  /** 当たり判定の、絵の左上からの位置 */
+  offX: number;
+  offY: number;
+}
+export function petLayout(art: number): PetLayout {
+  return { dispX: art / 2, dispY: art - 3, offX: art / 2 - 4, offY: art - 6 };
+}

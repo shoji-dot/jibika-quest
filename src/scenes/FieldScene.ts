@@ -10,14 +10,14 @@ import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/clas
 import { registerChapter2Art } from '../art/chapter2Art';
 import { GATE_RETURN, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
-import { artLayout, ENEMY_BODY, groupOffset } from '../systems/enemyArt';
+import { artLayout, ENEMY_BODY, groupOffset, petLayout } from '../systems/enemyArt';
 import { ARENA_BOTTOM, CAVE_MIN_LEVEL, LAIR_BOTTOM, LAIR_TOP, PLUG_TILE, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearLightWithLevel, giveAccExp } from '../systems/equipment';
 import { addMaterial, canRegrow, CERUMEN_REGROW_SEC, tickBuffs } from '../systems/exchange';
 import { BUFF_POWER, CERUMEN_MAT_CHANCE, MATERIALS, TRADERS } from '../data/materials';
 import { registerMaterialIcons } from '../art/materialIcons';
-import { registerCompanionArt } from '../art/companionArt';
+import { petArtSize, petTextureKey, registerCompanionArt } from '../art/companionArt';
 import { onCerumen, onKill, onVisit, questDef } from '../systems/quests';
 import {
   COMPANIONS, type Companion, giveCompanionExp, isCompanionKind, PET_BEHAVIOR, petPower, pickPetTarget,
@@ -68,6 +68,8 @@ interface Pet {
   ay: number;
   inv: number; // 攻撃を受けたあと、続けて受けない残り秒数（v0.2.13）
   bar: Phaser.GameObjects.Graphics; // 頭の上の体力の帯
+  ring: Phaser.GameObjects.Ellipse; // 足元の青い輪（敵と見分ける仲間の印：v0.4.2.4）
+  art: number; // 絵の大きさ（ドット）
 }
 
 /** 仲間の弾（v0.2.13：設計レビュー51 Z3） */
@@ -932,8 +934,10 @@ export class FieldScene extends Phaser.Scene {
     const e = ear();
     const r = recruitOrResearch(e.companions, e.party, kind, e.petsOut);
     if (r.kind === 'none') return;
-    const glow = this.add.image(x, y, `pet_${kind}`).setDepth(9999).setScale(0.2).setAlpha(0);
-    this.tweens.add({ targets: glow, alpha: 1, scale: 1.6, duration: 450, yoyo: true, hold: 300, onComplete: () => glow.destroy() });
+    // 仲間になる光（絵が大きくなっても、今までと同じ約19ドットの大きさで光らせる：v0.4.2.4）
+    const gs = 19 / petArtSize(kind);
+    const glow = this.add.image(x, y, petTextureKey(kind)).setDepth(9999).setScale(gs * 0.125).setAlpha(0);
+    this.tweens.add({ targets: glow, alpha: 1, scale: gs, duration: 450, yoyo: true, hold: 300, onComplete: () => glow.destroy() });
     this.puff(x, y, 0xfff2a0);
     const name = COMPANIONS[kind].name;
     if (r.kind === 'new') {
@@ -1010,19 +1014,26 @@ export class FieldScene extends Phaser.Scene {
     const fixed = PET_BEHAVIOR[kind].style === 'fixed';
     const x = this.player.x + (fixed ? 0 : (i - 1) * 12);
     const y = this.player.y + (fixed ? 6 : 12);
-    const sp = this.physics.add.sprite(x, y, `pet_${kind}`).setOrigin(0.5, 0.75);
+    // 敵と同じ絵・同じ大きさ（v0.4.2.4）。当たり判定と足元は 12×12 のときと同じ場所に置く
+    const art = petArtSize(kind);
+    const L = petLayout(art);
+    const sp = this.physics.add.sprite(x, y, petTextureKey(kind));
+    sp.setDisplayOrigin(L.dispX, L.dispY);
+    this.playEnemyAnim(sp, petTextureKey(kind));
     const body = sp.body as Body;
-    body.setSize(8, 6).setOffset(2, 6);
+    body.setSize(8, 6).setOffset(L.offX, L.offY);
     if (fixed) body.setImmovable(true);
     this.physics.add.collider(sp, this.layer); // 壁は通り抜けない
     this.puff(x, y, 0xfff2a0);
     const bar = this.add.graphics().setDepth(9997);
-    return { kind, s: sp, cd: 0.5, ax: x, ay: y, inv: 0, bar };
+    const ring = this.add.ellipse(x, y + 2, 16, 6).setStrokeStyle(1.5, 0x4ab0ff, 0.9).setFillStyle(0x4ab0ff, 0.25);
+    return { kind, s: sp, cd: 0.5, ax: x, ay: y, inv: 0, bar, ring, art };
   }
 
   private removePet(p: Pet): void {
     this.puff(p.s.x, p.s.y, 0xdddddd);
     p.bar.destroy();
+    p.ring.destroy();
     p.s.destroy();
     this.pets.delete(p.kind);
   }
@@ -1099,7 +1110,7 @@ export class FieldScene extends Phaser.Scene {
     const hp = petHpOf(c);
     if (hp >= max) return;
     const x = p.s.x - 6;
-    const y = p.s.y - 14;
+    const y = p.s.y - (p.art - 3) - 5; // 絵の頭の上（v0.4.2.4）
     p.bar.fillStyle(0x000000, 0.6).fillRect(x - 1, y - 1, 14, 4);
     p.bar.fillStyle(hp / max > 0.3 ? 0x8fe08f : 0xff7070, 1).fillRect(x, y, Math.max(1, Math.round(12 * (hp / max))), 2);
   }
@@ -1218,8 +1229,11 @@ export class FieldScene extends Phaser.Scene {
       }
       // ふわふわ上下に揺れる（仲間ごとに少しずらす）
       const bob = Math.sin(this.time.now / 260 + i * 1.7) * 1;
-      p.s.setDisplayOrigin(6, 9 + bob);
+      const L = petLayout(p.art);
+      p.s.setDisplayOrigin(L.dispX, L.dispY + bob);
       p.s.setDepth(p.s.y);
+      if (body.velocity.x !== 0) p.s.setFlipX(body.velocity.x < 0); // 歩く向きを向く（敵と同じ。v0.4.2.4）
+      p.ring.setPosition(p.s.x, p.s.y + 2).setDepth(p.s.y - 1); // 足元の青い輪
       this.drawPetBar(p);
     });
   }

@@ -4,7 +4,8 @@ import {
   COMPANION_KINDS, COMPANIONS, companionBonus, companionPoints, giveCompanionExp, PARTY_SIZE, recruit, recruitChance,
   toggleParty, type Companion, type CompanionKind,
 } from '../src/systems/companions';
-import { COMPANION_ART_ROWS } from '../src/art/companionArt';
+import { COMPANION_ART_ROWS, petArtSize, petTextureKey } from '../src/art/companionArt';
+import { petLayout } from '../src/systems/enemyArt';
 import { expToNext, LEVEL_CAP } from '../src/systems/progression';
 import { createNewSave, migrate } from '../src/systems/save';
 import { ENEMIES } from '../src/data/gameData';
@@ -81,10 +82,25 @@ describe('主人公の強化', () => {
 });
 
 describe('絵とセーブ', () => {
-  it('絵はすべて12×12', () => {
-    for (const rows of Object.values(COMPANION_ART_ROWS)) {
-      expect(rows.length).toBe(12);
-      for (const r of rows) expect(r.length).toBe(12);
+  it('仲間の絵は敵と同じ大きさ（正方形）。ボス由来は48×48（v0.4.2.4：設計レビュー73 NN3）', () => {
+    for (const [k, rows] of Object.entries(COMPANION_ART_ROWS)) {
+      const n = petArtSize(k as CompanionKind);
+      expect(n).toBeGreaterThanOrEqual(32);
+      expect(rows.length).toBe(n);
+      for (const r of rows) expect(r.length).toBe(n);
+    }
+    expect(petArtSize('plug')).toBe(48);
+    expect(petArtSize('bulge')).toBe(48);
+    expect(petArtSize('pneumo')).toBe(ENEMIES.pneumo.art);
+    expect(petTextureKey('pneumo')).toBe('pneumo');
+    expect(petTextureKey('plug')).toBe('petbig_plug');
+  });
+  it('仲間の当たり判定と足元は、12×12 のときと同じ場所（v0.4.2.4）', () => {
+    expect(petLayout(12)).toEqual({ dispX: 6, dispY: 9, offX: 2, offY: 6 });
+    for (const a of [32, 48]) {
+      const L = petLayout(a);
+      expect(L.offX - L.dispX).toBe(-4);
+      expect(L.offY - L.dispY).toBe(-3);
     }
   });
   it('新しいセーブは仲間なし', () => {

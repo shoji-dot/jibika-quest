@@ -85,7 +85,7 @@ describe('報酬', () => {
     expect(PET_BEHAVIOR.plug.style).toBe('fixed');
     expect(PET_BEHAVIOR.plug.aoe).toBe(true);
     const rows = COMPANION_ART_ROWS.plug;
-    expect(rows.length).toBe(12);
-    for (const r of rows) expect(r.length).toBe(12);
+    expect(rows.length).toBe(48); // ボス由来の仲間は48×48（v0.4.2.4）
+    for (const r of rows) expect(r.length).toBe(48);
   });
 });

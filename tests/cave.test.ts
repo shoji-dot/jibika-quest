@@ -71,6 +71,6 @@ describe('敵・素材・仲間', () => {
     expect([COMPANIONS.aeru.stat, COMPANIONS.staph.stat, COMPANIONS.niger.stat]).toEqual(['str', 'luk', 'mag']);
     expect(PET_BEHAVIOR.niger.style).toBe('fixed');
     expect(PET_BEHAVIOR.niger.shot).toBe(true);
-    for (const k of ['aeru', 'staph', 'niger']) expect(COMPANION_ART_ROWS[k].length).toBe(12);
+    for (const k of ['aeru', 'staph', 'niger'] as const) expect(COMPANION_ART_ROWS[k].length).toBeGreaterThanOrEqual(32); // 敵と同じ絵（v0.4.2.4）
   });
 });
