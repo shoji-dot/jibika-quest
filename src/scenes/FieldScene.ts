@@ -122,6 +122,7 @@ const ENEMY_ANIM_FPS = 3; // 敵の2コマの速さ（1秒に3コマ。響きの
 const MARUTO_ID = 'i_maruto'; // 丸刀（第2章の鍵になる道具：v0.4.0）
 const DREAM_GI0 = 3000; // 夢回廊の幻の組番号はここから（再出現しない。v0.3.1）
 const DREAM_REGION_Y0 = REGIONS.find((r) => r.id === 'dream')!.y0;
+const DREAM_REGION_Y1 = REGIONS.find((r) => r.id === 'dream')!.y1;
 const TYMP_REGION_Y0 = REGIONS.find((r) => r.id === 'tympanum')!.y0;
 const ARENA_DARK = 0.35; // 戦いの間（膨隆の主の赤い光）と撃破後（光錐の戻った鼓膜）は広間が少し明るい（演出）
 const SWELL_SLOW = 0.55; // ホテリの「腫れ」を踏んだときの速度の倍率（v0.1 から）
@@ -213,6 +214,7 @@ export class FieldScene extends Phaser.Scene {
   // 当直明けの夢回廊（v0.3.1：設計レビュー58）。今の階は store.dreamFloor（0＝起きている）
   private dreamStairs!: Phaser.GameObjects.Image;
   private dreamSky!: Phaser.GameObjects.Graphics;
+  private dreamBelow!: Phaser.GameObjects.Rectangle; // 夢回廊の部屋より下を隠す（v0.4.2.7）
   private stairsShown = false;
   private atBed = false;
   private atClock = false;
@@ -314,6 +316,10 @@ export class FieldScene extends Phaser.Scene {
         sky.fillRect(Math.floor(Math.random() * MAP_W * TILE), (DREAM_REGION_Y0 - 60) * TILE + Math.floor(Math.random() * 60 * TILE), 1, 1);
       }
       this.dreamSky = sky;
+      // 部屋より下（第2章の鼓室）も隠す（v0.4.2.7：レポート66 §3。v0.4.0 で地図を下に広げたとき、下側の覆いがなかった）。
+      // 鼓室の物より手前に描く（下の行の物は奥行きの数が大きいため、空と同じ低い奥行きでは隠れない）
+      this.dreamBelow = this.add.rectangle(0, (DREAM_REGION_Y1 + 1) * TILE, MAP_W * TILE, (MAP_H - DREAM_REGION_Y1 - 1) * TILE, 0x100c28)
+        .setOrigin(0, 0).setDepth(8999).setVisible(false);
     }
     {
       // 依頼の掲示板（設計レビュー44 T2）
@@ -2903,6 +2909,7 @@ export class FieldScene extends Phaser.Scene {
     this.stairsShown = false;
     this.dreamStairs.setVisible(false);
     this.dreamSky.setVisible(false);
+    this.dreamBelow.setVisible(false);
   }
 
   /** floor 階の夢を見る（ベッドの画面から・階段から） */
@@ -2917,6 +2924,7 @@ export class FieldScene extends Phaser.Scene {
     this.stairsShown = false;
     this.dreamStairs.setVisible(false);
     this.dreamSky.setVisible(true);
+    this.dreamBelow.setVisible(true);
     this.teleport(DREAM_START.tx, DREAM_START.ty);
     this.atClock = false;
     this.regionId = 'dream'; // 場所の名前は下で階の番号つきで出す
