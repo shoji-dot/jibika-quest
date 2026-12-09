@@ -33,10 +33,10 @@ describe('敵の絵の大きさ', () => {
   it('どの大きさでも、絵の下の縁は基準点から8ドット下', () => {
     for (const a of [16, 24, 32]) expect(a * (1 - artLayout(a).originY)).toBeCloseTo(FEET_BELOW);
   });
-  it('普通の敵は主人公（16）以上の大きさ。群れの敵は24、ほかは32（設計レビュー67 JJ1）', () => {
+  it('普通の敵は主人公（16）以上の大きさ。群れの敵は32、ほかは48（設計レビュー73 NN2）', () => {
     const art = (k: keyof typeof ENEMIES) => ENEMIES[k].art ?? 16;
-    for (const k of ['hoteri', 'pneumo', 'morax', 'aeru', 'niger', 'effusion', 'me_pneumo', 'me_morax'] as const) expect(art(k)).toBe(32);
-    for (const k of ['hflu', 'staph', 'me_hflu'] as const) expect(art(k)).toBe(24);
+    for (const k of ['hoteri', 'pneumo', 'morax', 'aeru', 'niger', 'effusion', 'me_pneumo', 'me_morax'] as const) expect(art(k)).toBe(48);
+    for (const k of ['hflu', 'staph', 'me_hflu'] as const) expect(art(k)).toBe(32);
     // 戦いに使う大きさ（size）は変えていない
     for (const k of ['hoteri', 'pneumo', 'hflu', 'morax', 'aeru', 'staph', 'niger', 'effusion'] as const) expect(ENEMIES[k].size).toBeUndefined();
   });
@@ -44,7 +44,8 @@ describe('敵の絵の大きさ', () => {
 
 import { groupGap, groupOffset } from '../src/systems/enemyArt';
 describe('群れの間隔（v0.4.2.2）', () => {
-  it('16→12px（今までと同じ）、24→14px、32→19px', () => {
+  it('16→12px（今までと同じ）、24→14px、32→19px、48→19px（上限：レポート74 §4）', () => {
+    expect(groupGap(48)).toBe(19);
     expect(groupGap(16)).toBe(12);
     expect(groupGap()).toBe(12);
     expect(groupGap(24)).toBe(14);

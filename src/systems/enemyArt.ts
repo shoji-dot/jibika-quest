@@ -32,10 +32,12 @@ export function artLayout(art = 16): ArtLayout {
 export const GROUP_GAP_MIN = 12;
 /** 群れの横の間隔：絵の大きさの何割か（v0.4.2.2：レポート68 §3 の判断。32→19px、24→14px） */
 export const GROUP_GAP_RATIO = 0.6;
+/** 群れの横の間隔の上限（v0.4.2.3：レポート74 §4 の案a。48×48 で29pxにするとボス戦の負けが増えたため） */
+export const GROUP_GAP_MAX = 19;
 
 /** 群れの横の間隔（px） */
 export function groupGap(art = 16): number {
-  return Math.max(GROUP_GAP_MIN, Math.round(art * GROUP_GAP_RATIO));
+  return Math.min(GROUP_GAP_MAX, Math.max(GROUP_GAP_MIN, Math.round(art * GROUP_GAP_RATIO)));
 }
 
 /** 群れの i 匹目（n 匹中）の、出現場所の中心からのずれ（px）。縦は1匹おきに6px下げる（今までどおり） */
