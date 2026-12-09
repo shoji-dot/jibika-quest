@@ -95,6 +95,11 @@ describe('絵とセーブ', () => {
     expect(petTextureKey('pneumo')).toBe('pneumo');
     expect(petTextureKey('plug')).toBe('petbig_plug');
   });
+  it('仲間の名前は敵のときの名前と同じ（v0.4.2.5）', () => {
+    for (const k of ['hoteri', 'pneumo', 'hflu', 'morax', 'aeru', 'staph', 'niger'] as const) expect(COMPANIONS[k].name).toBe(ENEMIES[k].name);
+    expect(COMPANIONS.bulge.name).toBe('膨隆の主');
+    expect(COMPANIONS.plug.name).toBe('固まった大耳垢');
+  });
   it('仲間の当たり判定と足元は、12×12 のときと同じ場所（v0.4.2.4）', () => {
     expect(petLayout(12)).toEqual({ dispX: 6, dispY: 9, offX: 2, offY: 6 });
     for (const a of [32, 48]) {

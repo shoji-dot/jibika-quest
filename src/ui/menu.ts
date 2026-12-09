@@ -337,7 +337,7 @@ function body(): string {
         else if (it?.pet) {
           const targets = e.companions.filter((c) => (it.pet === 'bell' ? c.down : e.party.includes(c.kind)));
           btns = targets.length === 0 ? `<span class="note">${it.pet === 'bell' ? '倒れた仲間はいない' : '連れている仲間に使えます'}</span>`
-            : targets.map((c) => `<button class="mini" data-pet-use="${i.id}:${c.kind}">${esc(COMPANIONS[c.kind].name.replace(/^(おだやかな|やわらいだ)/, ''))}</button>`).join('');
+            : targets.map((c) => `<button class="mini" data-pet-use="${i.id}:${c.kind}">${esc(COMPANIONS[c.kind].name)}</button>`).join('');
         }
         return `<div class="card"><div class="row">${itemIco(i.id)}<b>${esc(it?.name ?? i.id)}</b><span>×${i.n}${cap < Infinity ? `／${cap}` : ''}</span><span class="spacer"></span></div>
           <div class="row wrap">${btns}</div><p>${esc(it?.desc ?? '')}</p></div>`;

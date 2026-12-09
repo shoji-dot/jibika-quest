@@ -80,7 +80,7 @@ describe('報酬', () => {
     expect(gearBonus(eq, GEARS, { g_gland: { level: 5, exp: 0 } }).drop).toBeCloseTo(0.18);
     expect(gearBonus({ ...eq, acc1: 'g_cushion' }, GEARS).drop).toBe(0);
   });
-  it('仲間「やわらいだ大耳垢」：得意は防御、不動で範囲に当てる。絵は12×12', () => {
+  it('仲間「固まった大耳垢」：得意は防御、不動で範囲に当てる。絵は48×48', () => {
     expect(COMPANIONS.plug.stat).toBe('def');
     expect(PET_BEHAVIOR.plug.style).toBe('fixed');
     expect(PET_BEHAVIOR.plug.aoe).toBe(true);

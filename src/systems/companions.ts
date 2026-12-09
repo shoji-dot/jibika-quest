@@ -3,6 +3,9 @@
 
 import { expToNext, type StatKey, type Stats } from './progression';
 import { addGrowth, ensurePetStats, zeroStats } from './petStats';
+import { ENEMIES } from '../data/gameData';
+import { BULGE } from './boss';
+import { PLUG } from './plug';
 
 export type CompanionKind = 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge' | 'aeru' | 'staph' | 'niger' | 'plug';
 
@@ -15,18 +18,19 @@ export interface CompanionDef {
   how: string;
 }
 
+// 仲間の名前は、敵のときの名前と同じ（v0.4.2.5：2026-12-09 ユーザーの判断。以前は「おだやかな〜」）
 export const COMPANIONS: Record<CompanionKind, CompanionDef> = {
-  hoteri: { kind: 'hoteri', name: 'おだやかなホテリ', stat: 'str', how: 'ホテリを倒すと、まれに仲間になる' },
-  pneumo: { kind: 'pneumo', name: 'おだやかなニューモ', stat: 'def', how: 'ニューモ兄弟を倒すと、まれに仲間になる' },
-  hflu: { kind: 'hflu', name: 'おだやかなヘモフィ', stat: 'aspd', how: 'ヘモフィを倒すと、まれに仲間になる' },
-  morax: { kind: 'morax', name: 'おだやかなモラクセ', stat: 'res', how: 'モラクセ姉妹を倒すと、まれに仲間になる' },
-  bulge: { kind: 'bulge', name: 'しずまった膨隆の主', stat: 'vit', how: '膨隆の主を倒すと仲間になる' },
+  hoteri: { kind: 'hoteri', name: ENEMIES.hoteri.name, stat: 'str', how: 'ホテリを倒すと、まれに仲間になる' },
+  pneumo: { kind: 'pneumo', name: ENEMIES.pneumo.name, stat: 'def', how: 'ニューモ兄弟を倒すと、まれに仲間になる' },
+  hflu: { kind: 'hflu', name: ENEMIES.hflu.name, stat: 'aspd', how: 'ヘモフィを倒すと、まれに仲間になる' },
+  morax: { kind: 'morax', name: ENEMIES.morax.name, stat: 'res', how: 'モラクセ姉妹を倒すと、まれに仲間になる' },
+  bulge: { kind: 'bulge', name: BULGE.name, stat: 'vit', how: '膨隆の主を倒すと仲間になる' },
   // 耳垢の洞窟（v0.2.10：設計レビュー46 V3）
-  aeru: { kind: 'aeru', name: 'おだやかなアエルギ', stat: 'str', how: '耳垢の洞窟のアエルギを倒すと、まれに仲間になる' },
-  staph: { kind: 'staph', name: 'おだやかなスタフィ', stat: 'luk', how: '耳垢の洞窟のスタフィ房を倒すと、まれに仲間になる' },
-  niger: { kind: 'niger', name: 'おだやかなニゲル', stat: 'mag', how: '耳垢の洞窟のニゲルを倒すと、まれに仲間になる' },
+  aeru: { kind: 'aeru', name: ENEMIES.aeru.name, stat: 'str', how: '耳垢の洞窟のアエルギを倒すと、まれに仲間になる' },
+  staph: { kind: 'staph', name: ENEMIES.staph.name, stat: 'luk', how: '耳垢の洞窟のスタフィ房を倒すと、まれに仲間になる' },
+  niger: { kind: 'niger', name: ENEMIES.niger.name, stat: 'mag', how: '耳垢の洞窟のニゲルを倒すと、まれに仲間になる' },
   // 洞窟の最奥の主（v0.2.11：設計レビュー46 V4）
-  plug: { kind: 'plug', name: 'やわらいだ大耳垢', stat: 'def', how: '固まった大耳垢を初めて倒すと仲間になる' },
+  plug: { kind: 'plug', name: PLUG.name, stat: 'def', how: '固まった大耳垢を初めて倒すと仲間になる' },
 };
 
 export const COMPANION_KINDS: readonly CompanionKind[] = ['hoteri', 'pneumo', 'hflu', 'morax', 'bulge', 'aeru', 'staph', 'niger', 'plug'];
@@ -273,8 +277,13 @@ export function takeNoteRewards(c: Companion): NoteReward[] {
 }
 
 /** 研究の称号（例：「ホテリ研究の第一人者」） */
+/** 称号に使う呼び名（v0.4.2.5：仲間の名前を変えても、称号の言葉は今までと同じにする。セーブ済みの称号と食い違わないため） */
+const TITLE_STEM: Record<CompanionKind, string> = {
+  hoteri: 'ホテリ', pneumo: 'ニューモ', hflu: 'ヘモフィ', morax: 'モラクセ', bulge: '膨隆の主',
+  aeru: 'アエルギ', staph: 'スタフィ', niger: 'ニゲル', plug: '大耳垢',
+};
 export function researchTitle(kind: CompanionKind): string {
-  return `${COMPANIONS[kind].name.replace(/^(おだやかな|やわらいだ|しずまった)/, '')}研究の第一人者`;
+  return `${TITLE_STEM[kind]}研究の第一人者`;
 }
 
 /**
