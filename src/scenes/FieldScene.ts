@@ -10,7 +10,7 @@ import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/clas
 import { registerChapter2Art } from '../art/chapter2Art';
 import { GATE_RETURN, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
-import { artLayout, ENEMY_BODY, groupOffset, petLayout } from '../systems/enemyArt';
+import { artLayout, BEHIND_HERO, ENEMY_BODY, groupOffset, petLayout } from '../systems/enemyArt';
 import { ARENA_BOTTOM, CAVE_MIN_LEVEL, LAIR_BOTTOM, LAIR_TOP, PLUG_TILE, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearLightWithLevel, giveAccExp } from '../systems/equipment';
@@ -1231,9 +1231,9 @@ export class FieldScene extends Phaser.Scene {
       const bob = Math.sin(this.time.now / 260 + i * 1.7) * 1;
       const L = petLayout(p.art);
       p.s.setDisplayOrigin(L.dispX, L.dispY + bob);
-      p.s.setDepth(p.s.y);
+      p.s.setDepth(p.s.y - BEHIND_HERO); // 主人公より奥に描く（v0.4.2.5）
       if (body.velocity.x !== 0) p.s.setFlipX(body.velocity.x < 0); // 歩く向きを向く（敵と同じ。v0.4.2.4）
-      p.ring.setPosition(p.s.x, p.s.y + 2).setDepth(p.s.y - 1); // 足元の青い輪
+      p.ring.setPosition(p.s.x, p.s.y + 2).setDepth(p.s.y - BEHIND_HERO - 1); // 足元の青い輪
       this.drawPetBar(p);
     });
   }
@@ -1550,7 +1550,7 @@ export class FieldScene extends Phaser.Scene {
     for (const s of this.aliveEnemies()) {
       const st = s.getData('st') as EnemyState;
       const b = s.body as Body;
-      s.setDepth(s.y);
+      s.setDepth(s.y - BEHIND_HERO); // 主人公より奥に描く（v0.4.2.5）
       // 動かない敵（ニゲル・洞窟の主）は押されても動かない
       if (st.def.speed === 0 && !st.def.boss) {
         b.setVelocity(0, 0);

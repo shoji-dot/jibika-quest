@@ -57,3 +57,9 @@ export interface PetLayout {
 export function petLayout(art: number): PetLayout {
   return { dispX: art / 2, dispY: art - 3, offX: art / 2 - 4, offY: art - 6 };
 }
+
+/**
+ * 敵と仲間を、主人公より奥に描くためのずらし（v0.4.2.5：レポート74 §5・2026-12-09 ユーザーの判断）。
+ * 表示の順番だけを、足元が48ドット上にあるものとして決める。48×48 の絵が主人公に重なる範囲（足元の差が48未満）では、主人公が必ず手前になる
+ */
+export const BEHIND_HERO = 48;
