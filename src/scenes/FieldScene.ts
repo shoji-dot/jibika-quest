@@ -12,6 +12,7 @@ import { GATE_RETURN, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/m
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
 import { artLayout, BEHIND_HERO, ENEMY_BODY, groupOffset, petLayout } from '../systems/enemyArt';
 import { canCarve, carveWall, GATE_WALL_HP, wallStage } from '../systems/boneWall';
+import { areaAtRow, areaCameraY, type Area } from '../data/areas';
 import { ARENA_BOTTOM, CAVE_MIN_LEVEL, LAIR_BOTTOM, LAIR_TOP, PLUG_TILE, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearLightWithLevel, giveAccExp } from '../systems/equipment';
@@ -59,6 +60,8 @@ interface EnemyState {
   dropT: number; // ホテリの「腫れ」を残す間隔
   incisedT: number; // 魔法「切開線」の「切開」の状態の残り秒数（受けるダメージ＋25%。設計レビュー37）
   regenBlockT: number; // 魔法「焼灼」で再生が止まっている残り秒数（再生する敵は第2章から）
+  areaId?: string; // 出た画面（エリア）。このエリアから出ない・ほかのエリアにいる間は止まって隠れる（v0.4.3.1：設計レビュー79）
+  parked?: boolean; // ほかのエリアにいるので止まって隠れている
 }
 
 /** 出している仲間（設計レビュー41） */
@@ -121,6 +124,13 @@ const PLUG_GI0 = 2000; // 洞窟の主が呼び出した菌の組番号はここ
 const SKILL_REGEN_SEC = 5; // アエルギのスキル：5秒ごとに回復（v0.3.3）
 const PICKUP_BASE = 16; // 拾う範囲（体が触れる程度。大耳垢のスキルで広がる：v0.3.3）
 const ENEMY_ANIM_FPS = 3; // 敵の2コマの速さ（1秒に3コマ。響きの民と同じ。仮：設計レビュー65 II4）
+// 画面（エリア）の切り替え（v0.4.3.1：設計レビュー79 QQ1。数値は仮）
+const AREA_FADE_OUT_MS = 110; // 暗転
+const AREA_FADE_IN_MS = 170; // 明転
+const AREA_COVER_COLOR = 0x000000; // エリアの外を覆う幕の色
+const AREA_COVER_DEPTH = 9002; // 暗さ（9000）・響きの粒（9001）より上。攻撃の光など一瞬の演出（9500〜）より下
+const AREA_EDGE_PX = 4; // 境目からこれだけ入ったら切り替える（px）
+const AREA_COVER_PAD = 2000; // 地図の外まで覆う余白（px）
 const MARUTO_ID = 'i_maruto'; // 丸刀（第2章の鍵になる道具：v0.4.0）
 const DREAM_GI0 = 3000; // 夢回廊の幻の組番号はここから（再出現しない。v0.3.1）
 const DREAM_REGION_Y0 = REGIONS.find((r) => r.id === 'dream')!.y0;
@@ -168,6 +178,14 @@ export class FieldScene extends Phaser.Scene {
   private dead = false;
 
   private regionId = '';
+  /** いまの画面（エリア）。v0.4.3.1：設計レビュー79 QQ1 */
+  private areaId = '';
+  /** 画面の切り替え中（暗転している間） */
+  private areaFading = false;
+  /** いまのエリアの外（上・下）を覆う黒い幕 */
+  private areaCovers: Phaser.GameObjects.Rectangle[] = [];
+  /** 前の frame の主人公の y（瞬間移動を見分ける） */
+  private lastAreaCheckY = 0;
   private nearProfessor = false;
   private onDesk = false;
   private atShop = false; // 医療材料室（器械室）の入口
@@ -445,7 +463,15 @@ export class FieldScene extends Phaser.Scene {
     cam.startFollow(this.player, true, 0.2, 0.2);
     cam.setRoundPixels(true);
     this.applyZoom();
-    this.scale.on('resize', () => this.applyZoom());
+    // 画面（エリア）の外を覆う幕（v0.4.3.1：設計レビュー79 QQ1）。暗さ・響きの粒より上
+    this.areaCovers = [0, 1].map(() => this.add.rectangle(0, 0, 1, 1, AREA_COVER_COLOR).setOrigin(0, 0).setDepth(AREA_COVER_DEPTH));
+    this.lastAreaCheckY = this.player.y;
+    this.applyArea(areaAtRow(Math.floor(this.player.y / TILE)), false);
+    this.scale.on('resize', () => {
+      this.applyZoom();
+      const a = areaAtRow(Math.floor(this.player.y / TILE));
+      if (this.areaId && !this.areaFading) this.applyArea(a, false);
+    });
 
     // --- 入力 ---
     const kb = this.input.keyboard!;
@@ -533,6 +559,7 @@ export class FieldScene extends Phaser.Scene {
 
     this.movePlayer(dt);
     this.updateRegion(false);
+    this.updateArea();
     // 膨隆の主を倒したあと、鼓膜の目の前まで来たら（試遊版 v0.2.0 の終点）
     if (ear().flags.bulgeDefeated && this.player.y < 4 * TILE && !this.gateShown) {
       this.gateShown = true;
@@ -666,15 +693,20 @@ export class FieldScene extends Phaser.Scene {
     return (this.enemies.getChildren() as Sprite[]).filter((s) => s.active);
   }
 
+  /** いまの画面（エリア）にいる、生きている敵（攻撃・仲間との接触はこの中だけ。v0.4.3.1） */
+  private hereEnemies(): Sprite[] {
+    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).areaId === this.areaId);
+  }
+
   /** 自動攻撃・三連突きで狙う候補：射程内に雑魚がいれば雑魚を先に（判断 E5） */
   private attackTargets(range: number): Sprite[] {
     const boss = this.boss?.active && this.bossActive ? this.boss : null;
-    return attackCandidates(this.aliveEnemies(), boss, this.player.x, this.player.y, range);
+    return attackCandidates(this.hereEnemies(), boss, this.player.x, this.player.y, range);
   }
 
   /** 攻撃の対象：生きている敵＋戦い中のボス */
   private targets(): Sprite[] {
-    const list = this.aliveEnemies();
+    const list = this.hereEnemies();
     if (this.boss?.active && this.bossActive) list.push(this.boss);
     return list;
   }
@@ -1102,7 +1134,7 @@ export class FieldScene extends Phaser.Scene {
     if (p.inv > 0) return;
     const pb = (p.s.body as Body);
     const hit = (b: Body) => pb.x < b.x + b.width && pb.x + pb.width > b.x && pb.y < b.y + b.height && pb.y + pb.height > b.y;
-    for (const en of this.aliveEnemies()) {
+    for (const en of this.hereEnemies()) {
       if (hit(en.body as Body)) {
         const st = en.getData('st') as EnemyState;
         const c = this.compOf(p.kind);
@@ -1682,6 +1714,7 @@ export class FieldScene extends Phaser.Scene {
         dropT: 2 + Math.random() * 2,
         incisedT: 0,
         regenBlockT: 0,
+        areaId: areaAtRow(Math.floor(y / TILE)).id,
       } satisfies EnemyState);
       // ぷるぷる動く（洞窟の主はゆっくり、小さく）
       this.tweens.add({
@@ -1698,12 +1731,38 @@ export class FieldScene extends Phaser.Scene {
     this.groupsDead.delete(gi);
   }
 
+  /** 敵をエリアの中に留める（上下の端で縦の速さを止め、はみ出したら戻す） */
+  private keepInArea(s: Sprite, b: Body, a: Area): void {
+    const top = a.y0 * TILE + 3;
+    const bottom = (a.y1 + 1) * TILE - 6;
+    if (s.y <= top && b.velocity.y < 0) b.velocity.y = 0;
+    if (s.y >= bottom && b.velocity.y > 0) b.velocity.y = 0;
+    if (s.y < top - 2) s.y = top;
+    else if (s.y > bottom + 2) s.y = bottom;
+  }
+
   private updateEnemies(dt: number): void {
     const px = this.player.x;
     const py = this.player.y;
+    const area = areaAtRow(Math.floor(py / TILE));
     for (const s of this.aliveEnemies()) {
       const st = s.getData('st') as EnemyState;
       const b = s.body as Body;
+      // ほかの画面（エリア）にいる敵は止まって隠れる。戻ってきたら元の場所から動き出す（v0.4.3.1：設計レビュー79 QQ2）
+      if (st.areaId !== this.areaId) {
+        if (!st.parked) {
+          st.parked = true;
+          b.setVelocity(0, 0);
+          b.enable = false;
+          s.setVisible(false);
+        }
+        continue;
+      }
+      if (st.parked) {
+        st.parked = false;
+        b.enable = true;
+        s.setVisible(true);
+      }
       s.setDepth(s.y - BEHIND_HERO); // 主人公より奥に描く（v0.4.2.5）
       // 動かない敵（ニゲル・洞窟の主）は押されても動かない
       if (st.def.speed === 0 && !st.def.boss) {
@@ -1748,6 +1807,8 @@ export class FieldScene extends Phaser.Scene {
           if (s.y > z.bottom * TILE + 8 && b.velocity.y > 0) b.velocity.y = 0;
         }
       }
+      // 自分の画面（エリア）から出ない（v0.4.3.1：設計レビュー79 QQ2）
+      if (st.areaId === area.id) this.keepInArea(s, b, area);
       if (Math.abs(b.velocity.x) > 2) s.setFlipX(b.velocity.x < 0);
 
       // ホテリは通った跡に「腫れ」を、アエルギは「緑の水たまり」を残す（移動が遅くなる。v0.2.10）
@@ -2571,8 +2632,7 @@ export class FieldScene extends Phaser.Scene {
     if (!force && r.id === this.regionId) return;
     this.regionId = r.id;
     this.tympCover?.setVisible(r.id === 'tympanum'); // 鼓室（v0.4.0）
-    store.area = { name: r.name, en: r.en };
-    bus.emit('areaChanged', { name: r.name, en: r.en });
+    // 画面上の場所の名前は、画面（エリア）の名前を出す（v0.4.3.1：applyArea）
     const e = ear();
     if (!e.areasVisited.includes(r.id)) {
       e.areasVisited.push(r.id);
@@ -3103,6 +3163,13 @@ export class FieldScene extends Phaser.Scene {
     const y = ty * TILE + 8;
     this.player.setPosition(x, y);
     (this.player.body as Body).setVelocity(0, 0);
+    this.gatherPets();
+  }
+
+  /** 仲間を主人公のそばに集める（瞬間移動・画面の切り替えのとき） */
+  private gatherPets(): void {
+    const x = this.player.x;
+    const y = this.player.y;
     let i = 0;
     for (const p of this.pets.values()) {
       p.s.setPosition(x + (i++ - 1) * 12, y + 12);
@@ -3110,6 +3177,59 @@ export class FieldScene extends Phaser.Scene {
       // 不動の仲間も一緒に移す（置き場所を新しい場所に）
       p.ax = p.s.x;
       p.ay = p.s.y;
+    }
+  }
+
+  // ---------------- 画面（エリア）の切り替え（v0.4.3.1：設計レビュー79 QQ1） ----------------
+
+  /** 主人公の位置が別のエリアに入ったら画面を切り替える。歩いて入ったときは暗転、瞬間移動のときはすぐ */
+  private updateArea(): void {
+    const py = this.player.y;
+    const jumped = Math.abs(py - this.lastAreaCheckY) > 2 * TILE;
+    this.lastAreaCheckY = py;
+    if (this.areaFading && !jumped) return;
+    const a = areaAtRow(Math.floor(py / TILE));
+    if (a.id === this.areaId) return;
+    // 境目のすぐそばでは切り替えない（境目で立ち止まっても、行ったり来たりの暗転が続かないように）
+    const inside = areaAtRow(Math.floor((py - AREA_EDGE_PX) / TILE)).id === a.id && areaAtRow(Math.floor((py + AREA_EDGE_PX) / TILE)).id === a.id;
+    if (!inside && !jumped && this.areaId) return;
+    if (jumped || !this.areaId) {
+      this.applyArea(a, false);
+      return;
+    }
+    this.areaFading = true;
+    const cam = this.cameras.main;
+    cam.fadeOut(AREA_FADE_OUT_MS, 0, 0, 0);
+    this.time.delayedCall(AREA_FADE_OUT_MS + 10, () => {
+      this.areaFading = false;
+      if (this.dead) {
+        cam.fadeIn(AREA_FADE_IN_MS, 0, 0, 0);
+        return;
+      }
+      this.applyArea(areaAtRow(Math.floor(this.player.y / TILE)), true);
+      cam.fadeIn(AREA_FADE_IN_MS, 0, 0, 0);
+    });
+  }
+
+  /** エリアを切り替える：カメラの範囲・外を覆う幕・場所の名前・仲間を集める */
+  private applyArea(a: Area, toast: boolean): void {
+    const first = !this.areaId;
+    this.areaId = a.id;
+    const cam = this.cameras.main;
+    const viewH = cam.height / cam.zoom;
+    const cy = areaCameraY(a, TILE, viewH);
+    cam.setBounds(0, cy.y, MAP_W * TILE, cy.h);
+    // 外を黒い幕で覆う（夢回廊は夢の空・下の覆いが別にあるので使わない）
+    const [above, below] = this.areaCovers;
+    const dream = a.id === 'dream';
+    above.setPosition(-TILE, -AREA_COVER_PAD).setSize((MAP_W + 2) * TILE, a.y0 * TILE + AREA_COVER_PAD).setVisible(!dream);
+    below.setPosition(-TILE, (a.y1 + 1) * TILE).setSize((MAP_W + 2) * TILE, (MAP_H - a.y1 - 1) * TILE + AREA_COVER_PAD).setVisible(!dream);
+    if (!first) this.gatherPets();
+    // 画面上の場所の名前（夢回廊は階の番号つきの名前を夢に入ったときに出す）
+    if (!dream) {
+      store.area = { name: a.name, en: a.en };
+      bus.emit('areaChanged', { name: a.name, en: a.en });
+      if (toast) bus.emit('toast', { text: a.name, kind: 'info' });
     }
   }
 

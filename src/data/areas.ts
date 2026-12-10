@@ -1,0 +1,52 @@
+/**
+ * 画面（エリア）の区切り（v0.4.3.1：設計レビュー79 QQ1）。
+ *
+ * 1つの出発点から到達点までの間に、何回か画面の切り替えが入るようにする。
+ * 例：集落 → 外耳道1 → 外耳道2 → 外耳道3 → 鼓膜の間。
+ * カメラはいまいるエリアの中だけを映し、敵は自分のエリアから出ない。
+ *
+ * 地図（map.ts）の形は変えない。行の範囲で区切るだけ。
+ * 「場所（REGIONS）」は解剖の区分（到達の知らせ・解剖学 +1）として今までどおり使い、
+ * エリアは画面の区切り（カメラ・敵の行動範囲・画面上の場所の名前）に使う。
+ * エリアの区切り方はゲームの演出で、解剖の区分そのものではない。
+ */
+export interface Area {
+  id: string;
+  name: string;
+  en: string;
+  y0: number; // タイル行（含む）
+  y1: number;
+}
+
+/** 上から順に、行0〜249をすきまなく区切る */
+export const AREAS: Area[] = [
+  { id: 'gate', name: '鼓膜の間', en: 'Tympanic membrane', y0: 0, y1: 9 },
+  { id: 'canal3', name: '外耳道3（骨部の奥）', en: 'Bony part (deep)', y0: 10, y1: 49 },
+  { id: 'canal2', name: '外耳道2（骨部の手前・峡部）', en: 'Bony part / Isthmus', y0: 50, y1: 79 },
+  { id: 'canal1', name: '外耳道1（軟骨部）', en: 'Cartilaginous part', y0: 80, y1: 119 },
+  { id: 'village', name: 'コンカの集落', en: 'Concha village', y0: 120, y1: 139 },
+  { id: 'cave1', name: '洞窟・湿った通路', en: 'Cerumen cave 1', y0: 140, y1: 156 },
+  { id: 'cave2', name: '洞窟・黒カビの広間', en: 'Cerumen cave 2', y0: 157, y1: 175 },
+  { id: 'cave3', name: '洞窟・最奥の大耳垢の間', en: 'Cerumen cave 3', y0: 176, y1: 189 },
+  { id: 'dream', name: '当直明けの夢回廊', en: 'Dream corridor', y0: 190, y1: 207 },
+  // 門の骨の壁（行215）は鼓室の側に入れる（鼓室から壁が見えるように。上鼓室の中からは、壁はもう崩してある）
+  { id: 'attic', name: '上鼓室', en: 'Epitympanum', y0: 208, y1: 214 },
+  { id: 'tymp', name: '鼓室', en: 'Tympanic cavity', y0: 215, y1: 249 },
+];
+
+/** 行が属するエリア（範囲外は端のエリア） */
+export function areaAtRow(row: number): Area {
+  if (row < AREAS[0].y0) return AREAS[0];
+  return AREAS.find((a) => row >= a.y0 && row <= a.y1) ?? AREAS[AREAS.length - 1];
+}
+
+/**
+ * カメラの縦の範囲（ピクセル）。エリアが画面より低いときは、エリアが画面の真ん中に来るよう上下に広げる
+ * （広げた所は黒い幕で覆う）。
+ */
+export function areaCameraY(a: Area, tile: number, viewH: number): { y: number; h: number } {
+  const top = a.y0 * tile;
+  const h = (a.y1 - a.y0 + 1) * tile;
+  if (h >= viewH) return { y: top, h };
+  return { y: top - (viewH - h) / 2, h: viewH };
+}
