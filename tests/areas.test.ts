@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AREAS, areaAtRow, areaCameraY } from '../src/data/areas';
+import { AREAS, areaAtRow, areaCameraY, nearAreaEdge } from '../src/data/areas';
 import { ATTIC, buildMap, MAP_H, MAP_W, SPAWN_ZONES, WALKABLE } from '../src/data/map';
 
 // 画面（エリア）の区切り（v0.4.3.1：設計レビュー79 QQ1）
@@ -74,5 +74,17 @@ describe('画面（エリア）の区切り', () => {
     expect(c.y + c.h / 2).toBe((gate.y0 * 16 + (gate.y1 + 1) * 16) / 2);
     const canal3 = AREAS[1];
     expect(areaCameraY(canal3, 16, 400)).toEqual({ y: 160, h: 640 });
+  });
+
+  it('境のそば（上下16px以内）だけを「境のそば」とする。地図の上端・下端は数えない（v0.4.3.2）', () => {
+    expect(nearAreaEdge(80 * 16, 16, 16)).toBe(true); // 外耳道1と2の境
+    expect(nearAreaEdge(80 * 16 - 16, 16, 16)).toBe(true);
+    expect(nearAreaEdge(80 * 16 + 16, 16, 16)).toBe(true);
+    expect(nearAreaEdge(80 * 16 + 17, 16, 16)).toBe(false);
+    expect(nearAreaEdge(90 * 16, 16, 16)).toBe(false);
+    expect(nearAreaEdge(0, 16, 16)).toBe(false); // 地図の上端
+    expect(nearAreaEdge(MAP_H * 16, 16, 16)).toBe(false); // 地図の下端
+    // 境の余裕（4px）より広く止めるので、立ち止まっても流れで境を越えない
+    expect(nearAreaEdge(50 * 16 + 4, 16, 16)).toBe(true);
   });
 });

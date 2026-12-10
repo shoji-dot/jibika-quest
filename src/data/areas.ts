@@ -50,3 +50,14 @@ export function areaCameraY(a: Area, tile: number, viewH: number): { y: number; 
   if (h >= viewH) return { y: top, h };
   return { y: top - (viewH - h) / 2, h: viewH };
 }
+
+/**
+ * 画面（エリア）の境のそばか（境の上下 margin px 以内）。地図の上端・下端は境に数えない。
+ * 外耳道の床の流れを境のそばで止めるのに使う（v0.4.3.2：レポート80 §4 案A。立ち止まると前の画面へ押し戻されないように）
+ */
+export function nearAreaEdge(py: number, tile: number, margin: number): boolean {
+  for (let i = 1; i < AREAS.length; i++) {
+    if (Math.abs(py - AREAS[i].y0 * tile) <= margin) return true;
+  }
+  return false;
+}

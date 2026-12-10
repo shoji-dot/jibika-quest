@@ -12,7 +12,7 @@ import { GATE_RETURN, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/m
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
 import { artLayout, BEHIND_HERO, ENEMY_BODY, groupOffset, petLayout } from '../systems/enemyArt';
 import { canCarve, carveWall, GATE_WALL_HP, wallStage } from '../systems/boneWall';
-import { areaAtRow, areaCameraY, type Area } from '../data/areas';
+import { areaAtRow, areaCameraY, nearAreaEdge, type Area } from '../data/areas';
 import { ARENA_BOTTOM, CAVE_MIN_LEVEL, LAIR_BOTTOM, LAIR_TOP, PLUG_TILE, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearLightWithLevel, giveAccExp } from '../systems/equipment';
@@ -130,6 +130,7 @@ const AREA_FADE_IN_MS = 170; // 明転
 const AREA_COVER_COLOR = 0x000000; // エリアの外を覆う幕の色
 const AREA_COVER_DEPTH = 9002; // 暗さ（9000）・響きの粒（9001）より上。攻撃の光など一瞬の演出（9500〜）より下
 const AREA_EDGE_PX = 4; // 境目からこれだけ入ったら切り替える（px）
+const AREA_EDGE_CALM_PX = TILE; // 境の上下これだけの間は外耳道の床の流れを止める（px。v0.4.3.2：レポート80 §4 案A）
 const AREA_COVER_PAD = 2000; // 地図の外まで覆う余白（px）
 const MARUTO_ID = 'i_maruto'; // 丸刀（第2章の鍵になる道具：v0.4.0）
 const DREAM_GI0 = 3000; // 夢回廊の幻の組番号はここから（再出現しない。v0.3.1）
@@ -631,7 +632,9 @@ export class FieldScene extends Phaser.Scene {
     // 被ダメージ時も押し戻さない（設計レビュー17 R1）。操作はそのまま効く
     // ボス戦の間は広間の床の流れを止める（膨らみの下で切開できる距離にとどまれるように。設計レビュー21 E2）
     const fighting = this.bossActive && !!this.boss?.active && this.inArena();
-    const flow = regionAtRow(Math.floor(this.player.y / TILE)).canal && !fighting ? CONVEYOR_SPEED : 0;
+    // 画面（エリア）の境のそばでは流れを止める（立ち止まっても前の画面へ押し戻されないように。v0.4.3.2：レポート80 §4 案A）
+    const atEdge = nearAreaEdge(this.player.y, TILE, AREA_EDGE_CALM_PX);
+    const flow = regionAtRow(Math.floor(this.player.y / TILE)).canal && !fighting && !atEdge ? CONVEYOR_SPEED : 0;
     body.setVelocity(vx * speed, vy * speed + flow);
     this.updatePopTrail(this.game.loop.delta / 1000, moving); // 開業医の紙吹雪（v0.3.0）
 
