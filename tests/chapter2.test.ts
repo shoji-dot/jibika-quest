@@ -33,8 +33,9 @@ describe('鼓室の広間の地図', () => {
   });
   it('入口・扉・看板・敵の場所はすべて床で、入口からつながっている', () => {
     const r = reach(TYMP_ARRIVE.tx, TYMP_ARRIVE.ty);
-    for (const p of [TYMP_DOOR, ...TYMP_SIGNS]) expect(r.has(`${p.tx},${p.ty}`)).toBe(true);
-    for (const sp of m.spawns.filter((s) => s.ty >= 208)) expect(r.has(`${sp.tx},${sp.ty}`)).toBe(true);
+    // 奥の上鼓室（行250〜：v0.4.4）は骨のすき間からの瞬間移動でつながるので除く（tests/deepAttic.test.ts で確かめる）
+    for (const p of [TYMP_DOOR, ...TYMP_SIGNS.filter((v) => v.ty < 250)]) expect(r.has(`${p.tx},${p.ty}`)).toBe(true);
+    for (const sp of m.spawns.filter((s) => s.ty >= 208 && s.ty < 250)) expect(r.has(`${sp.tx},${sp.ty}`)).toBe(true);
   });
   it('上の段へは耳小骨の橋（2列）だけでつながる', () => {
     for (let y = TYMP.chasmTop; y <= TYMP.chasmBottom; y++) {

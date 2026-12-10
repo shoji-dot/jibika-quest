@@ -18,7 +18,7 @@ export interface Area {
   y1: number;
 }
 
-/** 上から順に、行0〜249をすきまなく区切る */
+/** 上から順に、行0〜299をすきまなく区切る */
 export const AREAS: Area[] = [
   { id: 'gate', name: '鼓膜の間', en: 'Tympanic membrane', y0: 0, y1: 9 },
   { id: 'canal3', name: '外耳道3（骨部の奥）', en: 'Bony part (deep)', y0: 10, y1: 49 },
@@ -32,6 +32,11 @@ export const AREAS: Area[] = [
   // 門の骨の壁（行215）は鼓室の側に入れる（鼓室から壁が見えるように。上鼓室の中からは、壁はもう崩してある）
   { id: 'attic', name: '上鼓室', en: 'Epitympanum', y0: 208, y1: 214 },
   { id: 'tymp', name: '鼓室', en: 'Tympanic cavity', y0: 215, y1: 249 },
+  // 奥の上鼓室（v0.4.4：設計レビュー82 RR1）。地図の上では下に足す（行き来は骨のすき間・小さな穴から）
+  // 真珠竜の間の画面は入口の狭い通路（行266〜271）から。戦いの最中に押されて前の画面へ戻らないように（v0.4.4 の試しで見つけた）
+  { id: 'attic_deep', name: '奥の上鼓室・通路', en: 'Deep epitympanum', y0: 250, y1: 265 },
+  { id: 'pearl_lair', name: '真珠竜の間', en: 'Lair of the pearl dragon', y0: 266, y1: 289 },
+  { id: 'attic_nook', name: '上鼓室のくぼみ', en: 'Epitympanic nook', y0: 290, y1: 299 },
 ];
 
 /** 行が属するエリア（範囲外は端のエリア） */

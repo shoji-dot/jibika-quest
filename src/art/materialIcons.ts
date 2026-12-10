@@ -90,6 +90,14 @@ const ICONS: Record<string, { palette: Record<string, string>; rows: string[] }>
       'klpppppppddk', '.klpppppddk.', '.kllpppdddk.', '..kllpdddk..', '...kklldk...', '.....kkk....',
     ],
   },
+  // 真珠の核（v0.4.4）：殻のかけらに抱かれた、大きな光る真珠
+  m_pearlcore: {
+    palette: { k: '#2a2036', w: '#ffffff', p: '#f4eefa', l: '#d4c8e4', d: '#9a8cb4', s: '#c8b898', h: '#7a6a50' },
+    rows: [
+      '............', '....kkkk....', '...kwwppk...', '..kwwpppdk..', '..kwppppdk..', '..kpppppdk..',
+      '.kklppddkkk.', 'kshklddkhhsk', 'kssskkkkhssk', '.kssshhhssk.', '..kkkssskk..', '....kkkk....',
+    ],
+  },
   // 夢のかけら（v0.3.1）：紫に光るとがった欠片と、小さな星
   m_dream: {
     palette: { k: '#2a1a4a', p: '#9a7ae0', l: '#d8c8ff', w: '#ffffff', d: '#5a3aa0', s: '#ffe9a0' },

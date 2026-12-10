@@ -29,8 +29,8 @@ describe('画面（エリア）の区切り', () => {
   it('上下で隣り合うエリアの境目は、両側とも歩ける行がある（行き来できる）', () => {
     const m = buildMap();
     const walk = (r: number) => m.tiles[r].some((t) => WALKABLE.has(t));
-    // 夢回廊はベッドから、鼓室は皮弁の扉から入る（地図の上でつながっていない境目は除く）
-    const linked = ['gate|canal3', 'canal3|canal2', 'canal2|canal1', 'canal1|village', 'cave1|cave2', 'cave2|cave3', 'attic|tymp'];
+    // 夢回廊はベッドから、鼓室は皮弁の扉から、奥の上鼓室は骨のすき間から、くぼみは小さな穴から入る（地図の上でつながっていない境目は除く）
+    const linked = ['gate|canal3', 'canal3|canal2', 'canal2|canal1', 'canal1|village', 'cave1|cave2', 'cave2|cave3', 'attic|tymp', 'attic_deep|pearl_lair'];
     for (let i = 1; i < AREAS.length; i++) {
       const key = `${AREAS[i - 1].id}|${AREAS[i].id}`;
       if (!linked.includes(key)) continue;
@@ -64,7 +64,7 @@ describe('画面（エリア）の区切り', () => {
 
   it('範囲外の行は端のエリア', () => {
     expect(areaAtRow(-3).id).toBe('gate');
-    expect(areaAtRow(999).id).toBe('tymp');
+    expect(areaAtRow(999).id).toBe('attic_nook');
   });
 
   it('カメラの縦の範囲：画面より低いエリアは真ん中に置く', () => {

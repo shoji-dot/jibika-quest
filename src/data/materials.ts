@@ -18,6 +18,7 @@ export const MATERIALS: Record<string, MaterialDef> = {
   m_core: { id: 'm_core', name: '膨隆の核', desc: '膨隆の主を鎮めた記念。使い道は第2章以降' },
   m_drop: { id: 'm_drop', name: '濁ったしずく', desc: '鼓室の「滲出のしずく」が落とす。技術書：ドリルの交換に使う（v0.4.3）' },
   m_pearl: { id: 'm_pearl', name: '真珠のうろこ', desc: '上鼓室の「真珠竜の子」が落とす。使い道は第2章の先で増える（v0.4.3）' },
+  m_pearlcore: { id: 'm_pearlcore', name: '真珠の核', desc: '真珠竜を鎮めた記念。使い道は第2章の先で（v0.4.4）' },
   // 耳垢の洞窟（v0.2.10：設計レビュー46）
   m_slime: { id: 'm_slime', name: '緑のぬめり', desc: 'アエルギが落とす（耳垢の洞窟）' },
   m_cluster: { id: 'm_cluster', name: '黄色い粒', desc: 'スタフィ房が落とす（耳垢の洞窟）' },

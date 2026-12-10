@@ -4,6 +4,7 @@
 
 import type { WeaponType } from '../systems/combat';
 import { BULGE } from '../systems/boss';
+import { DRAGON } from '../systems/pearlDragon';
 import { PLUG } from '../systems/plug';
 
 export interface WeaponDef {
@@ -54,7 +55,9 @@ export type EnemyKind =
   // 第2章 鼓室（v0.4.0：設計レビュー63）
   | 'me_pneumo' | 'me_hflu' | 'me_morax' | 'effusion'
   // 上鼓室（v0.4.3：設計レビュー77 PP4）
-  | 'pearl';
+  | 'pearl'
+  // 奥の上鼓室の中盤ボス（v0.4.4：設計レビュー82 RR2）
+  | 'pearlking';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -78,6 +81,7 @@ export interface EnemyDef {
   miniBoss?: boolean; // 洞窟の主（決まった場所に戻る・動かない・押し戻されない。v0.2.11 設計レビュー46 V4）
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
+  midBoss?: boolean; // 奥の上鼓室の中盤ボス「真珠竜」（v0.4.4：設計レビュー82 RR2。動く・押し戻されない・殻の板）
   base?: EnemyKind; // 元の種類（第2章の強い仲間など。仲間になるときはこの種類になる：v0.4.0）
   money: number; // 倒すと手に入る研究費（設計レビュー24 F2）
   rare?: { id: string; chance: number }; // まれに落とすアクセサリー（設計レビュー24 F5）
@@ -157,6 +161,12 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'pearl', name: '真珠竜の子', motif: '真珠腫',
     hp: 220, atk: 18, def: 14, evade: 0, speed: 26, wander: 12, sight: 90, exp: 70, group: 1, respawnSec: 45, money: 30, mat: { id: 'm_pearl', chance: 0.25 },
     weak: { blade: 1, suction: 0.8 }, medicalIds: ['MED-CHO-01', 'MED-CHO-03'], art: 32,
+  },
+  // 奥の上鼓室の中盤ボス（v0.4.4：設計レビュー82 RR2）。数値は systems/pearlDragon.ts の DRAGON にまとめている（仮）
+  pearlking: {
+    kind: 'pearlking', name: DRAGON.name, motif: '真珠腫',
+    hp: DRAGON.hp, atk: DRAGON.contactAtk, def: DRAGON.def, evade: 0, speed: DRAGON.walkSpeed, wander: 0, sight: 400, exp: DRAGON.exp, group: 1, respawnSec: 0, money: DRAGON.money, mat: { id: 'm_pearlcore', chance: 1 },
+    weak: { blade: 1, suction: 0.8 }, medicalIds: ['MED-CHO-01', 'MED-CHO-02', 'MED-CHO-05'], size: DRAGON.size, midBoss: true,
   },
   // 中ボス（鼓膜の門）。数値は systems/boss.ts の BULGE にまとめている（設計レビュー21）
   bulge: {

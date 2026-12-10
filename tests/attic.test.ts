@@ -23,14 +23,17 @@ describe('上鼓室の地図（PP1）', () => {
     expect(walk(ATTIC.gate.xs[0] - 1, ATTIC.gate.row)).toBe(false);
     expect(walk(ATTIC.gate.xs[1] + 1, ATTIC.gate.row)).toBe(false);
   });
-  it('奥の骨の壁の場所（行211）は壁のタイル（v0.4.4 まで通れない）', () => {
-    for (const x of ATTIC.inner.xs) expect(m.tiles[ATTIC.inner.row][x]).toBe(T.BONE_WALL);
+  it('奥の骨の壁の場所（行211）と骨のすき間（行210）は通り道（v0.4.4 から。崩せる骨の壁を上に置く：設計レビュー82 RR1）', () => {
+    for (const x of ATTIC.inner.xs) {
+      expect(m.tiles[ATTIC.inner.row][x]).toBe(T.BONE_FLOOR);
+      expect(m.tiles[ATTIC.inner.row - 1][x]).toBe(T.BONE_FLOOR);
+    }
   });
   it('看板は歩ける場所にある', () => {
-    for (const s of TYMP_SIGNS) expect(walk(s.tx, s.ty)).toBe(true);
+    for (const s of TYMP_SIGNS) expect(walk(s.tx, s.ty), s.id).toBe(true);
   });
-  it('真珠竜の子は上鼓室にだけ3か所', () => {
-    const ps = m.spawns.filter((s) => s.kind === 'pearl');
+  it('上鼓室の真珠竜の子は3か所（v0.4.4 から奥の上鼓室にも出る）', () => {
+    const ps = m.spawns.filter((s) => s.kind === 'pearl' && s.ty < 250);
     expect(ps.length).toBe(3);
     for (const s of ps) {
       expect(s.ty).toBeGreaterThanOrEqual(ATTIC.top);

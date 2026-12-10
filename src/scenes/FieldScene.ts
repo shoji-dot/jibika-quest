@@ -8,7 +8,9 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { GATE_RETURN, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { DEEP, GATE_RETURN, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { registerDeepAtticArt } from '../art/deepAtticArt';
+import { canSummonPearl, carvePlate, DRAGON, freshPlates, pillarStage, plateDamage, platesLeft } from '../systems/pearlDragon';
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
 import { artLayout, BEHIND_HERO, ENEMY_BODY, groupOffset, petLayout } from '../systems/enemyArt';
 import { canCarve, carveWall, GATE_WALL_HP, wallStage } from '../systems/boneWall';
@@ -62,6 +64,36 @@ interface EnemyState {
   regenBlockT: number; // 魔法「焼灼」で再生が止まっている残り秒数（再生する敵は第2章から）
   areaId?: string; // 出た画面（エリア）。このエリアから出ない・ほかのエリアにいる間は止まって隠れる（v0.4.3.1：設計レビュー79）
   parked?: boolean; // ほかのエリアにいるので止まって隠れている
+  plates?: number[]; // 真珠竜の殻の板の耐久（v0.4.4：設計レビュー82 RR2）
+}
+
+/** 崩せる骨の壁（v0.4.3 門・v0.4.4 奥） */
+interface BoneWall {
+  id: 'gate' | 'inner';
+  hp: number;
+  max: number;
+  img: Phaser.GameObjects.Container;
+  body: Phaser.GameObjects.Rectangle;
+  cracks: Phaser.GameObjects.Graphics;
+}
+
+/** 真珠竜の動き（歩く → 前触れ → 突進 → 止まる）と、時間で使う技の残り秒数 */
+interface DragonAi {
+  mode: 'walk' | 'windup' | 'charge' | 'rest';
+  t: number;
+  dx: number;
+  dy: number;
+  flakeCd: number;
+  erodeCd: number;
+  summonCd: number;
+}
+function newDragonAi(): DragonAi {
+  return { mode: 'walk', t: 2, dx: 0, dy: 0, flakeCd: 4, erodeCd: 6, summonCd: 5 };
+}
+
+/** 大きな敵（ボス・洞窟の主・幻の主・真珠竜）：押し戻されない・引き寄せられない・仲間にならない */
+function isBigDef(d: EnemyDef | undefined): boolean {
+  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss);
 }
 
 /** 出している仲間（設計レビュー41） */
@@ -134,6 +166,7 @@ const AREA_EDGE_CALM_PX = TILE; // 境の上下これだけの間は外耳道の
 const AREA_COVER_PAD = 2000; // 地図の外まで覆う余白（px）
 const MARUTO_ID = 'i_maruto'; // 丸刀（第2章の鍵になる道具：v0.4.0）
 const DREAM_GI0 = 3000; // 夢回廊の幻の組番号はここから（再出現しない。v0.3.1）
+const DRAGON_GI0 = 9000; // 真珠竜が呼び出した子の組番号はここから（再出現しない。v0.4.4。夢回廊の幻には数えない）
 const DREAM_REGION_Y0 = REGIONS.find((r) => r.id === 'dream')!.y0;
 const DREAM_REGION_Y1 = REGIONS.find((r) => r.id === 'dream')!.y1;
 const TYMP_REGION_Y0 = REGIONS.find((r) => r.id === 'tympanum')!.y0;
@@ -220,7 +253,15 @@ export class FieldScene extends Phaser.Scene {
   // 魔法（設計レビュー37）
   private spellCd: Record<SpellId, number> = { incision: 0, cautery: 0, curette: 0, drill: 0 };
   // 上鼓室の門の骨の壁（v0.4.3：設計レビュー77 PP2）
-  private gateWall: { hp: number; img: Phaser.GameObjects.Container; body: Phaser.GameObjects.Rectangle; cracks: Phaser.GameObjects.Graphics } | null = null;
+  /** 崩せる骨の壁（上鼓室の門：v0.4.3、奥の骨の壁：v0.4.4） */
+  private boneWalls: BoneWall[] = [];
+  // 真珠竜（v0.4.4：設計レビュー82 RR2）
+  private dragonAi: DragonAi = newDragonAi();
+  private plateImgs: Phaser.GameObjects.Image[] = [];
+  private pillars: { hp: number; img: Phaser.GameObjects.Image; body: Phaser.GameObjects.Rectangle }[] = [];
+  private pearlFlakes!: Phaser.Physics.Arcade.Group; // 真珠竜の白いはがれ
+  private nextDragonGi = DRAGON_GI0;
+  private chestImg: Phaser.GameObjects.Image | null = null;
   private wallHintAt = 0;
   private drillRun: { t: number; tick: number; n: number; fx: number; fy: number; g: Phaser.GameObjects.Graphics } | null = null;
   private burns: Burn[] = [];
@@ -255,6 +296,7 @@ export class FieldScene extends Phaser.Scene {
     registerCompanionArt(this);
     registerDreamArt(this, [...DREAM_KINDS, ...DREAM_KINDS.map((k) => `${k}_f1`), 'plug0']); // 幻の絵（紫の濃淡）も作る。2コマ目も（v0.4.1）
     registerChapter2Art(this); // 第2章 鼓室の絵（v0.4.0）
+    registerDeepAtticArt(this); // 奥の上鼓室・真珠竜の絵（v0.4.4）
     this.mapData = buildMap();
     store.dreamFloor = 0; // 夢の中で終わっていても、読み込んだら起きている
 
@@ -397,11 +439,14 @@ export class FieldScene extends Phaser.Scene {
 
     // --- 敵 ---
     this.enemies = this.physics.add.group();
-    this.setupAtticGate(); // 上鼓室の門の骨の壁（敵の群れができてから。敵も通さないため：v0.4.3）
+    this.setupBoneWalls(); // 上鼓室の門・奥の骨の壁（敵の群れができてから。敵も通さないため：v0.4.3・v0.4.4）
+    this.setupDeepAttic(); // 奥の上鼓室：白いはがれ・ご褒美の箱（v0.4.4）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
     this.zoneCands = SPAWN_ZONES.map((z) => zoneCandidates(this.mapData.tiles, z, isFloor, blocked));
     this.mapData.spawns.forEach((sp, gi) => {
+      // 真珠竜は一度倒すと戻らない（欠片が散らばった：設計レビュー82 RR3）
+      if (ENEMIES[sp.kind].midBoss && ear().flags.pearlScattered) return;
       this.groupSpawn.set(gi, sp);
       this.spawnGroup(gi, sp);
     });
@@ -415,7 +460,7 @@ export class FieldScene extends Phaser.Scene {
       (_p, en) => this.onTouchEnemy(en as Sprite),
       (_p, en) => {
         const d = ((en as Sprite).getData('st') as EnemyState | undefined)?.def;
-        return !!(d?.miniBoss || d?.dreamBoss);
+        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss); // 真珠竜も通り抜けられない（v0.4.4）
       },
     );
 
@@ -803,7 +848,16 @@ export class FieldScene extends Phaser.Scene {
   private applyHit(s: Sprite, amount: number, crit: boolean, color: string, push: number, suction = false): void {
     const st = s.getData('st') as EnemyState;
     const isBoss = !!st.def.boss;
-    const big = isBoss || !!st.def.miniBoss || !!st.def.dreamBoss;
+    const big = isBigDef(st.def);
+    if (st.def.midBoss && st.plates) {
+      // 真珠竜の殻の板：残っているうちはダメージ3割（v0.4.4：設計レビュー82 RR2）
+      const before = amount;
+      amount = plateDamage(amount, st.plates);
+      if (amount < before && !ear().flags.dragonPlateHint) {
+        ear().flags.dragonPlateHint = true;
+        bus.emit('toast', { text: '殻の板が硬くて効きにくい。鋭匙・ドリルで板を割ろう！', kind: 'warn' });
+      }
+    }
     if (st.def.miniBoss) {
       // 洞窟の主の硬い殻：体力が半分を切るまで、吸引の杖以外のダメージは3割（v0.2.11。v0.2.11.1 で半分から変更）
       const before = amount;
@@ -901,8 +955,8 @@ export class FieldScene extends Phaser.Scene {
         const d = Math.hypot(dx, dy);
         if (d - this.enemyExtra(s) > R || d < 1) continue;
         const st = s.getData('st') as EnemyState;
-        if (!st.def.boss && !st.def.miniBoss && !st.def.dreamBoss) {
-          // ボス・洞窟の主・幻の主は引き寄せない
+        if (!isBigDef(st.def)) {
+          // ボス・洞窟の主・幻の主・真珠竜は引き寄せない
           st.stun = 0.5;
           (s.body as Body).setVelocity((dx / d) * 150, (dy / d) * 150);
         }
@@ -1467,10 +1521,12 @@ export class FieldScene extends Phaser.Scene {
     this.tweens.add({ targets: g, alpha: 0, angle: 25, duration: 240, onComplete: () => g.destroy() });
     for (const t of this.targets()) {
       if (!inCone(px, py, this.facing.x, this.facing.y, t.x, t.y, CURETTE_RADIUS, CURETTE_HALF_ANGLE, this.enemyExtra(t))) continue;
+      this.chipPlate(t, 'curette'); // 真珠竜の殻の板（v0.4.4）
       this.spellHit(t, SPELLS.curette.mult, 60, CURETTE_DEF_IGNORE);
     }
-    const w = this.gateWall;
-    if (w && inCone(px, py, this.facing.x, this.facing.y, w.body.x, w.body.y, CURETTE_RADIUS + 8, CURETTE_HALF_ANGLE, 10)) this.carveGate('curette');
+    for (const w of [...this.boneWalls]) {
+      if (inCone(px, py, this.facing.x, this.facing.y, w.body.x, w.body.y, CURETTE_RADIUS + 8, CURETTE_HALF_ANGLE, 10)) this.carveBoneWall(w, 'curette');
+    }
     return true;
   }
 
@@ -1507,10 +1563,12 @@ export class FieldScene extends Phaser.Scene {
       d.n++;
       for (const t of this.targets()) {
         if (!inLine(px, py, d.fx, d.fy, t.x, t.y, DRILL_LENGTH, DRILL_WIDTH, this.enemyExtra(t))) continue;
+        this.chipPlate(t, 'drill'); // 真珠竜の殻の板（v0.4.4）
         this.spellHit(t, SPELLS.drill.mult, 20);
       }
-      const w = this.gateWall;
-      if (w && inLine(px, py, d.fx, d.fy, w.body.x, w.body.y, DRILL_LENGTH, DRILL_WIDTH, 12)) this.carveGate('drill');
+      for (const w of [...this.boneWalls]) {
+        if (inLine(px, py, d.fx, d.fy, w.body.x, w.body.y, DRILL_LENGTH, DRILL_WIDTH, 12)) this.carveBoneWall(w, 'drill');
+      }
       this.puff(px + d.fx * DRILL_LENGTH * Math.random(), py + d.fy * DRILL_LENGTH * Math.random(), 0xf0ead8);
     }
     if (d.t <= 0) {
@@ -1519,11 +1577,16 @@ export class FieldScene extends Phaser.Scene {
     }
   }
 
-  /** 上鼓室の門の骨の壁を置く（崩していなければ）。v0.4.3：設計レビュー77 PP1・PP2 */
-  private setupAtticGate(): void {
-    if (ear().flags.atticGateBroken) return;
-    const cx = (ATTIC.gate.xs[0] + 1) * TILE;
-    const cy = ATTIC.gate.row * TILE + 8;
+  /** 崩せる骨の壁を置く（崩していなければ）。上鼓室の門（v0.4.3：設計レビュー77 PP1・PP2）と奥の骨の壁（v0.4.4：設計レビュー82 RR1） */
+  private setupBoneWalls(): void {
+    const e = ear();
+    if (!e.flags.atticGateBroken) this.addBoneWall('gate', ATTIC.gate.xs[0], ATTIC.gate.row, GATE_WALL_HP);
+    if (!e.flags.atticInnerBroken) this.addBoneWall('inner', ATTIC.inner.xs[0], ATTIC.inner.row, DEEP.innerHp);
+  }
+
+  private addBoneWall(id: BoneWall['id'], tx0: number, row: number, hp: number): void {
+    const cx = (tx0 + 1) * TILE;
+    const cy = row * TILE + 8;
     const img = this.add.container(cx, cy, [
       this.add.image(-8, 0, 'bone_wall'),
       this.add.image(8, 0, 'bone_wall'),
@@ -1531,13 +1594,14 @@ export class FieldScene extends Phaser.Scene {
     const cracks = this.add.graphics().setDepth(cy + 9);
     const body = this.add.rectangle(cx, cy, 2 * TILE, TILE);
     this.physics.add.existing(body, true);
-    this.physics.add.collider(this.player, body, () => this.bumpGate());
+    const w: BoneWall = { id, hp, max: hp, img, body, cracks };
+    this.physics.add.collider(this.player, body, () => this.bumpWall(w));
     this.physics.add.collider(this.enemies, body); // 敵も通さない（真珠竜の子が上鼓室から出ないように）
-    this.gateWall = { hp: GATE_WALL_HP, img, body, cracks };
+    this.boneWalls.push(w);
   }
 
-  /** 門の骨の壁にぶつかったとき：器具がないと崩せないことを知らせる。教授の話のきっかけにもなる */
-  private bumpGate(): void {
+  /** 骨の壁にぶつかったとき：器具がないと崩せないことを知らせる。教授の話のきっかけにもなる */
+  private bumpWall(_w: BoneWall): void {
     const e = ear();
     if (!e.flags.atticSeen) {
       e.flags.atticSeen = true;
@@ -1551,12 +1615,10 @@ export class FieldScene extends Phaser.Scene {
     bus.emit('toast', { text: has ? '鋭匙・ドリルの魔法で、骨の壁を削ろう' : '骨の壁は、骨を削る器具（鋭匙・ドリル）でないと崩せない', kind: 'warn' });
   }
 
-  /** 門の骨の壁を削る。崩れたら通れるようにして、セーブに残す */
-  private carveGate(id: SpellId): void {
-    const w = this.gateWall;
-    if (!w) return;
+  /** 骨の壁を削る。崩れたら通れるようにして、セーブに残す */
+  private carveBoneWall(w: BoneWall, id: SpellId): void {
     w.hp = carveWall(w.hp, id);
-    const stage = wallStage(w.hp);
+    const stage = wallStage(w.hp, w.max);
     this.puff(w.body.x + (Math.random() - 0.5) * 24, w.body.y, 0xf0ead8);
     this.cameras.main.shake(60, 0.002);
     // ひびの見た目（段階ごとに増える）
@@ -1572,10 +1634,325 @@ export class FieldScene extends Phaser.Scene {
     w.img.destroy();
     w.cracks.destroy();
     w.body.destroy();
-    this.gateWall = null;
-    ear().flags.atticGateBroken = true;
-    bus.emit('toast', { text: '骨の壁が崩れた！ 上鼓室へ進める', kind: 'good' });
+    this.boneWalls = this.boneWalls.filter((v) => v !== w);
+    if (w.id === 'gate') {
+      ear().flags.atticGateBroken = true;
+      bus.emit('toast', { text: '骨の壁が崩れた！ 上鼓室へ進める', kind: 'good' });
+    } else {
+      ear().flags.atticInnerBroken = true;
+      bus.emit('toast', { text: '奥の骨の壁が崩れた！ 奥に骨のすき間が見える', kind: 'good' });
+    }
     void this.save(false);
+  }
+
+  // ---------------- 奥の上鼓室と真珠竜（v0.4.4：設計レビュー82） ----------------
+
+  /** 白いはがれの入れ物と、ご褒美の箱 */
+  private setupDeepAttic(): void {
+    this.pearlFlakes = this.physics.add.group({ allowGravity: false });
+    this.physics.add.overlap(this.player, this.pearlFlakes, () => {
+      this.slowUntil = Math.max(this.slowUntil, this.time.now + DRAGON.flakeSlowSec * 1000);
+      this.slowMul = SWELL_SLOW;
+    });
+    const opened = !!ear().flags.nookChest;
+    this.chestImg = this.add.image(DEEP.chest.tx * TILE + 8, DEEP.chest.ty * TILE + 8, opened ? 'nook_chest1' : 'nook_chest0').setDepth(DEEP.chest.ty * TILE + 8);
+  }
+
+  /** 生きている真珠竜 */
+  private dragonSprite(): Sprite | null {
+    return this.aliveEnemies().find((s) => (s.getData('st') as EnemyState).def.midBoss) ?? null;
+  }
+
+  /** 真珠竜が出るたびに：殻の板・骨の柱・動きを最初から（主人公が倒れて戻ったときも） */
+  private resetDragonRoom(s: Sprite, st: EnemyState): void {
+    st.plates = freshPlates();
+    this.dragonAi = newDragonAi();
+    for (const im of this.plateImgs) im.destroy();
+    this.plateImgs = [0, 1, 2].map((i) => this.add.image(s.x, s.y, 'pearl_plate').setFlipX(i === 1));
+    for (const p of this.pillars) {
+      p.img.destroy();
+      p.body.destroy();
+    }
+    this.pillars = DEEP.pillars.map((t) => {
+      const x = t.tx * TILE + 8;
+      const y = t.ty * TILE + 12;
+      const img = this.add.image(x, y, 'bone_pillar0').setOrigin(0.5, 0.86).setDepth(y);
+      const body = this.add.rectangle(x, y - 2, 12, 10);
+      this.physics.add.existing(body, true);
+      this.physics.add.collider(this.player, body);
+      this.physics.add.collider(this.enemies, body);
+      return { hp: DRAGON.pillarHp, img, body };
+    });
+    this.clearFlakes();
+  }
+
+  /** 殻の板の絵を真珠竜の胸に重ねる（割れた板は消す） */
+  private placePlates(s: Sprite, st: EnemyState): void {
+    const off: [number, number][] = [[-8, 6], [8, 6], [0, 16]];
+    this.plateImgs.forEach((im, i) => {
+      if (!im.active) return;
+      const alive = (st.plates?.[i] ?? 0) > 0;
+      im.setVisible(alive && s.visible).setPosition(s.x + off[i][0] * s.scaleX, s.y + off[i][1] * s.scaleY).setDepth(s.depth + 1);
+    });
+  }
+
+  /** 鋭匙・ドリルが真珠竜に当たったら、殻の板を削る */
+  private chipPlate(t: Sprite, spell: SpellId): void {
+    if (!t.active) return; // 同じ攻撃で先に消えた敵（真珠竜が倒れると子も消える）
+    const st = t.getData('st') as EnemyState | undefined;
+    if (!st?.def.midBoss || !st.plates) return;
+    const r = carvePlate(st.plates, spell);
+    st.plates = r.plates;
+    if (!r.broke) return;
+    this.puff(t.x + (Math.random() - 0.5) * 20, t.y + 8, 0xf4eefa);
+    this.cameras.main.shake(120, 0.004);
+    const left = platesLeft(st.plates);
+    this.popNumber(t.x, t.y - 30, left > 0 ? '殻の板が割れた！' : '殻の板が全部割れた！', '#ffe9a0');
+    if (left === 0) bus.emit('toast', { text: '真珠竜の殻の板が全部割れた！ どの攻撃でも効く！', kind: 'good' });
+  }
+
+  /** 真珠竜の動き：歩いて近づく → 体を低くする（前触れ）→ 突進 → 止まる。時間で、はがれ・柱を削る・子を呼ぶ */
+  private updateDragon(s: Sprite, st: EnemyState, dt: number): void {
+    const b = s.body as Body;
+    const ai = this.dragonAi;
+    this.placePlates(s, st);
+    if (this.dead || this.areaId !== 'pearl_lair') {
+      b.setVelocity(0, 0);
+      return;
+    }
+    const e = ear();
+    if (!e.flags.dragonSeen) {
+      e.flags.dragonSeen = true;
+      bus.emit('toast', { text: '白く光る殻をまとった竜……真珠竜だ！', kind: 'warn' });
+      this.time.delayedCall(600, () => this.dragonMemo());
+    }
+    ai.flakeCd -= dt;
+    ai.erodeCd -= dt;
+    ai.summonCd -= dt;
+    if (ai.flakeCd <= 0) {
+      ai.flakeCd = DRAGON.flakeEvery;
+      this.dragonFlakes(s);
+    }
+    if (ai.erodeCd <= 0) {
+      ai.erodeCd = DRAGON.erodeEvery;
+      this.dragonErode(s);
+    }
+    if (ai.summonCd <= 0) {
+      ai.summonCd = DRAGON.summonEvery;
+      this.dragonSummon();
+    }
+    // 部屋の広い所から出ない（入口の狭い通路へ入らない）
+    const top = DEEP.arenaTop * TILE + 14;
+    if (s.y < top) {
+      s.y = top;
+      if (b.velocity.y < 0) b.velocity.y = 0;
+    }
+    const dx = this.player.x - s.x;
+    const dy = this.player.y - s.y;
+    const d = Math.hypot(dx, dy) || 1;
+    ai.t -= dt;
+    if (ai.mode === 'walk') {
+      b.setVelocity((dx / d) * DRAGON.walkSpeed, (dy / d) * DRAGON.walkSpeed);
+      if (ai.t <= 0 && d < DRAGON.chargeRange) {
+        ai.mode = 'windup';
+        ai.t = DRAGON.windupSec;
+        ai.dx = dx / d;
+        ai.dy = dy / d;
+        b.setVelocity(0, 0);
+        // 前触れ：体を低くして、赤く光る
+        s.setTint(0xff9090);
+        this.tweens.add({ targets: s, scaleY: 0.86, scaleX: 1.08, yoyo: true, duration: DRAGON.windupSec * 500 });
+      }
+    } else if (ai.mode === 'windup') {
+      b.setVelocity(0, 0);
+      if (ai.t <= 0) {
+        ai.mode = 'charge';
+        ai.t = DRAGON.chargeSec;
+        s.clearTint();
+      }
+    } else if (ai.mode === 'charge') {
+      b.setVelocity(ai.dx * DRAGON.chargeSpeed, ai.dy * DRAGON.chargeSpeed);
+      const hitWall = b.blocked.left || b.blocked.right || b.blocked.up || b.blocked.down;
+      if (ai.t <= 0 || hitWall) {
+        if (hitWall) this.cameras.main.shake(120, 0.004);
+        ai.mode = 'rest';
+        ai.t = DRAGON.restSec;
+        b.setVelocity(0, 0);
+      }
+    } else {
+      b.setVelocity(0, 0);
+      if (ai.t <= 0) {
+        ai.mode = 'walk';
+        ai.t = DRAGON.chargeEvery;
+      }
+    }
+  }
+
+  /** 白いはがれ（角化物の演出）を、主人公のまわりの床に散らす。踏むと少し遅くなる */
+  private dragonFlakes(s: Sprite): void {
+    this.puff(s.x, s.y + 10, 0xf4eefa);
+    for (let i = 0; i < DRAGON.flakeCount; i++) {
+      const x = this.player.x + (Math.random() - 0.5) * 2 * DRAGON.flakeSpread;
+      const y = this.player.y + (Math.random() - 0.5) * 2 * DRAGON.flakeSpread;
+      const row = Math.floor(y / TILE);
+      if (!WALKABLE.has(this.mapData.tiles[row]?.[Math.floor(x / TILE)] ?? -1)) continue;
+      if (areaAtRow(row).id !== 'pearl_lair') continue;
+      const f = this.pearlFlakes.create(x, y, 'pearl_flake') as Phaser.Physics.Arcade.Image;
+      f.setDepth(2).setAlpha(0).setAngle(Math.random() * 360);
+      (f.body as Body).setSize(8, 6);
+      this.tweens.add({ targets: f, alpha: 0.95, duration: 200 });
+      this.time.delayedCall(DRAGON.flakeSec * 1000, () => {
+        if (!f.active) return;
+        this.tweens.add({ targets: f, alpha: 0, duration: 300, onComplete: () => f.destroy() });
+      });
+    }
+  }
+
+  private clearFlakes(): void {
+    this.pearlFlakes?.clear(true, true);
+  }
+
+  /** 骨をむしばむ：真珠竜に一番近い、残っている骨の柱を1段削る（3回で崩れる。台帳 MED-CHO-02 の演出） */
+  private dragonErode(s: Sprite): void {
+    const left = this.pillars.filter((p) => p.hp > 0);
+    if (!left.length) return;
+    const p = left.reduce((a, c) => (Math.hypot(c.img.x - s.x, c.img.y - s.y) < Math.hypot(a.img.x - s.x, a.img.y - s.y) ? c : a));
+    // 見た目：竜から柱へ、紫の筋
+    const g = this.add.graphics().setDepth(9998);
+    g.lineStyle(2, 0xc8a0ff, 0.8);
+    g.lineBetween(s.x, s.y, p.img.x, p.img.y - 10);
+    this.tweens.add({ targets: g, alpha: 0, duration: 500, onComplete: () => g.destroy() });
+    p.hp -= 1;
+    this.puff(p.img.x, p.img.y - 10, 0xf0ead8);
+    if (p.hp > 0) {
+      p.img.setTexture(`bone_pillar${pillarStage(p.hp)}`);
+      return;
+    }
+    for (let i = 0; i < 4; i++) this.puff(p.img.x + (Math.random() - 0.5) * 14, p.img.y - Math.random() * 20, 0xf0ead8);
+    p.img.destroy();
+    p.body.destroy();
+    if (!ear().flags.pillarHint) {
+      ear().flags.pillarHint = true;
+      bus.emit('toast', { text: '真珠竜が骨の柱をむしばんで崩した！ 隠れる場所が減っていく', kind: 'warn' });
+    }
+  }
+
+  /** 真珠竜の子を呼ぶ（部屋の上の方、主人公から離れた所に2匹） */
+  private dragonSummon(): void {
+    let n = 0;
+    for (let i = 0; i < 30 && n < DRAGON.summonCount; i++) {
+      if (!canSummonPearl(this.dragonSummonsAlive())) return;
+      const tx = 3 + Math.floor(Math.random() * 14);
+      const ty = DEEP.arenaTop + 1 + Math.floor(Math.random() * 4);
+      if (!WALKABLE.has(this.mapData.tiles[ty]?.[tx] ?? -1)) continue;
+      const x = tx * TILE + 8;
+      const y = ty * TILE + 8;
+      if (Math.hypot(x - this.player.x, y - this.player.y) < 48) continue;
+      this.spawnGroup(this.nextDragonGi++, { kind: 'pearl', tx, ty, zone: -1 }, 1);
+      this.puff(x, y, 0xf4eefa);
+      n++;
+    }
+  }
+
+  private dragonSummonsAlive(): number {
+    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).group >= DRAGON_GI0).length;
+  }
+
+  /** 真珠竜を倒したとき：欠片が3つ逃げる（決まった流れ。プレイヤーの失敗にしない：設計レビュー82 RR3） */
+  private defeatDragon(s: Sprite, st: EnemyState): void {
+    // 呼び出した子・白いはがれ・殻の板を消す
+    for (const c of this.aliveEnemies()) {
+      if ((c.getData('st') as EnemyState).group >= DRAGON_GI0) {
+        this.tweens.killTweensOf(c);
+        this.puff(c.x, c.y, 0xffffff);
+        c.destroy();
+      }
+    }
+    this.clearFlakes();
+    for (const im of this.plateImgs) im.destroy();
+    this.plateImgs = [];
+    // もう戻らない
+    this.groupSpawn.delete(st.group);
+    this.groupsDead.delete(st.group);
+    const e = ear();
+    e.flags.dragonDefeated = true;
+    e.flags.pearlScattered = true;
+    // 光る小さな欠片が、骨のすき間の奥へ逃げる（画面の外へ）
+    this.cameras.main.shake(300, 0.006);
+    const targets: [number, number][] = [[-40, DEEP.arenaTop * TILE], [MAP_W * TILE + 40, (DEEP.arenaTop + 6) * TILE], [MAP_W * TILE / 2, (DEEP.arenaBottom + 4) * TILE]];
+    for (let i = 0; i < DRAGON.fragments; i++) {
+      const g = this.add.circle(s.x, s.y, 5, 0xfff8ff).setDepth(9999).setStrokeStyle(2, 0xc8a0ff);
+      this.tweens.add({ targets: g, scale: 1.6, yoyo: true, repeat: 4, duration: 160 }); // 光って逃げる
+      this.tweens.add({
+        targets: g,
+        x: targets[i][0],
+        y: targets[i][1],
+        alpha: 0.2,
+        delay: 300 + i * 180,
+        duration: 1300,
+        ease: 'Quad.easeIn',
+        onComplete: () => g.destroy(),
+      });
+    }
+    // 称号（シリーズ共通）
+    const titles = store.data!.series.titles;
+    const title = '真珠竜を鎮めた者';
+    if (!titles.includes(title)) titles.push(title);
+    this.time.delayedCall(1900, () => {
+      bus.emit('dialog', { speaker: 'ヒビキ', lines: ['倒した……！　でも、光る小さな欠片が、すき間の奥へ逃げていった。'] });
+      bus.emit('dialog', {
+        speaker: '教授（伝声管）',
+        lines: ['よくやった。……ただ、見えにくい奥に、小さな欠片が残ったようだ。', 'いつか、どこかで育って現れるかもしれない。覚えておくといい。'],
+      });
+      bus.emit('dialog', {
+        speaker: '医学メモ',
+        lines: [
+          // 設計レビュー82 RR4（2026-12-10 ユーザーの承認）：台帳 MED-CHO-05 は等級A（出典 S55〜S57）
+          '真珠腫が手術で取り切れずに残り、そこから育ったものを「遺残性真珠腫」、取り切った後に新しい陥凹から生じるものを「再発性真珠腫」と呼び、区別されます。',
+          '※欠片が逃げて別の場所で育つのは、ゲームの演出です。このゲームは医師の監修を受けていません。医学的な説明は公開されている資料の要約で、正確さを保証するものではありません。診察や治療の判断には使わないでください。出典：Renner ほか 2023（Eur Arch Otorhinolaryngol）、James 2024（J Clin Med）',
+        ],
+      });
+      bus.emit('toast', { text: `称号「${title}」を手に入れた`, kind: 'good' });
+      void this.save(false);
+    });
+  }
+
+  /** 真珠竜に初めて会ったときの医学メモ（等級Aだけ：台帳 MED-CHO-02） */
+  private dragonMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '真珠腫は、押しつぶすことによる骨の吸収と、炎症にかかわる物質を介した骨の溶解で、まわりの骨を壊していきます。',
+        '耳小骨、顔面神経の通り道（顔面神経管）、鼓室の天井（鼓室天蓋）、外側半規管、S状静脈洞を覆う骨の板などを侵食することがあります。',
+        '※真珠竜の姿・殻の板・柱をむしばむ技は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Middle Ear Cholesteatoma」、Medscape「Cholesteatoma」',
+      ],
+    });
+  }
+
+  /** 奥の上鼓室の行き来（骨のすき間・小さな穴）と、ご褒美の箱 */
+  private checkDeepAttic(): void {
+    const p = this.player;
+    const e = ear();
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    const go = (t: { tx: number; ty: number }, toast?: string) => {
+      this.teleport(t.tx, t.ty);
+      this.cameras.main.flash(200, 240, 236, 250);
+      if (toast) bus.emit('toast', { text: toast, kind: 'info' });
+    };
+    if (e.flags.atticInnerBroken && near(DEEP.gap, 9)) return go(DEEP.arrive, '骨のすき間を抜けて、奥の上鼓室へ');
+    if (near(DEEP.back, 9)) return go(DEEP.atticReturn);
+    if (near(DEEP.hole, 10)) return go(DEEP.nookArrive, '小さな穴をくぐって、くぼみへ');
+    if (near(DEEP.nookExit, 9)) return go(DEEP.holeReturn);
+    if (!e.flags.nookChest && near(DEEP.chest, 20)) {
+      e.flags.nookChest = true;
+      this.chestImg?.setTexture('nook_chest1');
+      for (let i = 0; i < 3; i++) this.gainMaterial('m_pearl', DEEP.chest.tx * TILE + 8 + (i - 1) * 10, DEEP.chest.ty * TILE + 14);
+      e.money += 300;
+      this.popNumber(DEEP.chest.tx * TILE + 8, DEEP.chest.ty * TILE - 6, '研究費+300', '#ffd76a');
+      bus.emit('toast', { text: '骨の箱を開けた！ 真珠のうろこ×3・研究費300', kind: 'good' });
+      bus.emit('hud');
+      void this.save(false);
+    }
   }
 
   /** 焼灼：一番近い敵（射程80）の足元に円を出す。敵がいなければ使わない */
@@ -1670,7 +2047,7 @@ export class FieldScene extends Phaser.Scene {
   /** 頭の上の数字・印を、大きな絵の分だけ上に出す（v0.4.2：設計レビュー67 JJ2。見た目だけ） */
   private lift(s: Sprite): number {
     const st = s.getData('st') as EnemyState | undefined;
-    return st && !st.def.boss && !st.def.miniBoss && !st.def.dreamBoss ? artLayout(st.def.art).lift : 0;
+    return st && !isBigDef(st.def) ? artLayout(st.def.art).lift : 0;
   }
 
   /** 敵の2コマの動き（v0.4.1：設計レビュー65 II4）。2コマ目の絵（キー_f1）があるときだけ動かす。動かしたら true */
@@ -1695,7 +2072,11 @@ export class FieldScene extends Phaser.Scene {
       const s = this.enemies.create(x, y, bigPlug ? 'plug0' : def.kind) as Sprite;
       if (!bigPlug) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）
       const b = s.body as Body;
-      if (bigPlug) {
+      if (def.midBoss) {
+        // 真珠竜（64×64。v0.4.4）：当たり判定は胴と脚（絵より小さい）。押されない
+        b.setSize(36, 24).setOffset(14, 34);
+        b.setImmovable(true);
+      } else if (bigPlug) {
         // 洞窟の主（48×48）：当たり判定は絵より一回り小さく、動かない
         b.setSize(38, 30).setOffset(5, 10);
         b.setImmovable(true);
@@ -1719,14 +2100,15 @@ export class FieldScene extends Phaser.Scene {
         regenBlockT: 0,
         areaId: areaAtRow(Math.floor(y / TILE)).id,
       } satisfies EnemyState);
+      if (def.midBoss) this.resetDragonRoom(s, s.getData('st') as EnemyState);
       // ぷるぷる動く（洞窟の主はゆっくり、小さく）
       this.tweens.add({
         targets: s,
-        scaleY: bigPlug ? 0.97 : 0.88,
-        scaleX: bigPlug ? 1.02 : 1.08,
+        scaleY: bigPlug || def.midBoss ? 0.97 : 0.88,
+        scaleX: bigPlug || def.midBoss ? 1.02 : 1.08,
         yoyo: true,
         repeat: -1,
-        duration: bigPlug ? 1400 : 380 + Math.random() * 200,
+        duration: bigPlug || def.midBoss ? 1400 : 380 + Math.random() * 200,
         ease: 'Sine.easeInOut',
       });
     }
@@ -1767,6 +2149,11 @@ export class FieldScene extends Phaser.Scene {
         s.setVisible(true);
       }
       s.setDepth(s.y - BEHIND_HERO); // 主人公より奥に描く（v0.4.2.5）
+      // 真珠竜は自分の動き（v0.4.4：設計レビュー82 RR2）
+      if (st.def.midBoss) {
+        this.updateDragon(s, st, dt);
+        continue;
+      }
       // 動かない敵（ニゲル・洞窟の主）は押されても動かない
       if (st.def.speed === 0 && !st.def.boss) {
         b.setVelocity(0, 0);
@@ -2040,7 +2427,7 @@ export class FieldScene extends Phaser.Scene {
     this.questNotice(onKill(ear().questLog, st.def.kind, ear().petsOut.some((k) => ear().party.includes(k))));
     // まれに仲間になる（設計レビュー39 Q1）。夢回廊の幻も仲間になる（v0.3.1：2026-12-07 ユーザー。幻の主はならない）
     const asPet = st.def.base ?? st.def.kind; // 第2章の強い仲間は元の種類として仲間になる（v0.4.0）
-    if (isCompanionKind(asPet) && !st.def.boss && !st.def.miniBoss && !st.def.dreamBoss && Math.random() < recruitChance(derived().dropMul * (1 + petSkills().recruitPct))) {
+    if (isCompanionKind(asPet) && !isBigDef(st.def) && Math.random() < recruitChance(derived().dropMul * (1 + petSkills().recruitPct))) {
       this.joinCompanion(asPet, s.x, s.y);
     }
     // 素材（設計レビュー31）
@@ -2059,6 +2446,8 @@ export class FieldScene extends Phaser.Scene {
     kills[st.def.kind] = (kills[st.def.kind] ?? 0) + 1;
     // 洞窟の主：呼び出した菌を消し、初めてなら報酬（仲間は経験値を配ったあとに加える。膨隆の主と同じ順番）
     if (st.def.miniBoss) this.defeatPlug(s);
+    // 真珠竜：欠片が散らばる出来事（v0.4.4：設計レビュー82 RR3）
+    if (st.def.midBoss) this.defeatDragon(s, st);
     // 夢回廊：主の初回のご褒美・部屋の幻を全部倒したら階段（v0.3.1）
     if (st.def.dream) this.onDreamKill(st, s.x, s.y);
 
@@ -2082,6 +2471,7 @@ export class FieldScene extends Phaser.Scene {
       const sp = this.groupSpawn.get(gi)!;
       const sec = respawnSeconds(ENEMIES[sp.kind].respawnSec, SPAWN_ZONES[sp.zone]);
       if (now - t < sec * 1000) continue;
+      if (ENEMIES[sp.kind].midBoss) continue; // 真珠竜は戻らない（v0.4.4）
       if (ENEMIES[sp.kind].miniBoss) {
         // 洞窟の主は決まった場所に戻る。主人公が部屋にいる間・近くにいる間は待つ（v0.2.11）
         const x = PLUG_TILE.tx * TILE + 8;
@@ -2158,6 +2548,7 @@ export class FieldScene extends Phaser.Scene {
       this.spawnGroup(gi, sp);
     });
     this.clearBurns();
+    this.clearFlakes(); // 真珠竜の白いはがれ（v0.4.4）
     e.sp = derived().maxSp;
     this.healAllPets(); // 集落に戻ると仲間の体力も戻る（v0.2.13）
     this.resetBoss();
@@ -2433,6 +2824,14 @@ export class FieldScene extends Phaser.Scene {
       if (db) {
         const dst = db.getData('st') as EnemyState;
         bus.emit('boss', { show: true, name: dst.def.name, hp: dst.hp, max: dst.def.hp, noGauge: true });
+        return;
+      }
+      // 真珠竜の間にいる間は、真珠竜の体力と残りの殻の板を出す（ゲージはない。v0.4.4）
+      const dr = this.areaId === 'pearl_lair' ? this.dragonSprite() : null;
+      if (dr) {
+        const dst = dr.getData('st') as EnemyState;
+        const left = platesLeft(dst.plates ?? []);
+        bus.emit('boss', { show: true, name: left > 0 ? `${DRAGON.name}（殻の板 ${left}）` : DRAGON.name, hp: dst.hp, max: dst.def.hp, noGauge: true });
         return;
       }
       // 洞窟の主の部屋にいる間は、主の体力を出す（ゲージはない。v0.2.11）
@@ -2725,8 +3124,7 @@ export class FieldScene extends Phaser.Scene {
       if (sg.id === 'tegmen') this.add.image(sg.tx * TILE + 24, sg.ty * TILE + 4, 'nsg_door').setDepth(sg.ty * TILE);
       this.add.image(...at(sg), 'tymp_sign').setDepth(sg.ty * TILE + 8);
     }
-    // 上鼓室をふさぐ門の骨の壁（鋭匙・ドリルで崩せる：v0.4.3）と、奥の骨の壁（v0.4.4 まで崩せない。壁のタイルの上に絵を置くだけ）
-    for (const x of ATTIC.inner.xs) this.add.image(x * TILE + 8, ATTIC.inner.row * TILE + 8, 'bone_wall').setDepth(ATTIC.inner.row * TILE + 8);
+    // 上鼓室の門の骨の壁・奥の骨の壁は、崩せる物として setupBoneWalls で置く（v0.4.3・v0.4.4）
     // 鼓索神経：細い糸。橋のたもと（2列）だけ、くぐって通れる
     const y = TYMP.chordaRow * TILE + 8;
     const g = this.add.graphics().setDepth(y);
@@ -2762,6 +3160,8 @@ export class FieldScene extends Phaser.Scene {
       this.cameras.main.flash(200, 255, 230, 220);
       return;
     }
+    this.checkDeepAttic(); // 奥の上鼓室（v0.4.4）
+    if (!p.active) return;
     const e = ear();
     if (!e.flags.atticMemo && p.y >= ATTIC.top * TILE && p.y < (ATTIC.bottom + 1) * TILE) {
       e.flags.atticMemo = true;
@@ -3150,7 +3550,10 @@ export class FieldScene extends Phaser.Scene {
 
   /** 生きている夢回廊の幻 */
   private dreamEnemies(): Sprite[] {
-    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).group >= DREAM_GI0);
+    return this.aliveEnemies().filter((s) => {
+      const g = (s.getData('st') as EnemyState).group;
+      return g >= DREAM_GI0 && g < DRAGON_GI0; // 真珠竜の子（v0.4.4）は数えない
+    });
   }
 
   private clearDreamEnemies(): void {
