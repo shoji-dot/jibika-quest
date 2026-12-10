@@ -18,7 +18,7 @@ describe('出現エリア（設計レビュー17 R2）', () => {
   });
 
   it('組の数は外耳道18組（v0.2.0 で鼓膜の門の守り4組をなくした）＋耳垢の洞窟7組（v0.2.10）＋最奥の主1組（v0.2.11）、エリアごとの内訳は設計どおり', () => {
-    expect(m.spawns.length).toBe(35); // v0.4.0：第2章の鼓室に9組
+    expect(m.spawns.length).toBe(38); // v0.4.0：第2章の鼓室に9組。v0.4.3：上鼓室に真珠竜の子3組
     const count = (zoneId: string) => {
       const zi = SPAWN_ZONES.findIndex((z) => z.id === zoneId);
       const c: Record<string, number> = {};
@@ -34,6 +34,7 @@ describe('出現エリア（設計レビュー17 R2）', () => {
     expect(count('cave_lair')).toEqual({ plug: 1 });
     expect(count('tymp_hall')).toEqual({ me_pneumo: 2, me_hflu: 1, me_morax: 2, effusion: 3 });
     expect(count('tymp_upper')).toEqual({ me_hflu: 1 });
+    expect(count('tymp_attic')).toEqual({ pearl: 3 }); // v0.4.3
   });
 
   it('再出現までの時間 ＝ 基本時間 × ステージの倍率', () => {

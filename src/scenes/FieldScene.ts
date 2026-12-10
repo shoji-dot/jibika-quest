@@ -4,13 +4,14 @@ import { registerArt } from '../art/art';
 import { registerBossArt } from '../art/boss';
 import { WorldPainter } from '../art/world';
 import { HERO_CLASS_IDS, heroTextureKey, type HeroFrame } from '../art/hero';
-import { BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM_START } from '../data/map';
+import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM_START } from '../data/map';
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
 import { GATE_RETURN, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
 import { artLayout, BEHIND_HERO, ENEMY_BODY, groupOffset, petLayout } from '../systems/enemyArt';
+import { canCarve, carveWall, GATE_WALL_HP, wallStage } from '../systems/boneWall';
 import { ARENA_BOTTOM, CAVE_MIN_LEVEL, LAIR_BOTTOM, LAIR_TOP, PLUG_TILE, buildMap, canalCenter, regionAtRow, REGIONS, ISTHMUS_CERUMEN_ROWS, MAP_H, MAP_W, SPAWN_ZONES, T, TILE, WALKABLE, type MapData, type Spawn } from '../data/map';
 import { pickRespawnTile, respawnSeconds, zoneCandidates } from '../systems/spawning';
 import { gearLightWithLevel, giveAccExp } from '../systems/equipment';
@@ -38,6 +39,7 @@ import { facingFrom, type Facing } from '../systems/input';
 import {
   CAUTERY_RADIUS, CAUTERY_RANGE, CAUTERY_SEC, CAUTERY_TICK, castBlock, INCISED_MULT, INCISED_SEC, INCISION_HALF_ANGLE,
   INCISION_LEVEL, INCISION_RADIUS, inCone, learnSpell, SPELLS, spellPower, spRegen, type SpellId,
+  CURETTE_DEF_IGNORE, CURETTE_HALF_ANGLE, CURETTE_RADIUS, DRILL_LENGTH, DRILL_SEC, DRILL_TICKS, DRILL_WIDTH, inLine, pierceDef,
 } from '../systems/magic';
 import { addItem, bus, curClass, curGearBonus, derived, ear, gainItem, itemCount, itemRoomOf, moneyMul, petSkills, petStowedRate, progress, rebirths, store } from '../game/store';
 import { writeSave } from '../game/storage';
@@ -197,7 +199,11 @@ export class FieldScene extends Phaser.Scene {
   private buffShown = false;
   private unsubs: (() => void)[] = [];
   // 魔法（設計レビュー37）
-  private spellCd: Record<SpellId, number> = { incision: 0, cautery: 0 };
+  private spellCd: Record<SpellId, number> = { incision: 0, cautery: 0, curette: 0, drill: 0 };
+  // 上鼓室の門の骨の壁（v0.4.3：設計レビュー77 PP2）
+  private gateWall: { hp: number; img: Phaser.GameObjects.Container; body: Phaser.GameObjects.Rectangle; cracks: Phaser.GameObjects.Graphics } | null = null;
+  private wallHintAt = 0;
+  private drillRun: { t: number; tick: number; n: number; fx: number; fy: number; g: Phaser.GameObjects.Graphics } | null = null;
   private burns: Burn[] = [];
   private markG!: Phaser.GameObjects.Graphics; // 「切開」の状態の印
   // 仲間（設計レビュー39・41）：出している仲間
@@ -372,6 +378,7 @@ export class FieldScene extends Phaser.Scene {
 
     // --- 敵 ---
     this.enemies = this.physics.add.group();
+    this.setupAtticGate(); // 上鼓室の門の骨の壁（敵の群れができてから。敵も通さないため：v0.4.3）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
     this.zoneCands = SPAWN_ZONES.map((z) => zoneCandidates(this.mapData.tiles, z, isFloor, blocked));
@@ -1321,6 +1328,7 @@ export class FieldScene extends Phaser.Scene {
       this.markG.lineBetween(mx - 4, my + 1, mx + 4, my - 1);
     }
     this.updateBurns(dt);
+    this.updateDrill(dt);
   }
 
   /** 枠 slot の魔法を使う */
@@ -1337,13 +1345,15 @@ export class FieldScene extends Phaser.Scene {
     }
     if (id === 'incision' && !this.castIncision()) return;
     if (id === 'cautery' && !this.castCautery()) return;
+    if (id === 'curette' && !this.castCurette()) return;
+    if (id === 'drill' && !this.castDrill()) return;
     e.sp -= def.cost;
     this.spellCd[id] = def.cooldown;
     this.emitMagicUi();
   }
 
   /** 魔法の当たり：必中。魔法の強さ×倍率で、敵の防御は割合で効く（攻撃と同じ計算） */
-  private spellHit(s: Sprite, mult: number, push: number): void {
+  private spellHit(s: Sprite, mult: number, push: number, defIgnore = 0): void {
     if (!s.active) return;
     const st = s.getData('st') as EnemyState;
     if (st.hp <= 0) return;
@@ -1358,7 +1368,8 @@ export class FieldScene extends Phaser.Scene {
         (st.incisedT > 0 ? INCISED_MULT : 1) * (1 + petSkills().magicPct), // ニゲルのスキル（v0.3.3）
       typeMult: 1,
       critRate: derived().crit,
-      targetDef: isBoss ? bulgeDefense(this.gauge, vuln) : st.def.def,
+      // 鋭匙は防御の一部を無視する（v0.4.3）
+      targetDef: pierceDef(isBoss ? bulgeDefense(this.gauge, vuln) : st.def.def, defIgnore),
       rng: Math.random,
     });
     this.applyHit(s, r.amount, r.crit, '#9ad8ff', push);
@@ -1393,6 +1404,143 @@ export class FieldScene extends Phaser.Scene {
       if (t.active) st.incisedT = INCISED_SEC + petSkills().incisedSec; // 膨隆の主のスキル（v0.3.3）
     }
     return true;
+  }
+
+  /** 近くの敵の方を向く（魔法を使う前） */
+  private faceNearest(r: number): void {
+    const px = this.player.x;
+    const py = this.player.y;
+    const near = nearestInRange(px, py, r, this.attackTargets(r), this.enemyExtra);
+    if (!near) return;
+    this.facing.set(near.x - px, near.y - py).normalize();
+    this.dir = facingFrom(this.facing.x, this.facing.y, this.dir, 0);
+    this.applyDirSprite(this.player.anims.isPlaying);
+  }
+
+  /** 鋭匙：向いている方向の近くを1回えぐる。防御の半分を無視。骨の壁が範囲にあれば削る（v0.4.3：設計レビュー77 PP3） */
+  private castCurette(): boolean {
+    const px = this.player.x;
+    const py = this.player.y;
+    this.faceNearest(CURETTE_RADIUS + 12);
+    // 見た目：小さなさじで、えぐるような太い弧
+    const ang = Math.atan2(this.facing.y, this.facing.x);
+    const g = this.add.graphics().setDepth(9999).setPosition(px, py);
+    g.lineStyle(3, 0xf4ecd8, 0.95);
+    g.beginPath();
+    g.arc(0, 0, CURETTE_RADIUS * 0.7, ang - CURETTE_HALF_ANGLE, ang + CURETTE_HALF_ANGLE);
+    g.strokePath();
+    this.tweens.add({ targets: g, alpha: 0, angle: 25, duration: 240, onComplete: () => g.destroy() });
+    for (const t of this.targets()) {
+      if (!inCone(px, py, this.facing.x, this.facing.y, t.x, t.y, CURETTE_RADIUS, CURETTE_HALF_ANGLE, this.enemyExtra(t))) continue;
+      this.spellHit(t, SPELLS.curette.mult, 60, CURETTE_DEF_IGNORE);
+    }
+    const w = this.gateWall;
+    if (w && inCone(px, py, this.facing.x, this.facing.y, w.body.x, w.body.y, CURETTE_RADIUS + 8, CURETTE_HALF_ANGLE, 10)) this.carveGate('curette');
+    return true;
+  }
+
+  /** ドリル：向いている方向へまっすぐ、1.2秒の間に6回削る（v0.4.3：設計レビュー77 PP3） */
+  private castDrill(): boolean {
+    if (this.drillRun) return false;
+    this.faceNearest(DRILL_LENGTH);
+    const g = this.add.graphics().setDepth(9999);
+    this.drillRun = { t: DRILL_SEC, tick: 0, n: 0, fx: this.facing.x, fy: this.facing.y, g };
+    return true;
+  }
+
+  private updateDrill(dt: number): void {
+    const d = this.drillRun;
+    if (!d) return;
+    d.t -= dt;
+    d.tick -= dt;
+    const px = this.player.x;
+    const py = this.player.y;
+    // 見た目：回るドリルの線と、骨の粉
+    d.g.clear();
+    d.g.lineStyle(DRILL_WIDTH * 0.5, 0xd8dce8, 0.35);
+    d.g.lineBetween(px, py, px + d.fx * DRILL_LENGTH, py + d.fy * DRILL_LENGTH);
+    d.g.lineStyle(2, 0xffffff, 0.8);
+    const k = (this.time.now / 40) % 1;
+    for (let i = 0; i < 4; i++) {
+      const a = ((i + k) / 4) * DRILL_LENGTH;
+      const sx = -d.fy * 4 * Math.sin((i + k) * 3);
+      const sy = d.fx * 4 * Math.sin((i + k) * 3);
+      d.g.lineBetween(px + d.fx * a + sx, py + d.fy * a + sy, px + d.fx * (a + 6) - sx, py + d.fy * (a + 6) - sy);
+    }
+    if (d.tick <= 0 && d.n < DRILL_TICKS) {
+      d.tick = DRILL_SEC / DRILL_TICKS;
+      d.n++;
+      for (const t of this.targets()) {
+        if (!inLine(px, py, d.fx, d.fy, t.x, t.y, DRILL_LENGTH, DRILL_WIDTH, this.enemyExtra(t))) continue;
+        this.spellHit(t, SPELLS.drill.mult, 20);
+      }
+      const w = this.gateWall;
+      if (w && inLine(px, py, d.fx, d.fy, w.body.x, w.body.y, DRILL_LENGTH, DRILL_WIDTH, 12)) this.carveGate('drill');
+      this.puff(px + d.fx * DRILL_LENGTH * Math.random(), py + d.fy * DRILL_LENGTH * Math.random(), 0xf0ead8);
+    }
+    if (d.t <= 0) {
+      d.g.destroy();
+      this.drillRun = null;
+    }
+  }
+
+  /** 上鼓室の門の骨の壁を置く（崩していなければ）。v0.4.3：設計レビュー77 PP1・PP2 */
+  private setupAtticGate(): void {
+    if (ear().flags.atticGateBroken) return;
+    const cx = (ATTIC.gate.xs[0] + 1) * TILE;
+    const cy = ATTIC.gate.row * TILE + 8;
+    const img = this.add.container(cx, cy, [
+      this.add.image(-8, 0, 'bone_wall'),
+      this.add.image(8, 0, 'bone_wall'),
+    ]).setDepth(cy + 8);
+    const cracks = this.add.graphics().setDepth(cy + 9);
+    const body = this.add.rectangle(cx, cy, 2 * TILE, TILE);
+    this.physics.add.existing(body, true);
+    this.physics.add.collider(this.player, body, () => this.bumpGate());
+    this.physics.add.collider(this.enemies, body); // 敵も通さない（真珠竜の子が上鼓室から出ないように）
+    this.gateWall = { hp: GATE_WALL_HP, img, body, cracks };
+  }
+
+  /** 門の骨の壁にぶつかったとき：器具がないと崩せないことを知らせる。教授の話のきっかけにもなる */
+  private bumpGate(): void {
+    const e = ear();
+    if (!e.flags.atticSeen) {
+      e.flags.atticSeen = true;
+      bus.emit('toast', { text: '骨の壁は、骨を削る器具でないと崩せない。集落の教授に相談しよう', kind: 'warn' });
+      this.wallHintAt = this.time.now + 4000;
+      return;
+    }
+    if (this.time.now < this.wallHintAt) return;
+    this.wallHintAt = this.time.now + 4000;
+    const has = e.magicSlots.some((id) => id && canCarve(id));
+    bus.emit('toast', { text: has ? '鋭匙・ドリルの魔法で、骨の壁を削ろう' : '骨の壁は、骨を削る器具（鋭匙・ドリル）でないと崩せない', kind: 'warn' });
+  }
+
+  /** 門の骨の壁を削る。崩れたら通れるようにして、セーブに残す */
+  private carveGate(id: SpellId): void {
+    const w = this.gateWall;
+    if (!w) return;
+    w.hp = carveWall(w.hp, id);
+    const stage = wallStage(w.hp);
+    this.puff(w.body.x + (Math.random() - 0.5) * 24, w.body.y, 0xf0ead8);
+    this.cameras.main.shake(60, 0.002);
+    // ひびの見た目（段階ごとに増える）
+    w.cracks.clear();
+    w.cracks.lineStyle(1, 0x3a2c1c, 0.9);
+    const x0 = w.body.x - TILE;
+    const y0 = w.body.y - 8;
+    const lines: [number, number, number, number][] = [[6, 2, 12, 9], [12, 9, 9, 15], [20, 1, 24, 7], [24, 7, 30, 10], [3, 12, 10, 14], [16, 4, 19, 13]];
+    for (const [a, b, c, d] of lines.slice(0, stage * 2)) w.cracks.lineBetween(x0 + a, y0 + b, x0 + c, y0 + d);
+    if (stage < 3) return;
+    // 崩れた
+    for (let i = 0; i < 6; i++) this.puff(w.body.x + (Math.random() - 0.5) * 30, w.body.y + (Math.random() - 0.5) * 12, 0xf0ead8);
+    w.img.destroy();
+    w.cracks.destroy();
+    w.body.destroy();
+    this.gateWall = null;
+    ear().flags.atticGateBroken = true;
+    bus.emit('toast', { text: '骨の壁が崩れた！ 上鼓室へ進める', kind: 'good' });
+    void this.save(false);
   }
 
   /** 焼灼：一番近い敵（射程80）の足元に円を出す。敵がいなければ使わない */
@@ -2512,13 +2660,10 @@ export class FieldScene extends Phaser.Scene {
     for (const sg of TYMP_SIGNS) {
       // 天蓋の看板の横には閉じた紺の扉、上鼓室の看板の場所には骨の壁
       if (sg.id === 'tegmen') this.add.image(sg.tx * TILE + 24, sg.ty * TILE + 4, 'nsg_door').setDepth(sg.ty * TILE);
-      const key = sg.id === 'attic' ? 'bone_wall' : 'tymp_sign';
-      this.add.image(...at(sg), key).setDepth(sg.ty * TILE + 8);
+      this.add.image(...at(sg), 'tymp_sign').setDepth(sg.ty * TILE + 8);
     }
-    // 上鼓室をふさぐ骨の壁（通れない）
-    const wall = this.add.rectangle(10 * TILE, TYMP.upperTop * TILE + 4, 2 * TILE, 8).setOrigin(0.5, 0.5);
-    this.physics.add.existing(wall, true);
-    this.physics.add.collider(this.player, wall);
+    // 上鼓室をふさぐ門の骨の壁（鋭匙・ドリルで崩せる：v0.4.3）と、奥の骨の壁（v0.4.4 まで崩せない。壁のタイルの上に絵を置くだけ）
+    for (const x of ATTIC.inner.xs) this.add.image(x * TILE + 8, ATTIC.inner.row * TILE + 8, 'bone_wall').setDepth(ATTIC.inner.row * TILE + 8);
     // 鼓索神経：細い糸。橋のたもと（2列）だけ、くぐって通れる
     const y = TYMP.chordaRow * TILE + 8;
     const g = this.add.graphics().setDepth(y);
@@ -2554,11 +2699,44 @@ export class FieldScene extends Phaser.Scene {
       this.cameras.main.flash(200, 255, 230, 220);
       return;
     }
+    const e = ear();
+    if (!e.flags.atticMemo && p.y >= ATTIC.top * TILE && p.y < (ATTIC.bottom + 1) * TILE) {
+      e.flags.atticMemo = true;
+      this.atticMemo();
+    }
+    if (!e.flags.pearlMemo && e.flags.atticGateBroken && this.aliveEnemies().some((s) => (s.getData('st') as EnemyState).def.kind === 'pearl' && Phaser.Math.Distance.Between(p.x, p.y, s.x, s.y) < 90)) {
+      e.flags.pearlMemo = true;
+      this.pearlMemo();
+    }
     const sg = TYMP_SIGNS.find((v) => near(v, 22));
     if (sg && sg.id !== this.tympSignNear) {
       this.tympSignNear = sg.id;
       bus.emit('toast', { text: sg.text, kind: sg.id === 'tegmen' ? 'warn' : 'info' });
     } else if (!sg) this.tympSignNear = null;
+  }
+
+  /** 上鼓室に初めて入ったときの医学メモ（等級Aだけ：台帳 MED-ME-02） */
+  private atticMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '鼓室は、上の部分（上鼓室）と、下の部分に分けられます。',
+        '※ゲームの中の部屋の形・骨の壁は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Ear」、AnatomyZone「Middle ear」',
+      ],
+    });
+  }
+
+  /** 真珠竜の子に初めて会ったときの医学メモ（等級Aだけ：台帳 MED-CHO-01・03） */
+  private pearlMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '真珠腫は、角化する重層扁平上皮からなる病変です。良性ですが、大きくなりながら周りを壊していきます。',
+        '後天性の真珠腫の一つは、鼓膜のへこんだポケットに角化物がたまって生じ、多くは鼓膜の上の方（弛緩部）の領域に起こります。',
+        '※「真珠竜」の姿や強さは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Middle Ear Cholesteatoma」、後天性真珠腫の総説（PMC4381684）',
+      ],
+    });
+    bus.emit('dialog', { speaker: 'ヒビキ', lines: ['白く光る、小さな竜……。これが真珠腫の芽か。殻が硬そうだ。'] });
   }
 
   /** 鼓室に初めて入ったときの医学メモ（等級Aだけ：台帳 MED-ME-01・03・04・06） */
@@ -2717,6 +2895,35 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
+  /** 教授が魔法「鋭匙」を教える（上鼓室の骨の壁に触れたあと。v0.4.3：設計レビュー77 PP3） */
+  private teachCurette(): void {
+    const e = ear();
+    bus.emit('dialog', {
+      speaker: '教授',
+      lines: [
+        '上鼓室の壁か。あそこは骨でふさがっている。これを持っていけ。',
+        'ボーンキュレット、つまり鋭匙だ。骨を少しずつえぐり取る小さなさじだ。',
+        'この世界では、目の前を強くえぐり、硬い殻の相手にもよく効く。骨の壁も削れるぞ。',
+        '薬剤部の調合師に頼めば、ドリルの技術書もある。骨を削るのがずっと速くなる。',
+      ],
+      onClose: () => {
+        if (learnSpell(e.skills, e.magicSlots, 'curette')) {
+          bus.emit('toast', { text: '魔法「鋭匙」を覚えた！（枠がいっぱいなら、メニューの「魔法」で入れ替え）', kind: 'good' });
+          bus.emit('dialog', {
+            speaker: '医学メモ',
+            lines: [
+              '真珠腫の手術では、真珠腫を包む膜を、鼓膜や鼓索神経からはがします。上鼓室の外側の骨を少しずつ除いて、上鼓室を開くことがあります。',
+              '骨を除くには、ノミと槌、ボーンキュレット（鋭匙）を回す操作、ドリル、超音波の機器が使われます。',
+              '※魔法の効果と骨の壁の耐久は演出で、実際の器具の性能・手術の手順を表すものではありません。このゲームは医師の監修を受けていません。出典：JoVE（Beckmann S ほか：Endoscopic Cholesteatoma Surgery）、Bae MR ほか（PMC6453796）',
+            ],
+          });
+          bus.emit('hud');
+          void this.save(false);
+        }
+      },
+    });
+  }
+
   private professorTalk(): void {
     const e = ear();
     if (!e.flags.intro) return;
@@ -2727,6 +2934,10 @@ export class FieldScene extends Phaser.Scene {
     }
     if (e.level >= INCISION_LEVEL && !e.skills.includes('incision')) {
       this.teachIncision();
+      return;
+    }
+    if (e.flags.atticSeen && !e.skills.includes('curette')) {
+      this.teachCurette();
       return;
     }
     let lines: string[];

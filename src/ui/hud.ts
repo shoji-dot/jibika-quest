@@ -159,6 +159,9 @@ function next(): void {
       const cb = current.onClose;
       current = null;
       cb?.();
+      // 閉じたときの処理の中で次の会話が始まったら、ここで終わる（v0.4.3）。
+      // 続けると、空になった順番待ちを見て会話の箱を隠してしまい、以後の会話が出なくなる
+      if (current) return;
     }
     const n = queue.shift();
     if (!n) {

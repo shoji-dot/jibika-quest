@@ -1,7 +1,7 @@
 // 魔法（v0.2.5：設計レビュー37）。Phaser に依存しない純粋ロジック。数値はすべて仮（試遊で調整）。
 // 魔法の名前・効果はゲームの演出で、実際の器具の性能を表すものではない（台帳 MED-INS-04〜06）。
 
-export type SpellId = 'incision' | 'cautery';
+export type SpellId = 'incision' | 'cautery' | 'curette' | 'drill';
 
 export interface SpellDef {
   id: SpellId;
@@ -50,9 +50,38 @@ export const SPELLS: Record<SpellId, SpellDef> = {
     mult: 0.4,
     learn: '薬剤部の調合師で「技術書：焼灼」と交換する',
   },
+  // v0.4.3（設計レビュー77 PP3）：骨を削る2つの魔法。骨の壁を崩せるのはこの2つだけ
+  curette: {
+    id: 'curette',
+    name: '鋭匙',
+    short: '鋭匙',
+    desc: '向いている方向の近く（半径26・90度）を1回えぐる。敵の防御の半分を無視する（硬い殻の敵に強い）。骨の壁を削れる',
+    motif: 'ボーンキュレット（骨を掘る小さなさじ）',
+    medical:
+      '真珠腫の手術では、上鼓室の外側の骨を少しずつ除いて上鼓室を開くことがある。骨を除くには、ノミと槌、ボーンキュレットを回す操作、ドリル、超音波の機器が使われる。',
+    ledger: 'MED-SUR-04',
+    cost: 8,
+    cooldown: 2.5,
+    mult: 2.2,
+    learn: '上鼓室の骨の壁に触れたあと、集落の教授に話しかける',
+  },
+  drill: {
+    id: 'drill',
+    name: 'ドリル',
+    short: 'ドリル',
+    desc: '向いている方向へまっすぐ（長さ72・幅14）、1.2秒の間に6回削る。骨の壁をすばやく削れる',
+    motif: 'ハイスピードドリル',
+    medical:
+      '乳突削開には、手術用顕微鏡、ハイスピードドリル（カッティングバー・ダイヤモンドバー）、耳科用の器械が必要。乳突削開術は、乳突蜂巣のあいだの薄い骨の壁を取り除いて、蜂巣を開く手術。',
+    ledger: 'MED-INS-01・MED-DRL-01',
+    cost: 14,
+    cooldown: 6,
+    mult: 0.45,
+    learn: '薬剤部の調合師で「技術書：ドリル」と交換する',
+  },
 };
 
-export const SPELL_IDS: readonly SpellId[] = ['incision', 'cautery'];
+export const SPELL_IDS: readonly SpellId[] = ['incision', 'cautery', 'curette', 'drill'];
 
 // ---- 処置ポイント（設計レビュー37 O1） ----
 export const SP_REGEN_BASE = 1; // 毎秒
@@ -152,3 +181,34 @@ export function learnedSpells(skills: readonly string[]): SpellId[] {
 
 /** 切開線を教授から教わる条件 */
 export const INCISION_LEVEL = 3;
+
+// ---- 鋭匙・ドリル（v0.4.3：設計レビュー77 PP3。数値は仮） ----
+export const CURETTE_RADIUS = 26;
+export const CURETTE_HALF_ANGLE = Math.PI / 4; // 90度の扇形の半分
+export const CURETTE_DEF_IGNORE = 0.5; // 敵の防御の半分を無視
+export const DRILL_LENGTH = 72;
+export const DRILL_WIDTH = 14;
+export const DRILL_TICKS = 6;
+export const DRILL_SEC = 1.2;
+
+/** 防御を一部無視したときの、計算に使う防御 */
+export function pierceDef(def: number, ignore: number): number {
+  return def * (1 - Math.max(0, Math.min(1, ignore)));
+}
+
+/**
+ * まっすぐな帯の中にいるか（ドリル）。
+ * (ox,oy) から (fx,fy) の向きに、長さ len・幅 w の帯。extra（大きい敵のはみ出し分）は幅と長さに足す。
+ */
+export function inLine(
+  ox: number, oy: number, fx: number, fy: number, tx: number, ty: number, len: number, w: number, extra = 0,
+): boolean {
+  const fl = Math.hypot(fx, fy) || 1;
+  const ux = fx / fl;
+  const uy = fy / fl;
+  const dx = tx - ox;
+  const dy = ty - oy;
+  const along = dx * ux + dy * uy;
+  const side = Math.abs(-dx * uy + dy * ux);
+  return along >= -extra && along <= len + extra && side <= w / 2 + extra;
+}

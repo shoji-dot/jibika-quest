@@ -746,7 +746,18 @@ function doExchange(id: string): void {
   else if (g.kind === 'respec') resetAllocation(e);
   else if (g.kind === 'buff') addBuff(e.buffs, g.buff, g.sec);
   else if (g.kind === 'gear') e.ownedGear.push(g.id);
-  else if (g.kind === 'spell') learnSpell(e.skills, e.magicSlots, g.id);
+  else if (g.kind === 'spell') {
+    learnSpell(e.skills, e.magicSlots, g.id);
+    // ドリルを覚えたときの医学メモ（等級Aだけ：台帳 MED-INS-01・MED-DRL-01。v0.4.3）
+    if (g.id === 'drill') bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '乳突削開には、手術用顕微鏡、ハイスピードドリル（カッティングバー・ダイヤモンドバー）、耳科用の器械が必要です。',
+        '乳突削開術は、乳突蜂巣のあいだの薄い骨の壁を取り除いて、蜂巣を開く手術です。',
+        '※魔法の効果は演出で、実際の器具の性能を表すものではありません。このゲームは医師の監修を受けていません。出典：StatPearls「Mastoidectomy」',
+      ],
+    });
+  }
   else if (g.kind === 'item') gainItem(g.id, 1);
   e.hp = Math.min(e.hp, derived().maxHp);
   toast(

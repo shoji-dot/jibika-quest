@@ -52,7 +52,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
 export type EnemyKind =
   | 'hoteri' | 'pneumo' | 'hflu' | 'morax' | 'bulge' | 'aeru' | 'staph' | 'niger' | 'plug'
   // 第2章 鼓室（v0.4.0：設計レビュー63）
-  | 'me_pneumo' | 'me_hflu' | 'me_morax' | 'effusion';
+  | 'me_pneumo' | 'me_hflu' | 'me_morax' | 'effusion'
+  // 上鼓室（v0.4.3：設計レビュー77 PP4）
+  | 'pearl';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -148,6 +150,13 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'effusion', name: '滲出のしずく', motif: '中耳の分泌物（急性中耳炎）',
     hp: 90, atk: 9, def: 5, evade: 0, speed: 18, wander: 10, sight: 80, exp: 28, group: 1, respawnSec: 30, money: 8, mat: { id: 'm_drop', chance: 0.3 },
     weak: { blade: 0.8, suction: 1.5 }, medicalIds: ['MED-AOM-06'], art: 48,
+  },
+  // 上鼓室の境界の敵（v0.4.3：設計レビュー77 PP4）。真珠腫（台帳 MED-CHO-01・03）をモチーフにした、白い小さな竜。
+  // 防御が高い（硬い殻）。魔法「鋭匙」は防御の半分を無視するので、よく効く。数値は仮
+  pearl: {
+    kind: 'pearl', name: '真珠竜の子', motif: '真珠腫',
+    hp: 220, atk: 18, def: 14, evade: 0, speed: 26, wander: 12, sight: 90, exp: 70, group: 1, respawnSec: 45, money: 30, mat: { id: 'm_pearl', chance: 0.25 },
+    weak: { blade: 1, suction: 0.8 }, medicalIds: ['MED-CHO-01', 'MED-CHO-03'], art: 32,
   },
   // 中ボス（鼓膜の門）。数値は systems/boss.ts の BULGE にまとめている（設計レビュー21）
   bulge: {

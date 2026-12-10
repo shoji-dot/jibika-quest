@@ -16,7 +16,8 @@ export const MATERIALS: Record<string, MaterialDef> = {
   m_grain: { id: 'm_grain', name: '桃色の粒', desc: 'モラクセ姉妹が落とす' },
   m_cerumen: { id: 'm_cerumen', name: '耳垢のかたまり', desc: '吸引で取り除いた耳垢' },
   m_core: { id: 'm_core', name: '膨隆の核', desc: '膨隆の主を鎮めた記念。使い道は第2章以降' },
-  m_drop: { id: 'm_drop', name: '濁ったしずく', desc: '鼓室の「滲出のしずく」が落とす。使い道は第2章で増える（v0.4.0）' },
+  m_drop: { id: 'm_drop', name: '濁ったしずく', desc: '鼓室の「滲出のしずく」が落とす。技術書：ドリルの交換に使う（v0.4.3）' },
+  m_pearl: { id: 'm_pearl', name: '真珠のうろこ', desc: '上鼓室の「真珠竜の子」が落とす。使い道は第2章の先で増える（v0.4.3）' },
   // 耳垢の洞窟（v0.2.10：設計レビュー46）
   m_slime: { id: 'm_slime', name: '緑のぬめり', desc: 'アエルギが落とす（耳垢の洞窟）' },
   m_cluster: { id: 'm_cluster', name: '黄色い粒', desc: 'スタフィ房が落とす（耳垢の洞窟）' },
@@ -121,6 +122,11 @@ export const EXCHANGES: ExchangeDef[] = [
     id: 'x_tech_cautery', name: '技術書：焼灼', desc: '魔法「焼灼」を覚える',
     cost: { mats: { m_heat: 10 }, money: 100 }, gain: { kind: 'spell', id: 'cautery' }, limit: 1,
   },
+  // v0.4.3（設計レビュー77 PP3）：ドリル。第2章の素材の使い道。数は仮
+  {
+    id: 'x_tech_drill', name: '技術書：ドリル', desc: '魔法「ドリル」を覚える（骨の壁を削れる）',
+    cost: { mats: { m_drop: 12 }, money: 300 }, gain: { kind: 'spell', id: 'drill' }, limit: 1,
+  },
   // v0.3.1（設計レビュー58 EE3）：夢のかけらの交換。数は仮
   { id: 'x_dream_snack', name: '仲間のおやつ', desc: '道具', cost: { mats: { m_dream: 3 }, money: 0 }, gain: { kind: 'item', id: 'i_pet_snack' } },
   { id: 'x_dream_bell', name: '目覚めの鈴', desc: '道具（倒れた仲間を1匹復活）', cost: { mats: { m_dream: 30 }, money: 0 }, gain: { kind: 'item', id: 'i_pet_bell' } },
@@ -167,7 +173,7 @@ export interface TraderDef {
 export const TRADERS: TraderDef[] = [
   {
     id: 't_pharmacist', name: '薬剤部の調合師', texture: 'pharmacist', tx: 16, ty: 132, solid: true,
-    stock: ['x_notebook', 'x_review', 'x_abstracts', 'x_candy', 'x_shoes', 'x_onigiri_plus', 'x_tech_cautery'],
+    stock: ['x_notebook', 'x_review', 'x_abstracts', 'x_candy', 'x_shoes', 'x_onigiri_plus', 'x_tech_cautery', 'x_tech_drill'],
     greeting: '調合師「素材を持ってきてくれれば、役に立つものと換えてあげるよ」',
   },
   {

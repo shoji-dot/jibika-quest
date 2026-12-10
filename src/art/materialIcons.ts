@@ -82,6 +82,14 @@ const ICONS: Record<string, { palette: Record<string, string>; rows: string[] }>
       '..kyllyyyk..', '.kyyyyyyddk.', '.kyyyyyddk..', '.kdyyyydddk.', '..kddddddk..', '...kkkkkk...',
     ],
   },
+  // 真珠のうろこ（v0.4.3）：白く光る、うろこの形のかけら
+  m_pearl: {
+    palette: { k: '#3a3048', w: '#ffffff', p: '#f0e8f6', l: '#d0c4e0', d: '#9a8cb4', s: '#ffc8e8' },
+    rows: [
+      '....kkkk....', '..kkppppkk..', '.kppwwpppdk.', '.kpwwppppdk.', 'kppwpsppppdk', 'kpppppppppdk',
+      'klpppppppddk', '.klpppppddk.', '.kllpppdddk.', '..kllpdddk..', '...kklldk...', '.....kkk....',
+    ],
+  },
   // 夢のかけら（v0.3.1）：紫に光るとがった欠片と、小さな星
   m_dream: {
     palette: { k: '#2a1a4a', p: '#9a7ae0', l: '#d8c8ff', w: '#ffffff', d: '#5a3aa0', s: '#ffe9a0' },

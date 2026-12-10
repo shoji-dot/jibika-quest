@@ -72,6 +72,15 @@ export const TYMP = {
   tubeRows: [236, 238] as const, // 耳管の口（左の壁）
   jugular: { x0: 7, x1: 12, y0: 241, y1: 242 }, // 鼓室の床の下に頸静脈球（危険床：見た目と看板）
 } as const;
+/** 上鼓室の部屋（v0.4.3：設計レビュー77 PP1）。門の骨の壁（崩せる）と、奥の骨の壁（v0.4.4 まで崩せない） */
+export const ATTIC = {
+  top: 212,
+  bottom: 214,
+  left: 4,
+  right: 15,
+  gate: { row: 215, xs: [9, 10] as const }, // 門の骨の壁の通り道（上の段の真ん中の1行上）
+  inner: { row: 211, xs: [9, 10] as const }, // 奥の骨の壁（壁のタイルの上に絵を置くだけ）
+} as const;
 /** 皮弁の扉：鼓室に入ったときに立つ場所と、外耳道へ戻る扉 */
 export const TYMP_ARRIVE = { tx: 10, ty: 244 } as const;
 export const TYMP_DOOR = { tx: 10, ty: 246 } as const;
@@ -80,7 +89,8 @@ export const GATE_RETURN = { tx: 10, ty: 9 } as const;
 /** 看板（近づくと説明が出る）。演出 */
 export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] = [
   { id: 'tegmen', tx: 4, ty: 216, text: '天井の薄い骨の板（鼓室天蓋）。この先 中頭蓋窩 ── 脳神経外科の領域。扉は固く閉じている' },
-  { id: 'attic', tx: 10, ty: 216, text: '上鼓室への道。骨の壁がふさいでいる（ボーンキュレットとドリルが必要：準備中）' },
+  { id: 'attic', tx: 12, ty: 216, text: '上鼓室への道。骨の壁がふさいでいる。骨を削る器具（鋭匙・ドリル）なら崩せる' },
+  { id: 'attic_inner', tx: 12, ty: 212, text: '奥の骨の壁。奥から大きな気配がする。今はまだ崩せない（準備中）' },
   { id: 'aditus', tx: 16, ty: 217, text: '後ろの上の奥に、乳突洞へ続く口（乳突洞口）。この先は第4章' },
   { id: 'tube', tx: 3, ty: 237, text: '耳管の口。上咽頭へ続く（第3章：準備中）' },
   { id: 'jugular', tx: 6, ty: 241, text: '鼓室の床。薄い骨の下には頸静脈球がある。気をつけて歩こう' },
@@ -128,6 +138,8 @@ export const SPAWN_ZONES: SpawnZone[] = [
   // 第2章 鼓室の広間（v0.4.0）
   { id: 'tymp_hall', label: '鼓室・広間', stage: 'tympanum', top: 226, bottom: 240 },
   { id: 'tymp_upper', label: '鼓室・上の段', stage: 'tympanum', top: 216, bottom: 219 },
+  // 上鼓室（v0.4.3）
+  { id: 'tymp_attic', label: '上鼓室', stage: 'tympanum', top: 212, bottom: 214 },
 ];
 
 /** 最奥の大耳垢の間（v0.2.11：設計レビュー46 V4）の行の範囲と、主の位置（タイル） */
@@ -294,6 +306,9 @@ export function buildMap(seed = 20261123): MapData {
   }
   for (let y = TYMP.tubeRows[0]; y <= TYMP.tubeRows[1]; y++) floor(TYMP.left - 1, y, T.BONE_FLOOR); // 耳管の口（くぼみ）
   for (let y = TYMP.hallBottom + 1; y <= TYMP_DOOR.ty; y++) for (let x = 8; x <= 11; x++) floor(x, y, T.BONE_FLOOR); // 皮弁の扉の前
+  // 上鼓室の部屋と、門の骨の壁の通り道（v0.4.3：設計レビュー77 PP1）
+  for (let y = ATTIC.top; y <= ATTIC.bottom; y++) for (let x = ATTIC.left; x <= ATTIC.right; x++) floor(x, y, T.BONE_FLOOR);
+  for (const x of ATTIC.gate.xs) floor(x, ATTIC.gate.row, T.BONE_FLOOR);
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -364,6 +379,10 @@ export function buildMap(seed = 20261123): MapData {
     { kind: 'effusion', tx: 6, ty: 238, zone: 7 },
     { kind: 'me_morax', tx: 13, ty: 238, zone: 7 },
     { kind: 'effusion', tx: 15, ty: 240, zone: 7 },
+    // 上鼓室の真珠竜の子（v0.4.3：設計レビュー77 PP4）。門の通り道（列9〜10）の真上は避ける
+    { kind: 'pearl', tx: 5, ty: 213, zone: 9 },
+    { kind: 'pearl', tx: 14, ty: 213, zone: 9 },
+    { kind: 'pearl', tx: 7, ty: 212, zone: 9 },
   ];
 
   return {

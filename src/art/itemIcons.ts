@@ -496,6 +496,24 @@ const ICONS: Record<string, { palette: Record<string, string>; rows: string[] }>
       '............',
     ],
   },
+  // 技術書：ドリル（v0.4.3）：巻物に、銀の回るドリルの先
+  x_tech_drill: {
+    palette: { k: '#2a2230', w: '#f4ead0', W: '#d8c8a0', s: '#c8ccd8', S: '#7a8090', l: '#ffffff' },
+    rows: [
+      '............',
+      '.kk......kk.',
+      'kWWkkkkkkWWk',
+      'kWwwwwwwwwWk',
+      '.kwwwwwwwwk.',
+      '.kwWWWWSssk.',
+      '.kwwwwSslsk.',
+      '.kwWWWSssSk.',
+      '.kwwwwwSSwk.',
+      '.kwwwwwwwwk.',
+      '.kkkkkkkkkk.',
+      '............',
+    ],
+  },
   x_tech_cautery: {
     palette: {"k": "#2a2230", "w": "#f4ead0", "W": "#d8c8a0", "o": "#f08a2a", "r": "#d0462a"},
     rows: [
