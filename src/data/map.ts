@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 300; // v0.4.4：その下（行250〜299）に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
+export const MAP_H = 350; // v0.4.5：その下（行300〜349）に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -56,6 +56,8 @@ export const REGIONS: Region[] = [
   // 右耳を外側（鼓膜の側）から見た図として描く：上＝上鼓室・天蓋、下＝鼓室の床、左＝耳管（前）、右＝乳突洞口（後ろ）
   // v0.4.4：奥の上鼓室（行250〜299）も同じ鼓室の場所に数える（地図の上では下に足すが、行き来は骨のすき間から。位置は演出）
   { id: 'tympanum', name: '鼓室の広間', en: 'Tympanic cavity', y0: 208, y1: 299, canal: false },
+  // v0.4.5：耳珠の丘（行300〜349）。集落の「丘への小道」からの瞬間移動でつなぐ（地図で下に足す位置は演出）
+  { id: 'tragus', name: '耳珠の丘', en: 'Tragus hill', y0: 300, y1: 349, canal: false },
 ];
 
 /** 鼓室の広間（v0.4.0）の形（タイル） */
@@ -114,6 +116,22 @@ export const DEEP = {
   nookExit: { tx: 10, ty: 297 }, // くぼみの出口：通路へ戻る
   chest: { tx: 10, ty: 292 }, // ご褒美の箱
 } as const;
+/**
+ * 耳珠の丘（v0.4.5：設計レビュー84 SS2）。地図の上では一番下（行300〜349）に足し、集落の「丘への小道」から瞬間移動でつなぐ。
+ * 実際の耳珠は外耳道の入口の前にある（台帳 MED-AUR-01）。丘として登る形・位置は演出。
+ */
+export const HILL = {
+  path: { tx: 17, ty: 121 }, // 集落の右上の「丘への小道」
+  villageReturn: { tx: 15, ty: 122 }, // 丘から戻ったときに立つ場所（集落）
+  baseArrive: { tx: 10, ty: 341 }, // 丘のふもとに着く場所
+  baseExit: { tx: 10, ty: 343 }, // ふもとの下の端：集落へ戻る
+  hole: { tx: 2, ty: 322 }, // 斜面の左の小さな穴：見晴らし台へ
+  holeReturn: { tx: 4, ty: 322 },
+  viewArrive: { tx: 10, ty: 346 },
+  viewExit: { tx: 10, ty: 348 }, // 見晴らし台の出口：斜面へ戻る
+  chest: { tx: 5, ty: 345 }, // 見晴らし台の箱
+  crystal: { tx: 10, ty: 304 }, // 頂上の「耳珠の軟骨」の結晶
+} as const;
 /** 皮弁の扉：鼓室に入ったときに立つ場所と、外耳道へ戻る扉 */
 export const TYMP_ARRIVE = { tx: 10, ty: 244 } as const;
 export const TYMP_DOOR = { tx: 10, ty: 246 } as const;
@@ -128,6 +146,10 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   { id: 'deep_back', tx: 12, ty: 251, text: '上鼓室へ戻る骨のすき間' },
   { id: 'deep_hole', tx: 4, ty: 258, text: '壁に小さな穴。奥に何かある' },
   { id: 'lair_gate', tx: 12, ty: 264, text: 'この先から、とても大きな気配がする' },
+  // 耳珠の丘（v0.4.5）
+  { id: 'hill_base', tx: 12, ty: 340, text: '耳珠の丘のふもと。頂上に、再建に使う軟骨がある' },
+  { id: 'hill_hole', tx: 4, ty: 321, text: '茂みの奥に小さな穴。見晴らしのよい所に出られそうだ' },
+  { id: 'hill_top', tx: 13, ty: 308, text: '頂上の結晶：耳珠の軟骨。切開線・鋭匙で切り出せる' },
   { id: 'aditus', tx: 16, ty: 217, text: '後ろの上の奥に、乳突洞へ続く口（乳突洞口）。この先は第4章' },
   { id: 'tube', tx: 3, ty: 237, text: '耳管の口。上咽頭へ続く（第3章：準備中）' },
   { id: 'jugular', tx: 6, ty: 241, text: '鼓室の床。薄い骨の下には頸静脈球がある。気をつけて歩こう' },
@@ -182,6 +204,10 @@ export const SPAWN_ZONES: SpawnZone[] = [
   { id: 'attic_nook', label: '上鼓室のくぼみ', stage: 'tympanum', top: 292, bottom: 296 },
   // 真珠竜の間。真珠竜は一度倒すと戻らない（欠片が散らばる：RR3）
   { id: 'pearl_lair', label: '真珠竜の間', stage: 'tympanum', top: 272, bottom: 287 },
+  // 耳珠の丘（v0.4.5：設計レビュー84 SS2）
+  { id: 'hill_base', label: '丘のふもと', stage: 'tragus', top: 333, bottom: 340 },
+  { id: 'hill_slope', label: '丘の斜面', stage: 'tragus', top: 313, bottom: 328 },
+  { id: 'hill_top', label: '丘の頂上', stage: 'tragus', top: 302, bottom: 309 },
 ];
 
 /** 最奥の大耳垢の間（v0.2.11：設計レビュー46 V4）の行の範囲と、主の位置（タイル） */
@@ -371,6 +397,30 @@ export function buildMap(seed = 20261123): MapData {
   // 上鼓室のくぼみ（分岐のご褒美の小部屋）と出口
   rect(6, 13, 292, 296);
   rect(9, 11, DEEP.nookExit.ty, DEEP.nookExit.ty);
+  // 耳珠の丘（v0.4.5：設計レビュー84 SS2）。草地の床（花が少し）。床のタイルは皮膚の床（敵の再出現の候補になる）で、絵は草地に描く
+  const grass = (x0: number, x1: number, y0: number, y1: number) => {
+    // 花の位置は決まった模様（乱数を使うと、そのあとの地図づくりの乱数がずれて第1章の地図が変わるため）
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) floor(x, y, (x * 7 + y * 13) % 17 === 0 ? T.FLOWER : T.SKIN_FLOOR);
+  };
+  // 頂上（行302〜309）と、斜面へ下りる口
+  for (let y = 302; y <= 309; y++) {
+    const inset = y === 302 || y === 309 ? 1 : 0;
+    grass(4 + inset, 15 - inset, y, y);
+  }
+  grass(9, 11, 310, 311);
+  // 斜面（行312〜329）：くねくね道
+  grass(8, 12, 312, 315);
+  grass(3, 12, 316, 320);
+  grass(3, 7, 321, 324);
+  floor(HILL.hole.tx, HILL.hole.ty, T.SKIN_FLOOR); // 左の小さな穴
+  grass(5, 15, 325, 329);
+  // ふもと（行330〜343）
+  grass(11, 15, 330, 332);
+  grass(3, 16, 333, 341);
+  grass(8, 12, 342, 343);
+  // 見晴らし台（行344〜349。分岐の小部屋）
+  grass(4, 15, 345, 347);
+  grass(9, 11, HILL.viewExit.ty, HILL.viewExit.ty);
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -387,7 +437,7 @@ export function buildMap(seed = 20261123): MapData {
       }
       if (near) {
         const r = regionAtRow(y).id;
-        walls.push([x, y, r === 'cart' || r === 'village' ? T.SKIN_WALL : T.BONE_WALL]);
+        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' ? T.SKIN_WALL : T.BONE_WALL]);
       }
     }
   }
@@ -453,6 +503,16 @@ export function buildMap(seed = 20261123): MapData {
     { kind: 'pearl', tx: 7, ty: 294, zone: 11 },
     { kind: 'pearl', tx: 12, ty: 294, zone: 11 },
     { kind: 'pearlking', tx: DEEP.dragon.tx, ty: DEEP.dragon.ty, zone: 12 },
+    // 耳珠の丘（v0.4.5：設計レビュー84 SS2）：ふもと3組・斜面4組・頂上2組
+    { kind: 'hill_staph', tx: 5, ty: 335, zone: 13 },
+    { kind: 'hill_aeru', tx: 13, ty: 337, zone: 13 },
+    { kind: 'hill_staph', tx: 8, ty: 339, zone: 13 },
+    { kind: 'hill_aeru', tx: 12, ty: 327, zone: 14 },
+    { kind: 'hill_staph', tx: 5, ty: 323, zone: 14 },
+    { kind: 'hill_aeru', tx: 7, ty: 318, zone: 14 },
+    { kind: 'hill_staph', tx: 10, ty: 314, zone: 14 },
+    { kind: 'hill_aeru', tx: 6, ty: 306, zone: 15 },
+    { kind: 'hill_staph', tx: 14, ty: 305, zone: 15 },
   ];
 
   return {

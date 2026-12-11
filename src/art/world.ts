@@ -95,7 +95,7 @@ export class WorldPainter {
         } else if (tile === T.VOID) {
           this.rect(x0, y0, TILE, TILE, COLORS.void);
         } else if (WALKABLE.has(tile)) {
-          if (reg === 'village') this.paintVillageFloor(x0, y0, tile === T.FLOWER);
+          if (reg === 'village' || reg === 'tragus') this.paintVillageFloor(x0, y0, tile === T.FLOWER); // 耳珠の丘も草地（v0.4.5）
           else if (reg === 'cave') this.paintCaveFloor(x0, y0);
           else this.paintCanalFloor(x0, y0, ty, reg);
         } else if (tile === T.SKIN_WALL || tile === T.BONE_WALL) {
@@ -261,8 +261,9 @@ export class WorldPainter {
   private paintWall(tx: number, ty: number, reg: string): void {
     const x0 = tx * TILE;
     const y0 = ty * TILE;
-    const base = reg === 'village' ? COLORS.villageWall : reg === 'cave' ? CAVE_WALL : wallColorAt(ty);
-    const bony = reg !== 'village' && reg !== 'cave' && bonyness(ty) > 0.5;
+    const outdoor = reg === 'village' || reg === 'tragus'; // 耳珠の丘も集落と同じ壁（v0.4.5）
+    const base = outdoor ? COLORS.villageWall : reg === 'cave' ? CAVE_WALL : wallColorAt(ty);
+    const bony = !outdoor && reg !== 'cave' && bonyness(ty) > 0.5;
     const below = this.walk(tx, ty + 1);
     const above = this.walk(tx, ty - 1);
     const left = this.walk(tx - 1, ty);

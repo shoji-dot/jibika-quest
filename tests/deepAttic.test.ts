@@ -27,8 +27,8 @@ function reach(sx: number, sy: number): Set<string> {
 const has = (r: Set<string>, p: { tx: number; ty: number }) => r.has(`${p.tx},${p.ty}`);
 
 describe('奥の上鼓室の地図（RR1）', () => {
-  it('地図は300行。奥の上鼓室は行250〜299', () => {
-    expect(MAP_H).toBe(300);
+  it('奥の上鼓室は行250〜299（v0.4.5 から、その下に耳珠の丘）', () => {
+    expect(MAP_H).toBeGreaterThanOrEqual(300);
     expect(DEEP.passTop).toBe(250);
     expect(DEEP.nookBottom).toBe(299);
   });

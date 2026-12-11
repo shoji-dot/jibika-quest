@@ -57,7 +57,10 @@ export type EnemyKind =
   // 上鼓室（v0.4.3：設計レビュー77 PP4）
   | 'pearl'
   // 奥の上鼓室の中盤ボス（v0.4.4：設計レビュー82 RR2）
-  | 'pearlking';
+  | 'pearlking'
+  // 耳珠の丘（v0.4.5：設計レビュー84 SS2）
+  | 'hill_staph'
+  | 'hill_aeru';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -161,6 +164,18 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'pearl', name: '真珠竜の子', motif: '真珠腫',
     hp: 220, atk: 18, def: 14, evade: 0, speed: 26, wander: 12, sight: 90, exp: 70, group: 1, respawnSec: 45, money: 30, mat: { id: 'm_pearl', chance: 0.25 },
     weak: { blade: 1, suction: 0.8 }, medicalIds: ['MED-CHO-01', 'MED-CHO-03'], art: 32,
+  },
+  // 耳珠の丘（v0.4.5：設計レビュー84 SS2）。外耳炎の主な原因の菌（台帳 MED-OE-01）の強い仲間。
+  // 鼓室の敵と同じくらいの強さ（仮）。耳珠に外耳炎が起こるという意味ではない。倒すと元の種類として仲間になる
+  hill_staph: {
+    kind: 'hill_staph', name: '丘のスタフィ房', motif: '黄色ブドウ球菌（外耳炎）', base: 'staph',
+    hp: 48, atk: 11, def: 3, evade: 0, speed: 38, wander: 16, sight: 90, exp: 22, group: 3, respawnSec: 25, money: 8, mat: { id: 'm_cluster', chance: 0.3 },
+    weak: { blade: 1.2, suction: 0.8 }, medicalIds: ['MED-OE-01'], art: 32,
+  },
+  hill_aeru: {
+    kind: 'hill_aeru', name: '丘のアエルギ', motif: '緑膿菌（外耳炎）', base: 'aeru',
+    hp: 80, atk: 13, def: 3, evade: 0.1, speed: 52, wander: 26, sight: 95, exp: 32, group: 2, respawnSec: 25, money: 10, mat: { id: 'm_slime', chance: 0.3 },
+    weak: { blade: 1.0, suction: 1.2 }, medicalIds: ['MED-OE-01'], art: 48,
   },
   // 奥の上鼓室の中盤ボス（v0.4.4：設計レビュー82 RR2）。数値は systems/pearlDragon.ts の DRAGON にまとめている（仮）
   pearlking: {

@@ -18,7 +18,7 @@ export interface Area {
   y1: number;
 }
 
-/** 上から順に、行0〜299をすきまなく区切る */
+/** 上から順に、行0〜349をすきまなく区切る */
 export const AREAS: Area[] = [
   { id: 'gate', name: '鼓膜の間', en: 'Tympanic membrane', y0: 0, y1: 9 },
   { id: 'canal3', name: '外耳道3（骨部の奥）', en: 'Bony part (deep)', y0: 10, y1: 49 },
@@ -37,6 +37,11 @@ export const AREAS: Area[] = [
   { id: 'attic_deep', name: '奥の上鼓室・通路', en: 'Deep epitympanum', y0: 250, y1: 265 },
   { id: 'pearl_lair', name: '真珠竜の間', en: 'Lair of the pearl dragon', y0: 266, y1: 289 },
   { id: 'attic_nook', name: '上鼓室のくぼみ', en: 'Epitympanic nook', y0: 290, y1: 299 },
+  // 耳珠の丘（v0.4.5：設計レビュー84 SS2）。集落の「丘への小道」から（瞬間移動）。ふもと → 斜面 → 頂上、斜面の横に見晴らし台
+  { id: 'hill_top', name: '耳珠の丘・頂上', en: 'Tragus hill (top)', y0: 300, y1: 311 },
+  { id: 'hill_slope', name: '耳珠の丘・斜面', en: 'Tragus hill (slope)', y0: 312, y1: 329 },
+  { id: 'hill_base', name: '耳珠の丘・ふもと', en: 'Tragus hill (foot)', y0: 330, y1: 343 },
+  { id: 'hill_view', name: '丘の見晴らし台', en: 'Hill lookout', y0: 344, y1: 349 },
 ];
 
 /** 行が属するエリア（範囲外は端のエリア） */

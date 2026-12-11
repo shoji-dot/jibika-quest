@@ -151,7 +151,8 @@ describe('夢回廊の部屋（地図）', () => {
     expect(MAP_H).toBeGreaterThan(DREAM_ROOM.bottom);
     expect(regionAtRow(DREAM_ROOM.top).id).toBe('dream');
     expect(regionAtRow(207).id).toBe('dream'); // v0.4.0 から、地図のいちばん下は第2章の鼓室
-    expect(regionAtRow(MAP_H - 1).id).toBe('tympanum');
+    expect(regionAtRow(299).id).toBe('tympanum');
+    expect(regionAtRow(MAP_H - 1).id).toBe('tragus'); // v0.4.5：地図のいちばん下は耳珠の丘
     expect(regionAtRow(189).id).toBe('cave');
   });
   it('立つ場所・階段・目覚まし時計は床の上、ベッドは集落の床の上', () => {

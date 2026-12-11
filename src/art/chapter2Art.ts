@@ -299,6 +299,28 @@ function makeInflamed(scene: Phaser.Scene, src: string, out: string): void {
   scene.textures.addCanvas(out, c);
 }
 
+/** 耳珠の丘の敵（v0.4.5）：日に焼けたような、くすんだ金色に色替え（強い仲間の印。色は演出） */
+function makeSunlit(scene: Phaser.Scene, src: string, out: string): void {
+  if (scene.textures.exists(out) || !scene.textures.exists(src)) return;
+  const img = scene.textures.get(src).getSourceImage() as HTMLCanvasElement | HTMLImageElement;
+  const c = document.createElement('canvas');
+  c.width = img.width;
+  c.height = img.height;
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(img, 0, 0);
+  const d = ctx.getImageData(0, 0, c.width, c.height);
+  const p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    if (p[i + 3] === 0) continue;
+    const l = (p[i] + p[i + 1] + p[i + 2]) / 3;
+    p[i] = Math.min(255, Math.round(l * 0.7 + p[i] * 0.3 + 40));
+    p[i + 1] = Math.min(255, Math.round(l * 0.6 + p[i + 1] * 0.3 + 22));
+    p[i + 2] = Math.round(l * 0.35 + p[i + 2] * 0.2);
+  }
+  ctx.putImageData(d, 0, 0);
+  scene.textures.addCanvas(out, c);
+}
+
 /** Phaser のテクスチャを登録する（すでにあれば何もしない）。元の敵の絵のあとに呼ぶ */
 export function registerChapter2Art(scene: Phaser.Scene): void {
   for (const [key, def] of Object.entries(ART)) {
@@ -308,6 +330,10 @@ export function registerChapter2Art(scene: Phaser.Scene): void {
     c.height = def.rows.length;
     drawRows(c.getContext('2d')!, def.rows, def.palette);
     scene.textures.addCanvas(key, c);
+  }
+  for (const [src, out] of [['staph', 'hill_staph'], ['aeru', 'hill_aeru']]) {
+    makeSunlit(scene, src, out);
+    makeSunlit(scene, `${src}_f1`, `${out}_f1`);
   }
   makeInflamed(scene, 'pneumo', 'me_pneumo');
   makeInflamed(scene, 'hflu', 'me_hflu');

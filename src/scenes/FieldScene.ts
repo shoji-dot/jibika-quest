@@ -8,7 +8,9 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { DEEP, GATE_RETURN, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { DEEP, GATE_RETURN, HILL, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { registerHillArt } from '../art/hillArt';
+import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
 import { registerDeepAtticArt } from '../art/deepAtticArt';
 import { canSummonPearl, carvePlate, DRAGON, freshPlates, pillarStage, plateDamage, platesLeft } from '../systems/pearlDragon';
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
@@ -33,7 +35,7 @@ import { canSummon, PLUG, PLUG_SUMMONS, shellCracked, shellDamage } from '../sys
 import { REBIRTH_LEVEL } from '../systems/rebirth';
 import { hurtCompanion, PET_HP, PET_SHOT_COLOR, PET_SHOT_SPEED, petContactDamage, petHpOf, petMaxHpOf, petSpecialDamage, pickChaseTarget, restoreAll } from '../systems/petHp';
 import { petDerivedOf } from '../systems/petStats';
-import { CERUMEN, ENEMIES, GEARS, ITEMS, WEAPONS, type EnemyDef } from '../data/gameData';
+import { CERUMEN, ENEMIES, GEARS, ITEMS, WEAPONS, type EnemyDef, type EnemyKind } from '../data/gameData';
 import { darknessAtRow, equipmentLight, lightRadius } from '../systems/lighting';
 import { pixelZoom } from '../systems/view';
 import { attackCandidates, calcDamage, contactDamage, hitChance, nearestInRange, overhang, rollHit } from '../systems/combat';
@@ -167,6 +169,7 @@ const AREA_COVER_PAD = 2000; // 地図の外まで覆う余白（px）
 const MARUTO_ID = 'i_maruto'; // 丸刀（第2章の鍵になる道具：v0.4.0）
 const DREAM_GI0 = 3000; // 夢回廊の幻の組番号はここから（再出現しない。v0.3.1）
 const DRAGON_GI0 = 9000; // 真珠竜が呼び出した子の組番号はここから（再出現しない。v0.4.4。夢回廊の幻には数えない）
+const HILL_GI0 = 9500; // 耳珠の丘の頂上の守りの敵（再出現しない。v0.4.5）
 const DREAM_REGION_Y0 = REGIONS.find((r) => r.id === 'dream')!.y0;
 const DREAM_REGION_Y1 = REGIONS.find((r) => r.id === 'dream')!.y1;
 const TYMP_REGION_Y0 = REGIONS.find((r) => r.id === 'tympanum')!.y0;
@@ -262,6 +265,11 @@ export class FieldScene extends Phaser.Scene {
   private pearlFlakes!: Phaser.Physics.Arcade.Group; // 真珠竜の白いはがれ
   private nextDragonGi = DRAGON_GI0;
   private chestImg: Phaser.GameObjects.Image | null = null;
+  // 耳珠の丘（v0.4.5：設計レビュー84 SS2）
+  private crystal: { hp: number; img: Phaser.GameObjects.Image; body: Phaser.GameObjects.Rectangle } | null = null;
+  private hillChestImg: Phaser.GameObjects.Image | null = null;
+  private hillHintAt = 0;
+  private nextHillGi = HILL_GI0;
   private wallHintAt = 0;
   private drillRun: { t: number; tick: number; n: number; fx: number; fy: number; g: Phaser.GameObjects.Graphics } | null = null;
   private burns: Burn[] = [];
@@ -297,6 +305,7 @@ export class FieldScene extends Phaser.Scene {
     registerDreamArt(this, [...DREAM_KINDS, ...DREAM_KINDS.map((k) => `${k}_f1`), 'plug0']); // 幻の絵（紫の濃淡）も作る。2コマ目も（v0.4.1）
     registerChapter2Art(this); // 第2章 鼓室の絵（v0.4.0）
     registerDeepAtticArt(this); // 奥の上鼓室・真珠竜の絵（v0.4.4）
+    registerHillArt(this); // 耳珠の丘の絵（v0.4.5）
     this.mapData = buildMap();
     store.dreamFloor = 0; // 夢の中で終わっていても、読み込んだら起きている
 
@@ -441,6 +450,7 @@ export class FieldScene extends Phaser.Scene {
     this.enemies = this.physics.add.group();
     this.setupBoneWalls(); // 上鼓室の門・奥の骨の壁（敵の群れができてから。敵も通さないため：v0.4.3・v0.4.4）
     this.setupDeepAttic(); // 奥の上鼓室：白いはがれ・ご褒美の箱（v0.4.4）
+    this.setupHill(); // 耳珠の丘：小道の目印・軟骨の結晶・見晴らし台の箱（v0.4.5）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
     this.zoneCands = SPAWN_ZONES.map((z) => zoneCandidates(this.mapData.tiles, z, isFloor, blocked));
@@ -760,7 +770,8 @@ export class FieldScene extends Phaser.Scene {
   }
 
   /** 敵の「はみ出し分」：大きい敵ほど、縁まで攻撃が届く（設計レビュー21 B3。16ドットの敵は0） */
-  private enemyExtra = (s: Sprite): number => overhang((s.getData('st') as EnemyState).def.size);
+  // 同じ攻撃の中で先に消えた敵（真珠竜が倒れると子も消える：v0.4.4）は、状態がないので0にする
+  private enemyExtra = (s: Sprite): number => overhang((s.getData('st') as EnemyState | undefined)?.def.size);
 
   private handleAttack(): void {
     if (this.attackCd > 0) return;
@@ -1487,11 +1498,14 @@ export class FieldScene extends Phaser.Scene {
     g.strokePath();
     this.tweens.add({ targets: g, alpha: 0, scale: 1.15, duration: 260, onComplete: () => g.destroy() });
     for (const t of this.targets()) {
+      if (!t.active) continue; // 同じ攻撃で先に消えた敵
       if (!inCone(px, py, this.facing.x, this.facing.y, t.x, t.y, INCISION_RADIUS, INCISION_HALF_ANGLE, this.enemyExtra(t))) continue;
       const st = t.getData('st') as EnemyState;
       this.spellHit(t, SPELLS.incision.mult, 80);
       if (t.active) st.incisedT = INCISED_SEC + petSkills().incisedSec; // 膨隆の主のスキル（v0.3.3）
     }
+    const cr = this.crystal;
+    if (cr && inCone(px, py, this.facing.x, this.facing.y, cr.body.x, cr.body.y, INCISION_RADIUS, INCISION_HALF_ANGLE, 10)) this.cutCrystal('incision');
     return true;
   }
 
@@ -1520,6 +1534,7 @@ export class FieldScene extends Phaser.Scene {
     g.strokePath();
     this.tweens.add({ targets: g, alpha: 0, angle: 25, duration: 240, onComplete: () => g.destroy() });
     for (const t of this.targets()) {
+      if (!t.active) continue; // 同じ攻撃で先に消えた敵（真珠竜が倒れると子も消える）
       if (!inCone(px, py, this.facing.x, this.facing.y, t.x, t.y, CURETTE_RADIUS, CURETTE_HALF_ANGLE, this.enemyExtra(t))) continue;
       this.chipPlate(t, 'curette'); // 真珠竜の殻の板（v0.4.4）
       this.spellHit(t, SPELLS.curette.mult, 60, CURETTE_DEF_IGNORE);
@@ -1527,6 +1542,8 @@ export class FieldScene extends Phaser.Scene {
     for (const w of [...this.boneWalls]) {
       if (inCone(px, py, this.facing.x, this.facing.y, w.body.x, w.body.y, CURETTE_RADIUS + 8, CURETTE_HALF_ANGLE, 10)) this.carveBoneWall(w, 'curette');
     }
+    const cr = this.crystal;
+    if (cr && inCone(px, py, this.facing.x, this.facing.y, cr.body.x, cr.body.y, CURETTE_RADIUS + 8, CURETTE_HALF_ANGLE, 10)) this.cutCrystal('curette');
     return true;
   }
 
@@ -1562,6 +1579,7 @@ export class FieldScene extends Phaser.Scene {
       d.tick = DRILL_SEC / DRILL_TICKS;
       d.n++;
       for (const t of this.targets()) {
+        if (!t.active) continue; // 同じ攻撃で先に消えた敵（真珠竜が倒れると子も消える）
         if (!inLine(px, py, d.fx, d.fy, t.x, t.y, DRILL_LENGTH, DRILL_WIDTH, this.enemyExtra(t))) continue;
         this.chipPlate(t, 'drill'); // 真珠竜の殻の板（v0.4.4）
         this.spellHit(t, SPELLS.drill.mult, 20);
@@ -1855,7 +1873,10 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private dragonSummonsAlive(): number {
-    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).group >= DRAGON_GI0).length;
+    return this.aliveEnemies().filter((s) => {
+      const g = (s.getData('st') as EnemyState).group;
+      return g >= DRAGON_GI0 && g < HILL_GI0;
+    }).length;
   }
 
   /** 真珠竜を倒したとき：欠片が3つ逃げる（決まった流れ。プレイヤーの失敗にしない：設計レビュー82 RR3） */
@@ -1913,6 +1934,7 @@ export class FieldScene extends Phaser.Scene {
         ],
       });
       bus.emit('toast', { text: `称号「${title}」を手に入れた`, kind: 'good' });
+      this.reconstructTalk(); // 再建の依頼（v0.4.5：設計レビュー84 SS1）
       void this.save(false);
     });
   }
@@ -1927,6 +1949,127 @@ export class FieldScene extends Phaser.Scene {
         '※真珠竜の姿・殻の板・柱をむしばむ技は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Middle Ear Cholesteatoma」、Medscape「Cholesteatoma」',
       ],
     });
+  }
+
+  // ---------------- 耳珠の丘（v0.4.5：設計レビュー84 SS2） ----------------
+
+  /** 小道の目印・軟骨の結晶・見晴らし台の箱 */
+  private setupHill(): void {
+    const e = ear();
+    this.add.image(HILL.path.tx * TILE + 8, HILL.path.ty * TILE + 8, 'hill_path').setDepth(HILL.path.ty * TILE + 2);
+    if (!e.flags.tragusCartilage) {
+      const x = HILL.crystal.tx * TILE + 8;
+      const y = HILL.crystal.ty * TILE + 12;
+      const img = this.add.image(x, y, 'tragus_crystal0').setOrigin(0.5, 0.9).setDepth(y);
+      const body = this.add.rectangle(x, y - 4, 12, 10);
+      this.physics.add.existing(body, true);
+      this.physics.add.collider(this.player, body);
+      this.physics.add.collider(this.enemies, body);
+      this.crystal = { hp: CRYSTAL.hp, img, body };
+    }
+    this.hillChestImg = this.add.image(HILL.chest.tx * TILE + 8, HILL.chest.ty * TILE + 8, e.flags.hillChest ? 'nook_chest1' : 'nook_chest0').setDepth(HILL.chest.ty * TILE + 8);
+  }
+
+  /** 軟骨の結晶を切り出す（切開線・鋭匙）。切り始めると守りの敵が出る。切り出せたら「耳珠の軟骨」を手に入れる */
+  private cutCrystal(spell: SpellId): void {
+    const cr = this.crystal;
+    if (!cr) return;
+    const e = ear();
+    if (!e.flags.hillAmbush) {
+      e.flags.hillAmbush = true;
+      bus.emit('toast', { text: '結晶を守る菌が集まってきた！', kind: 'warn' });
+      const at: [EnemyKind, number, number][] = [['hill_aeru', 5, 303], ['hill_staph', 15, 307]];
+      for (const [kind, tx, ty] of at.slice(0, CRYSTAL.ambushGroups)) {
+        this.spawnGroup(this.nextHillGi++, { kind, tx, ty, zone: -1 });
+        this.puff(tx * TILE + 8, ty * TILE + 8, 0xffffff);
+      }
+    }
+    cr.hp = carveCrystal(cr.hp, spell);
+    this.puff(cr.img.x + (Math.random() - 0.5) * 10, cr.img.y - 10, 0xe8f4ff);
+    const stage = crystalStage(cr.hp);
+    if (stage < 3) {
+      cr.img.setTexture(`tragus_crystal${stage}`);
+      return;
+    }
+    for (let i = 0; i < 5; i++) this.puff(cr.img.x + (Math.random() - 0.5) * 16, cr.img.y - Math.random() * 18, 0xe8f4ff);
+    cr.img.destroy();
+    cr.body.destroy();
+    this.crystal = null;
+    e.flags.tragusCartilage = true;
+    bus.emit('toast', { text: '耳珠の軟骨を切り出した！', kind: 'good' });
+    bus.emit('dialog', {
+      speaker: 'ヒビキ',
+      lines: ['耳珠の軟骨を手に入れた。これで上鼓室の壁を作り直せる。'],
+    });
+    void this.save(false);
+  }
+
+  /** 教授の再建の依頼（真珠竜を倒したあと。v0.4.4 で倒していたセーブでも、集落に来たときに1回） */
+  private reconstructTalk(): void {
+    const e = ear();
+    if (e.flags.reconstructTold) return;
+    e.flags.reconstructTold = true;
+    bus.emit('dialog', {
+      speaker: '教授',
+      lines: [
+        '真珠竜を鎮めたな。だが手術はまだ終わりではない。再建が要る。',
+        '耳小骨の橋と、上鼓室の壁を作り直そう。壁には耳珠の軟骨を使う。',
+        '集落の右上の小道から、耳珠の丘へ登れるようにしておいた。頂上の軟骨を切り出してきなさい。',
+      ],
+    });
+    void this.save(false);
+  }
+
+  /** 丘の行き来（小道・小さな穴）、見晴らし台の箱、初めての医学メモ */
+  private checkHill(): void {
+    const p = this.player;
+    if (!p.active) return;
+    const e = ear();
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    const go = (t: { tx: number; ty: number }, toast?: string) => {
+      this.teleport(t.tx, t.ty);
+      this.cameras.main.flash(200, 255, 240, 210);
+      if (toast) bus.emit('toast', { text: toast, kind: 'info' });
+    };
+    if (this.areaId === 'village' && e.flags.dragonDefeated && !e.flags.reconstructTold) this.reconstructTalk();
+    if (near(HILL.path, 10)) {
+      if (!e.flags.dragonDefeated) {
+        if (this.time.now > this.hillHintAt) {
+          this.hillHintAt = this.time.now + 4000;
+          bus.emit('toast', { text: '耳珠の丘への小道。今はまだ準備中（教授の許しが要る）', kind: 'info' });
+        }
+        return;
+      }
+      if (!e.flags.reconstructTold) this.reconstructTalk();
+      return go(HILL.baseArrive, '小道を登って、耳珠の丘へ');
+    }
+    if (p.y < 300 * TILE) return;
+    if (near(HILL.baseExit, 9)) return go(HILL.villageReturn);
+    if (near(HILL.hole, 10)) return go(HILL.viewArrive, '茂みの奥の穴をくぐって、見晴らし台へ');
+    if (near(HILL.viewExit, 9)) return go(HILL.holeReturn);
+    if (!e.flags.hillMemo && this.areaId === 'hill_base') {
+      e.flags.hillMemo = true;
+      this.time.delayedCall(500, () =>
+        bus.emit('dialog', {
+          speaker: '医学メモ',
+          lines: [
+            // 台帳 MED-AUR-01（等級A）
+            '外耳道の入口は、耳甲介（耳のくぼみ）のいちばん前の部分から始まります。耳珠は、その入口の前にあります。',
+            '※丘として登る形・場所は演出です。このゲームは医師の監修を受けていません。出典：StatPearls（外耳の章）、Osmosis、Elsevier',
+          ],
+        }),
+      );
+    }
+    if (!e.flags.hillChest && near(HILL.chest, 20)) {
+      e.flags.hillChest = true;
+      this.hillChestImg?.setTexture('nook_chest1');
+      e.money += 300;
+      const got = gainItem('i_onigiri', 3);
+      this.popNumber(HILL.chest.tx * TILE + 8, HILL.chest.ty * TILE - 6, '研究費+300', '#ffd76a');
+      bus.emit('toast', { text: `見晴らし台の箱を開けた！ 研究費300${got > 0 ? `・おにぎり×${got}` : ''}`, kind: 'good' });
+      bus.emit('hud');
+      void this.save(false);
+    }
   }
 
   /** 奥の上鼓室の行き来（骨のすき間・小さな穴）と、ご褒美の箱 */
@@ -3249,6 +3392,7 @@ export class FieldScene extends Phaser.Scene {
     this.checkCaveDoors();
     this.checkDreamObjects();
     this.checkTympObjects();
+    this.checkHill(); // 耳珠の丘（v0.4.5）
     const dProf = Phaser.Math.Distance.Between(p.x, p.y, this.professor.x, this.professor.y);
     if (dProf < 22 && !this.nearProfessor) {
       this.nearProfessor = true;
