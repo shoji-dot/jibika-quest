@@ -26,7 +26,7 @@ function reach(sx: number, sy: number, blocked = new Set<string>()): Set<string>
 
 describe('耳管の地図（TT2）', () => {
   it('行350〜399 は耳管（床が流れる・暗め）。v0.5.1 で地図は440行（下に上咽頭）', () => {
-    expect(MAP_H).toBe(440);
+    expect(MAP_H).toBeGreaterThanOrEqual(440); // v0.6.0 で 500行
     expect(regionAtRow(350).id).toBe('tube');
     expect(regionAtRow(399).canal).toBe(true);
     expect(darknessAtRow(375)).toBeCloseTo(0.35);

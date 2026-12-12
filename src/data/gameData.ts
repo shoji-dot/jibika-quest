@@ -70,7 +70,12 @@ export type EnemyKind =
   | 'et_mucus'
   // 上咽頭の番人（v0.5.1：設計レビュー87 TT5）
   | 'adenoid'
-  | 'adeno_lobe';
+  | 'adeno_lobe'
+  // 鼻腔（v0.6.0：設計レビュー94）
+  | 'pollen'
+  | 'mite'
+  | 'mite_s'
+  | 'rhino';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -233,6 +238,28 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'adeno_lobe', name: '張り出し', motif: 'アデノイドの、耳管の開口部の近くまで広がった部分（演出）',
     hp: ADENOID.lobeHp, atk: 10, def: ADENOID.lobeDef, evade: 0, speed: 0, wander: 0, sight: 0, exp: 0, group: 1, respawnSec: 0, money: 0,
     weak: { blade: 1, suction: 1 }, medicalIds: ['MED-NP-03'], size: 28, guard: 'lobe',
+  },
+  // 鼻腔の敵（v0.6.0：設計レビュー94 §3-4）。数値は仮（第3章の菌より少し強い。ハードル高めで良い：2026-12-12）。
+  // 姿・強さは演出。アレルゲン（花粉・ダニ）が近くにいると鼻甲介が腫れる（systems/nose.ts）
+  pollen: {
+    kind: 'pollen', name: '花粉のつぶ', motif: '花粉（アレルゲン）',
+    hp: 95, atk: 14, def: 3, evade: 0.1, speed: 40, wander: 34, sight: 90, exp: 45, group: 2, respawnSec: 30, money: 10, mat: { id: 'm_drop', chance: 0.2 },
+    weak: { blade: 1, suction: 1.2 }, medicalIds: ['MED-RHI-01', 'MED-RHI-02'], art: 48,
+  },
+  mite: {
+    kind: 'mite', name: 'ダニのかけら', motif: 'ダニ（アレルゲン）',
+    hp: 170, atk: 18, def: 6, evade: 0, speed: 32, wander: 16, sight: 80, exp: 55, group: 1, respawnSec: 30, money: 14, mat: { id: 'm_drop', chance: 0.25 },
+    weak: { blade: 1.1, suction: 1 }, medicalIds: ['MED-RHI-01', 'MED-RHI-02'], art: 48,
+  },
+  mite_s: {
+    kind: 'mite_s', name: 'ダニのかけら（小）', motif: 'ダニ（アレルゲン）。倒すと2つに分かれた小さい方',
+    hp: 55, atk: 12, def: 3, evade: 0.05, speed: 50, wander: 20, sight: 90, exp: 10, group: 1, respawnSec: 0, money: 3,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-RHI-02'], art: 32,
+  },
+  rhino: {
+    kind: 'rhino', name: 'ライノ', motif: 'ライノウイルス（かぜ）',
+    hp: 135, atk: 22, def: 5, evade: 0.05, speed: 70, wander: 22, sight: 120, exp: 60, group: 1, respawnSec: 25, money: 14, mat: { id: 'm_drop', chance: 0.2 },
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-RHI-03'], art: 48,
   },
   // 中ボス（鼓膜の門）。数値は systems/boss.ts の BULGE にまとめている（設計レビュー21）
   bulge: {

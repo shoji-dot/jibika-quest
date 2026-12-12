@@ -18,7 +18,7 @@ export interface Area {
   y1: number;
 }
 
-/** 上から順に、行0〜439をすきまなく区切る */
+/** 上から順に、行0〜499をすきまなく区切る */
 export const AREAS: Area[] = [
   { id: 'gate', name: '鼓膜の間', en: 'Tympanic membrane', y0: 0, y1: 9 },
   { id: 'canal3', name: '外耳道3（骨部の奥）', en: 'Bony part (deep)', y0: 10, y1: 49 },
@@ -50,6 +50,12 @@ export const AREAS: Area[] = [
   { id: 'np_ridge', name: '耳管隆起の尾根', en: 'Torus tubarius', y0: 400, y1: 409 },
   { id: 'np_plaza', name: '上咽頭の広場', en: 'Nasopharynx', y0: 410, y1: 429 },
   { id: 'np_recess', name: '陰のくぼみ', en: 'Shadow recess', y0: 430, y1: 439 },
+  // 鼻腔（v0.6.0：設計レビュー94）。上が前（鼻の穴）、下が後ろ（後鼻孔）
+  { id: 'nose_front', name: '鼻の入口', en: 'Nasal vestibule', y0: 440, y1: 445 },
+  { id: 'nose_inf', name: '鼻腔・前（下鼻甲介）', en: 'Inferior turbinate', y0: 446, y1: 461 },
+  { id: 'nose_mid', name: '鼻腔・中（中鼻甲介）', en: 'Middle turbinate', y0: 462, y1: 477 },
+  { id: 'nose_sup', name: '鼻腔・奥（上鼻甲介）', en: 'Superior turbinate', y0: 478, y1: 491 },
+  { id: 'nose_choana', name: '後鼻孔の前室', en: 'Choanae', y0: 492, y1: 499 },
 ];
 
 /** 行が属するエリア（範囲外は端のエリア） */

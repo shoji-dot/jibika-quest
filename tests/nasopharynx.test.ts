@@ -37,7 +37,7 @@ function reach(sx: number, sy: number): Set<string> {
 
 describe('上咽頭の地図（TT2）', () => {
   it('地図は440行。行400〜439 は上咽頭（床は流れない）', () => {
-    expect(MAP_H).toBe(440);
+    expect(MAP_H).toBeGreaterThanOrEqual(440); // v0.6.0 で 500行（下に鼻腔）
     expect(regionAtRow(400).id).toBe('nasopharynx');
     expect(regionAtRow(439).canal).toBe(false);
   });
@@ -80,7 +80,7 @@ describe('上咽頭の地図（TT2）', () => {
   });
 
   it('敵：尾根3組・くぼみ2組・広場は番人だけ。出現エリアの中', () => {
-    const np = m.spawns.filter((s) => s.ty >= 400);
+    const np = m.spawns.filter((s) => s.ty >= 400 && s.ty < 440);
     expect(np).toHaveLength(6);
     expect(np.filter((s) => s.kind === 'adenoid')).toHaveLength(1);
     for (const sp of np) {

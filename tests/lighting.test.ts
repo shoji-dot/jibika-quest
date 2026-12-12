@@ -30,7 +30,7 @@ describe('暗さ', () => {
   });
   it('範囲外でも値が出る', () => {
     expect(darknessAtRow(-5)).toBeCloseTo(0.85);
-    expect(darknessAtRow(500)).toBe(0.2); // v0.5.1：地図のいちばん下は上咽頭（v0.5.0 は耳管の0.35）
+    expect(darknessAtRow(500)).toBe(0.3); // v0.6.0：地図のいちばん下は鼻腔の奥（v0.5.1 は上咽頭の0.2）
     expect(darknessAtRow(320)).toBeCloseTo(0.05); // v0.4.5：耳珠の丘（外の光）
     expect(darknessAtRow(299)).toBe(0.3); // v0.3.1：地図のいちばん下は夢回廊（暗さ0.3。v0.2.10〜v0.3.0 は耳垢の洞窟の0.6）
     expect(darknessAtRow(170)).toBeCloseTo(0.6); // 耳垢の洞窟は変わらない

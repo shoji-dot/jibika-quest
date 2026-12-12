@@ -96,6 +96,8 @@ export class WorldPainter {
           this.paintTube(tx, ty, tile); // 耳管（v0.5.0）
         } else if (reg === 'nasopharynx' && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile); // 上咽頭（v0.5.1）
+        } else if (reg === 'nose' && tile !== T.VOID) {
+          this.paintNasopharynx(tx, ty, tile, [214, 142, 140], [150, 74, 82]); // 鼻腔（v0.6.0）：上咽頭より少し明るい粘膜（演出）
         } else if (tile === T.VOID) {
           this.rect(x0, y0, TILE, TILE, COLORS.void);
         } else if (WALKABLE.has(tile)) {
@@ -149,11 +151,11 @@ export class WorldPainter {
   }
 
   /** 上咽頭（v0.5.1：設計レビュー87 TT2）。湿った粘膜の色に、小さな粒のふくらみを散らす（色・粒は演出） */
-  private paintNasopharynx(tx: number, ty: number, tile: number): void {
+  private paintNasopharynx(tx: number, ty: number, tile: number, floorRgb: RGB = [204, 122, 128], wallRgb: RGB = [128, 58, 70]): void {
     const x0 = tx * TILE;
     const y0 = ty * TILE;
     if (WALKABLE.has(tile)) {
-      const base: RGB = [204, 122, 128];
+      const base: RGB = floorRgb;
       for (let y = 0; y < TILE; y++) {
         for (let x = 0; x < TILE; x++) {
           const n = this.r();
@@ -173,7 +175,7 @@ export class WorldPainter {
       }
       return;
     }
-    const base: RGB = [128, 58, 70];
+    const base: RGB = wallRgb;
     const below = this.walk(tx, ty + 1);
     const above = this.walk(tx, ty - 1);
     for (let y = 0; y < TILE; y++) {

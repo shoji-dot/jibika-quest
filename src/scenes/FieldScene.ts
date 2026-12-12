@@ -8,13 +8,15 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { DEEP, GATE_RETURN, HILL, NP, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { DEEP, GATE_RETURN, HILL, NOSE, NP, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { doorOpenSec, shouldYawn, TUBE_DOOR } from '../systems/eustachian';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
 import { BRIDGE_ORDER, bridgeChoices, canCloseFlap, CLEAR_REWARD, isRightPart } from '../systems/reconstruction';
 import { registerDeepAtticArt } from '../art/deepAtticArt';
 import { registerNasopharynxArt } from '../art/nasopharynxArt';
+import { registerNoseArt } from '../art/noseArt';
+import { ALLERGEN_KINDS, isSwollen, NOSE_FX, noseSideAt, noseTierAt, stepSwell } from '../systems/nose';
 import { ADENOID, adenoidBodyDamage, adenoidScale, blockAfterLobeBreak, blockAfterLobeHit, canSummonNp, CH3_CLEAR_REWARD, clogLevel, clogSpeedMul, stepBlock } from '../systems/adenoid';
 import { canSummonPearl, carvePlate, DRAGON, freshPlates, pillarStage, plateDamage, platesLeft } from '../systems/pearlDragon';
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
@@ -176,6 +178,7 @@ const DRAGON_GI0 = 9000; // 真珠竜が呼び出した子の組番号はここ�
 const HILL_GI0 = 9500; // 耳珠の丘の頂上の守りの敵（再出現しない。v0.4.5）
 const ADENO_GI0 = 9800; // 番人アデノイドの張り出し（9800・9801）と、呼び出した菌（9810から）。再出現しない（v0.5.1）
 const ADENO_SUMMON_GI0 = 9810;
+const NOSE_GI0 = 20000; // 鼻腔：ダニのかけらが分かれた小さい方（再出現しない。v0.6.0）
 const NP_SUMMON_KINDS: EnemyKind[] = ['np_pneumo', 'np_hflu', 'np_morax', 'np_staph'];
 /** 伝音の架け橋の台（v0.4.6）：橋のたもと（鼓索神経の上の行）の右 */
 const BRIDGE_PEDESTAL = { tx: TYMP.bridge[1] + 1, ty: TYMP.hallTop } as const;
@@ -296,6 +299,13 @@ export class FieldScene extends Phaser.Scene {
   private villagePipeImg: Phaser.GameObjects.Image | null = null;
   private atNpDesk = false;
   private atNpOutpost = false;
+  // 鼻腔（v0.6.0：設計レビュー94）
+  private turbSwells: { tier: number; side: 'L' | 'R'; level: number; zone: Phaser.GameObjects.Zone; g: Phaser.GameObjects.Graphics }[] = [];
+  private npGateImgs: Phaser.GameObjects.Image[] = [];
+  private noseRoadImg: Phaser.GameObjects.Image | null = null;
+  private nextNoseGi = NOSE_GI0;
+  private sneezeReadyAt = 0;
+  private springReadyAt = 0;
   private inputLen = 0;
   private nextHillGi = HILL_GI0;
   private wallHintAt = 0;
@@ -334,6 +344,7 @@ export class FieldScene extends Phaser.Scene {
     registerChapter2Art(this); // 第2章 鼓室の絵（v0.4.0）
     registerDeepAtticArt(this); // 奥の上鼓室・真珠竜の絵（v0.4.4）
     registerNasopharynxArt(this); // 上咽頭・番人アデノイドの絵（v0.5.1）
+    registerNoseArt(this); // 鼻腔の敵の絵（v0.6.0）
     registerHillArt(this); // 耳珠の丘の絵（v0.4.5）
     this.mapData = buildMap();
     store.dreamFloor = 0; // 夢の中で終わっていても、読み込んだら起きている
@@ -482,6 +493,7 @@ export class FieldScene extends Phaser.Scene {
     this.setupHill(); // 耳珠の丘：小道の目印・軟骨の結晶・見晴らし台の箱（v0.4.5）
     this.setupTube(); // 耳管の出口の扉（v0.5.0）
     this.setupNasopharynx(); // 上咽頭：箱・予告の門・詰所・耳の詰まりの演出（v0.5.1）
+    this.setupNose(); // 鼻腔：腫れる鼻甲介・涙の泉・赤い網・扉（v0.6.0）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
     this.zoneCands = SPAWN_ZONES.map((z) => zoneCandidates(this.mapData.tiles, z, isFloor, blocked));
@@ -669,6 +681,7 @@ export class FieldScene extends Phaser.Scene {
     this.updateLight();
     this.checkProximity();
     this.updateTube(dt); // 耳管（v0.5.0）
+    this.updateNose(dt); // 鼻腔：鼻甲介の腫れ（v0.6.0）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -724,7 +737,8 @@ export class FieldScene extends Phaser.Scene {
     const fighting = this.bossActive && !!this.boss?.active && this.inArena();
     // 画面（エリア）の境のそばでは流れを止める（立ち止まっても前の画面へ押し戻されないように。v0.4.3.2：レポート80 §4 案A）
     const atEdge = nearAreaEdge(this.player.y, TILE, AREA_EDGE_CALM_PX);
-    const flow = regionAtRow(Math.floor(this.player.y / TILE)).canal && !fighting && !atEdge ? CONVEYOR_SPEED : 0;
+    const here = regionAtRow(Math.floor(this.player.y / TILE));
+    const flow = here.canal && !fighting && !atEdge ? (here.flow ?? CONVEYOR_SPEED) : 0; // 鼻腔は弱め（v0.6.0）
     body.setVelocity(vx * speed, vy * speed + flow);
     this.updatePopTrail(this.game.loop.delta / 1000, moving); // 開業医の紙吹雪（v0.3.0）
 
@@ -2267,7 +2281,7 @@ export class FieldScene extends Phaser.Scene {
     const at = (t: { tx: number; ty: number }) => [t.tx * TILE + 8, t.ty * TILE + 8] as const;
     this.npChestImg = this.add.image(...at(NP.chest), e.flags.npChest ? 'nook_chest1' : 'nook_chest0').setDepth(NP.chest.ty * TILE + 8);
     // 予告の門（閉じている。脳神経外科の紺の扉と同じ絵を、行き先ごとの色で）
-    for (const g of NP.gates) this.add.image(...at(g), 'nsg_door').setTint(g.tint).setDepth(g.ty * TILE + 8);
+    for (const g of NP.gates) this.npGateImgs.push(this.add.image(...at(g), 'nsg_door').setTint(g.tint).setDepth(g.ty * TILE + 8));
     // 広場の入口（耳管の出口の側）をふさいでいく組織。ふさがりに合わせて濃くなる
     const pg = this.add.graphics().setDepth(NP.plazaTop * TILE + 40).setAlpha(0);
     const x0 = (NP.plazaDoor.tx - 0.5) * TILE;
@@ -2531,6 +2545,7 @@ export class FieldScene extends Phaser.Scene {
     bus.emit('questExp', { amount: CH3_CLEAR_REWARD.exp });
     this.showNpHub();
     this.villagePipeImg?.setVisible(true);
+    this.openNoseGate();
     bus.emit('dialog', {
       speaker: '教授（伝声管）',
       lines: [
@@ -2645,6 +2660,277 @@ export class FieldScene extends Phaser.Scene {
         bus.emit('shop', { kind: 'shop' });
       }
     } else if (!near(NP.outpost, 36)) this.atNpOutpost = false;
+  }
+
+  // ---------------- 鼻腔（v0.6.0：設計レビュー94 §3） ----------------
+
+  /** 腫れる鼻甲介・涙の泉・赤い網・閉じた扉・鼻の穴の明かり・集落の「鼻の入口への道」 */
+  private setupNose(): void {
+    const e = ear();
+    // 腫れる鼻甲介（段ごと・左右ごと）。通り道をふさぐ見えない壁と、腫れた粘膜の絵
+    NOSE.tiers.forEach((t, ti) => {
+      for (const sd of NOSE.sides) {
+        const row = swellRow(t);
+        const x0 = sd.pass[0] * TILE;
+        const w = (sd.pass[1] - sd.pass[0] + 1) * TILE;
+        const cy = row * TILE + 8;
+        const zone = this.add.zone(x0 + w / 2, cy, w, TILE - 2);
+        this.physics.add.existing(zone, true);
+        (zone.body as Phaser.Physics.Arcade.StaticBody).enable = false;
+        this.physics.add.collider(this.player, zone);
+        const g = this.add.graphics().setDepth(cy + 6).setAlpha(0);
+        // 腫れた粘膜：外側の壁（鼻甲介の側）から伸びるふくらみ
+        for (let k = 0; k < sd.pass[1] - sd.pass[0] + 1; k++) {
+          const x = x0 + k * TILE + 8;
+          g.fillStyle(0xb85060, 1).fillEllipse(x, cy + 2, TILE + 6, TILE + 2);
+          g.fillStyle(0xe88890, 1).fillEllipse(x - 1, cy, TILE - 2, TILE - 6);
+          g.fillStyle(0xffc8cc, 0.8).fillEllipse(x - 3, cy - 3, 5, 3);
+        }
+        this.turbSwells.push({ tier: ti, side: sd.id, level: 0, zone, g });
+      }
+    });
+    // 涙の泉（下鼻道の奥：鼻涙管の出口。MED-NOSE-02 の演出）
+    const inf = NOSE.tiers[0];
+    for (const sd of NOSE.sides) {
+      const x = sd.meatus * TILE + 8;
+      const y = (inf.y0 + 2) * TILE + 8;
+      const g = this.add.graphics().setDepth(y - 6);
+      g.fillStyle(0x3a8ad0, 0.9).fillEllipse(x, y, 14, 10);
+      g.fillStyle(0x9ad8ff, 0.9).fillEllipse(x - 1, y - 1, 9, 5);
+      g.fillStyle(0xffffff, 0.9).fillRect(x - 3, y - 3, 2, 1);
+    }
+    // 中鼻道・上鼻道の奥の閉じた扉（第5章で開く）
+    for (const t of [NOSE.tiers[1], NOSE.tiers[2]]) {
+      for (const sd of NOSE.sides) this.add.image(sd.meatus * TILE + 8, (t.y0 + 1) * TILE + 8, 'nsg_door').setTint(0xf0b8c8).setDepth((t.y0 + 1) * TILE + 8);
+    }
+    // 鼻中隔の前の赤い網（キーゼルバッハ部位：MED-NOSE-04。触れても何も起きない。静かに見せるだけ）
+    const net = this.add.graphics().setDepth(NOSE.redNet.y0 * TILE);
+    net.lineStyle(1, 0xd83040, 0.85);
+    const nx0 = NOSE.redNet.x[0] * TILE;
+    const nx1 = (NOSE.redNet.x[1] + 1) * TILE;
+    for (let y = NOSE.redNet.y0 * TILE + 3; y < (NOSE.redNet.y1 + 1) * TILE; y += 6) {
+      net.beginPath();
+      for (let x = nx0 + 2; x <= nx1 - 2; x += 4) {
+        const yy = y + ((x / 4) % 2 === 0 ? 0 : 3);
+        if (x === nx0 + 2) net.moveTo(x, yy);
+        else net.lineTo(x, yy);
+      }
+      net.strokePath();
+    }
+    // 鼻の穴の明かり（外の光）
+    for (const n of NOSE.nostrils) {
+      const g = this.add.graphics().setDepth(n.ty * TILE - 2);
+      g.fillStyle(0xfff4d0, 0.85).fillEllipse(n.tx * TILE + 8, (n.ty - 1) * TILE + 10, 30, 14);
+      g.fillStyle(0xffffff, 0.9).fillEllipse(n.tx * TILE + 8, (n.ty - 1) * TILE + 10, 16, 7);
+    }
+    // 集落の「鼻の入口への道」（鼻の穴から一度出たあと）
+    this.noseRoadImg = this.add
+      .image(NOSE.villageRoad.tx * TILE + 8, NOSE.villageRoad.ty * TILE + 4, 'np_pipe')
+      .setTint(0xffb8c8)
+      .setDepth(NOSE.villageRoad.ty * TILE + 8)
+      .setVisible(!!e.flags.noseExit);
+    if (e.flags.adenoidDefeated) this.openNoseGate();
+  }
+
+  /** 広場の前の門（後鼻孔）が開いた見た目にする */
+  private openNoseGate(): void {
+    const i = NP.gates.findIndex((g) => g.id === 'nose');
+    this.npGateImgs[i]?.setAlpha(0.35);
+  }
+
+  /** 鼻甲介の腫れ：その段・その側にアレルゲンが残っていると腫れ、いなくなると縮む */
+  private updateNose(dt: number): void {
+    if (!this.turbSwells.length) return;
+    const counts = new Map<string, number>();
+    for (const s of this.aliveEnemies()) {
+      const st = s.getData('st') as EnemyState;
+      if (!ALLERGEN_KINDS.has(st.def.kind)) continue;
+      const ti = noseTierAt(Math.floor(s.y / TILE), NOSE.tiers);
+      if (ti < 0) continue;
+      const k = `${ti}${noseSideAt(s.x, TILE)}`;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    const e = ear();
+    const p = this.player;
+    for (const w of this.turbSwells) {
+      const before = isSwollen(w.level);
+      w.level = stepSwell(w.level, dt, counts.get(`${w.tier}${w.side}`) ?? 0);
+      let solid = isSwollen(w.level);
+      const body = w.zone.body as Phaser.Physics.Arcade.StaticBody;
+      // 主人公が腫れる場所に重なっているときは、ふさがない（閉じ込めない）
+      if (solid && !body.enable) {
+        const pb = p.body as Body;
+        const zx = w.zone.x - w.zone.width / 2;
+        const zy = w.zone.y - w.zone.height / 2;
+        const over = pb.right > zx && pb.left < zx + w.zone.width && pb.bottom > zy && pb.top < zy + w.zone.height;
+        if (over) solid = false;
+      }
+      body.enable = solid;
+      w.g.setAlpha(Math.min(1, w.level * 1.4));
+      const here = this.areaId === `nose_${NOSE.tiers[w.tier].id}`;
+      // 初めて「腫れてふさがった鼻甲介」を見たとき（腫れたのが来る前でも）
+      if (solid && here && !e.flags.swellMemo) {
+        e.flags.swellMemo = true;
+        bus.emit('toast', { text: '鼻甲介が腫れて、道がふさがった！ 近くの花粉・ダニのかけらを倒そう', kind: 'warn' });
+        this.time.delayedCall(500, () => this.swellMemo());
+      }
+      if (!solid && before && here && !e.flags.shrinkHint) {
+        e.flags.shrinkHint = true;
+        bus.emit('toast', { text: '鼻甲介が縮んで、通れるようになった', kind: 'good' });
+      }
+    }
+  }
+
+  /** ダニのかけらが、小さな2つに分かれる */
+  private splitMite(x: number, y: number): void {
+    for (const dx of [-10, 10]) {
+      const gi = this.nextNoseGi++;
+      this.spawnGroup(gi, { kind: 'mite_s', tx: Math.floor((x + dx) / TILE), ty: Math.floor(y / TILE), zone: -1 }, 1);
+      const m = this.aliveEnemies().find((s) => (s.getData('st') as EnemyState).group === gi);
+      if (m) m.setPosition(x + dx, y);
+    }
+  }
+
+  /** 鼻腔の行き来（広場の前の門・後鼻孔・鼻の穴・集落の道）、涙の泉、初めての医学メモ */
+  private checkNose(): void {
+    const p = this.player;
+    if (!p.active || this.dead) return;
+    const e = ear();
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    const go = (t: { tx: number; ty: number }, toast?: string) => {
+      this.teleport(t.tx, t.ty);
+      this.cameras.main.flash(200, 250, 225, 225);
+      if (toast) bus.emit('toast', { text: toast, kind: 'info' });
+    };
+    // 広場の前の門（後鼻孔）：番人を倒したあと
+    if (this.areaId === 'np_plaza') {
+      if (this.askedAt === 'noseGate' && !near(NOSE.plazaGate, 28)) this.askedAt = null;
+      if (e.flags.adenoidDefeated && near(NOSE.plazaGate, 14)) {
+        this.ask('noseGate', '鼻の奥（後鼻孔）へ進む？ ── 第2部 鼻', ['はい', 'まだ'], (i) => {
+          if (i !== 0) return;
+          go(NOSE.arrive, '後鼻孔をくぐって、鼻の奥へ');
+          if (!e.flags.noseMemo) {
+            e.flags.noseMemo = true;
+            this.time.delayedCall(600, () => this.noseMemo());
+          }
+        });
+      }
+      return;
+    }
+    // 集落の「鼻の入口への道」
+    if (this.areaId === 'village') {
+      if (e.flags.noseExit && near(NOSE.villageRoad, 10)) go(NOSE.frontArrive, '鼻の入口への道を通って、鼻の穴から中へ');
+      return;
+    }
+    if (p.y < NOSE.top * TILE) return;
+    if (near(NOSE.back, 9)) return go(NOSE.plazaReturn, '上咽頭の広場へ戻った');
+    for (const n of NOSE.nostrils) {
+      if (!near(n, 9)) continue;
+      const first = !e.flags.noseExit;
+      e.flags.noseExit = true;
+      this.noseRoadImg?.setVisible(true);
+      go(NOSE.villageArrive, first ? '鼻の穴から外へ出たら……コンカの集落に着いた！（集落の右上に「鼻の入口への道」ができた）' : '鼻の穴から外へ。コンカの集落に着いた');
+      return;
+    }
+    // 涙の泉（下鼻道の奥）：HP・処置ポイントが回復する（セーブはしない）
+    for (const sd of NOSE.sides) {
+      const spring = { tx: sd.meatus, ty: NOSE.tiers[0].y0 + 2 };
+      if (near(spring, 20) && this.time.now >= this.springReadyAt) {
+        this.springReadyAt = this.time.now + NOSE_FX.springCooldownSec * 1000;
+        const d = derived();
+        if (e.hp < d.maxHp || e.sp < d.maxSp) {
+          e.hp = d.maxHp;
+          e.sp = d.maxSp;
+          this.puff(spring.tx * TILE + 8, spring.ty * TILE + 8, 0x9ad8ff);
+          bus.emit('toast', { text: '涙の泉で、ひと息ついた（HP・処置ポイントが回復）', kind: 'good' });
+          bus.emit('hud');
+        }
+      }
+    }
+    // 鼻甲介の段に初めて来たとき（MED-NOSE-02）
+    if (this.areaId.startsWith('nose_') && this.areaId !== 'nose_choana' && !e.flags.turbinateMemo) {
+      e.flags.turbinateMemo = true;
+      this.time.delayedCall(400, () => this.turbinateMemo());
+    }
+    // 赤い網（MED-NOSE-04）・副鼻腔の扉（MED-SIN-01〜03）の医学メモ
+    const red = TYMP_SIGNS.filter((v) => v.id.startsWith('nose_red'));
+    if (!e.flags.redNetMemo && red.some((v) => near(v, 22))) {
+      e.flags.redNetMemo = true;
+      this.time.delayedCall(300, () => this.redNetMemo());
+    }
+    const omc = TYMP_SIGNS.filter((v) => v.id.startsWith('nose_omc'));
+    if (!e.flags.sinusDoorMemo && omc.some((v) => near(v, 22))) {
+      e.flags.sinusDoorMemo = true;
+      this.time.delayedCall(300, () => this.sinusDoorMemo());
+    }
+  }
+
+  /** 鼻腔に初めて入ったとき（台帳 MED-NOSE-01） */
+  private noseMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '鼻腔は、前は外鼻孔、後ろは後鼻孔で上咽頭とつながっています。鼻中隔で左右2つに分かれています。',
+        '※地図の上を前（鼻の穴）、下を後ろ（後鼻孔）にしたのは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Nasal Cavity」',
+      ],
+    });
+  }
+
+  /** 鼻甲介の段（台帳 MED-NOSE-02） */
+  private turbinateMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '鼻腔の外側の壁には、上・中・下の3対の鼻甲介があります。それぞれの下に鼻道があり、副鼻腔などの出口が開きます。下鼻道には鼻涙管（涙の通り道）が開きます。',
+        '※本当の鼻甲介は上・中・下に重なっています。奥から順に並べたのと、「涙の泉」で回復するのは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Nasal Concha」「Nose Paranasal Sinuses」',
+      ],
+    });
+  }
+
+  /** 鼻甲介が初めて腫れたとき（台帳 MED-NOSE-03・MED-RHI-01・MED-RHI-02） */
+  private swellMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '鼻は吸った空気を温め、湿らせ、細かいちりを取り除きます。線毛は、とらえたちりを上咽頭の方へ運びます。鼻甲介は腫れたり縮んだりして空気の流れを調節し、アレルギーやかぜで腫れると鼻づまりになります。',
+        'アレルギー性鼻炎は、吸い込んだアレルゲン（花粉・ダニなど）に対する、IgE がかかわる反応です。くしゃみ・水っぽい鼻水・鼻づまり・かゆみが出ます。',
+        '※腫れる速さ・道がふさがる形・くしゃみで動けないのは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Nasal Cavity」「Nasal Concha」「Allergic Rhinitis」「Type I Hypersensitivity Reaction」',
+      ],
+    });
+  }
+
+  /** 赤い網（台帳 MED-NOSE-04） */
+  private redNetMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        'キーゼルバッハ部位：鼻中隔の前下部の、いくつかの動脈の枝が集まる所です。前からの鼻出血の約9割がここから起こります。粘膜が薄く、乾燥や刺激に弱い所です。',
+        '※赤い網の見た目は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Epistaxis」',
+      ],
+    });
+  }
+
+  /** 副鼻腔の扉（台帳 MED-SIN-01〜03） */
+  private sinusDoorMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '副鼻腔は、上顎洞・篩骨洞・前頭洞・蝶形骨洞の4対です。いちばん大きいのは上顎洞です。',
+        '中鼻道には前頭洞・前篩骨洞・上顎洞が、上鼻道には後篩骨洞が開きます。蝶形骨洞は上鼻甲介の上後方（蝶篩陥凹）に開きます。中鼻甲介の外側の、流れが集まる通り道を ostiomeatal complex と呼びます。',
+        '※扉は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Nose Paranasal Sinuses」「Nose Sinuses」「Nasal Cavity」、Radiopaedia「Ostiomeatal complex」',
+      ],
+    });
+  }
+
+  /** ライノを初めて倒したとき（台帳 MED-RHI-03） */
+  private rhinoMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '急性副鼻腔炎の原因でいちばん多いのはウイルス（ライノウイルスなど）です。細菌では、肺炎球菌・インフルエンザ菌・モラクセラが多いとされます。',
+        '※敵の姿・強さは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Acute Sinusitis」',
+      ],
+    });
   }
 
   /** 奥の上鼓室の行き来（骨のすき間・小さな穴）と、ご褒美の箱 */
@@ -3195,6 +3481,12 @@ export class FieldScene extends Phaser.Scene {
     if (st.def.midBoss) this.defeatDragon(s, st);
     // 番人アデノイド：第3章クリア（v0.5.1：設計レビュー87 TT5・TT7）
     if (st.def.guard === 'body') this.defeatAdenoid(st);
+    // ダニのかけらは、倒すと小さな2つに分かれる（v0.6.0。演出）
+    if (st.def.kind === 'mite') this.splitMite(s.x, s.y);
+    if (st.def.kind === 'rhino' && !ear().flags.rhinoMemo) {
+      ear().flags.rhinoMemo = true;
+      this.time.delayedCall(400, () => this.rhinoMemo());
+    }
     // 夢回廊：主の初回のご褒美・部屋の幻を全部倒したら階段（v0.3.1）
     if (st.def.dream) this.onDreamKill(st, s.x, s.y);
 
@@ -3245,6 +3537,13 @@ export class FieldScene extends Phaser.Scene {
       return;
     }
     this.hurtPlayer(contactDamage(st.def.atk * (st.enraged ? 1.3 : 1), derived().def));
+    // 花粉に当たると、くしゃみで少し動けない（v0.6.0：MED-RHI-01 の演出）
+    if (st.def.kind === 'pollen' && this.time.now >= this.sneezeReadyAt && !this.dead) {
+      this.sneezeReadyAt = this.time.now + NOSE_FX.sneezeCooldownSec * 1000;
+      this.slowUntil = this.time.now + NOSE_FX.sneezeSec * 1000;
+      this.slowMul = NOSE_FX.sneezeMul;
+      this.popNumber(this.player.x, this.player.y - 24, 'はっくしょん！', '#fff2a0');
+    }
   }
 
   /** 主人公がダメージを受ける（接触・圧の波で共通） */
@@ -4198,6 +4497,7 @@ export class FieldScene extends Phaser.Scene {
     this.checkTympObjects();
     this.checkHill(); // 耳珠の丘（v0.4.5）
     this.checkNasopharynx(); // 上咽頭（v0.5.1）
+    this.checkNose(); // 鼻腔（v0.6.0）
     const dProf = Phaser.Math.Distance.Between(p.x, p.y, this.professor.x, this.professor.y);
     if (dProf < 22 && !this.nearProfessor) {
       this.nearProfessor = true;

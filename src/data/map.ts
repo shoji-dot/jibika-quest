@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 440; // v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
+export const MAP_H = 500; // v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -40,6 +40,7 @@ export interface Region {
   y0: number; // タイル行（含む）
   y1: number;
   canal: boolean; // 外耳道内（床が外向きに流れる：MED-EAC-04）
+  flow?: number; // 床の流れの速さ px/秒（省略時は外耳道と同じ。v0.6.0：鼻腔は弱め）
 }
 
 export const REGIONS: Region[] = [
@@ -63,6 +64,8 @@ export const REGIONS: Region[] = [
   { id: 'tube', name: '耳管', en: 'Eustachian tube', y0: 350, y1: 399, canal: true },
   // v0.5.1：上咽頭（行400〜439）。耳管の出口から歩いて下りる。尾根・広場・陰のくぼみ（設計レビュー87 TT2）。位置関係は演出
   { id: 'nasopharynx', name: '上咽頭', en: 'Nasopharynx', y0: 400, y1: 439, canal: false },
+  // v0.6.0：鼻腔（行440〜499）。上が前（鼻の穴）、下が後ろ（後鼻孔）。床は上咽頭の向き（下）へ弱く流れる（線毛の演出：MED-NOSE-03。設計レビュー94）
+  { id: 'nose', name: '鼻腔', en: 'Nasal cavity', y0: 440, y1: 499, canal: true, flow: 9 },
 ];
 
 /** 鼓室の広間（v0.4.0）の形（タイル） */
@@ -184,6 +187,43 @@ export const NP = {
     { id: 'skull', tx: 15, ty: 410, tint: 0xffffff },
   ],
 } as const;
+/**
+ * 鼻腔（v0.6.0：設計レビュー94）。広場の前の門（後鼻孔）から入る（地図の上では一番下、行440〜499）。
+ * 上が前（鼻の穴）、下が後ろ（後鼻孔）。左右の鼻腔は鼻中隔（x9〜10）で分かれ、後鼻孔の前室でだけつながる（MED-NOSE-01）。
+ * 鼻甲介は本当は上・中・下に重なるが、上から見た地図では描けないので、奥から上・中・下の段として並べる（演出）。
+ */
+export const NOSE = {
+  top: 440,
+  frontBottom: 445, // 鼻の入口（行441〜445）
+  // 鼻甲介の段（y0〜y1）。段ごとに：外側の壁ぞいの盛り上がり（鼻甲介）・その外側の行き止まりの通り道（鼻道）・通り道の腫れる場所
+  tiers: [
+    { id: 'inf', name: '下鼻甲介', y0: 446, y1: 461 },
+    { id: 'mid', name: '中鼻甲介', y0: 462, y1: 477 },
+    { id: 'sup', name: '上鼻甲介', y0: 478, y1: 491 },
+  ],
+  sides: [
+    { id: 'L', x0: 1, x1: 8, meatus: 1, mound: [2, 3], pass: [4, 8] }, // 左の鼻腔（外側の壁は x0）
+    { id: 'R', x0: 11, x1: 18, meatus: 18, mound: [16, 17], pass: [11, 15] }, // 右の鼻腔（鏡写し）
+  ],
+  choanaTop: 492, // 後鼻孔（行492〜493。左 x4〜5、右 x14〜15。間は骨の仕切り）
+  choanaXs: [[4, 5], [14, 15]],
+  roomTop: 494, // 後鼻孔の前室（行494〜498）
+  arrive: { tx: 10, ty: 496 }, // 広場から来たときに立つ場所
+  back: { tx: 10, ty: 498 }, // 上咽頭の広場へ戻る
+  plazaReturn: { tx: 15, ty: 418 }, // 広場に戻ったときに立つ場所
+  plazaGate: { tx: 17, ty: 418 }, // 広場の前の門のそば（第3章クリアのあと、ここで「進む？」）
+  nostrils: [{ tx: 4, ty: 441 }, { tx: 15, ty: 441 }], // 鼻の穴：外（集落）へ
+  frontArrive: { tx: 4, ty: 444 }, // 集落から近道で来たときに立つ場所
+  villageRoad: { tx: 17, ty: 127 }, // 集落の「鼻の入口への道」（鼻の穴から一度出たあと）
+  villageArrive: { tx: 15, ty: 127 }, // 鼻の穴から出て集落に着く場所
+  redNet: { x: [9, 10], y0: 441, y1: 444 }, // 鼻中隔の前の赤い網（キーゼルバッハ部位：MED-NOSE-04）
+} as const;
+
+/** 鼻甲介の段の、通り道の腫れる場所（行）：段のいちばん前（上）から2行目 */
+export function swellRow(tier: { y0: number }): number {
+  return tier.y0 + 2;
+}
+
 /** 皮弁の扉：鼓室に入ったときに立つ場所と、外耳道へ戻る扉 */
 export const TYMP_ARRIVE = { tx: 10, ty: 244 } as const;
 export const TYMP_DOOR = { tx: 10, ty: 246 } as const;
@@ -214,6 +254,17 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   { id: 'np_gate_nose', tx: 16, ty: 418, text: '前の門：鼻の奥（後鼻孔）へ。この先は 第2部 鼻 ── 扉は固く閉じている' },
   { id: 'np_gate_throat', tx: 12, ty: 428, text: '下の門：中咽頭へ。この先は 第3部 咽喉 ── 扉は固く閉じている' },
   { id: 'np_gate_skull', tx: 13, ty: 411, text: '上の門：頭蓋底へ。この先は 脳神経外科の領域 ── 扉は固く閉じている' },
+  // 鼻腔（v0.6.0）
+  { id: 'nose_choana', tx: 12, ty: 495, text: '後鼻孔の前室。左右2つの後鼻孔から、鼻腔へ' },
+  { id: 'nose_back', tx: 7, ty: 497, text: 'この先、上咽頭の広場へ戻る' },
+  { id: 'nose_sup_L', tx: 1, ty: 480, text: '上鼻道の奥の扉：後ろの副鼻腔へ（第5章で開く）' },
+  { id: 'nose_sup_R', tx: 18, ty: 480, text: '上鼻道の奥の扉：後ろの副鼻腔へ（第5章で開く）' },
+  { id: 'nose_omc_L', tx: 1, ty: 464, text: '中鼻道の奥の扉：副鼻腔の共通の出口（第5章で開く）' },
+  { id: 'nose_omc_R', tx: 18, ty: 464, text: '中鼻道の奥の扉：副鼻腔の共通の出口（第5章で開く）' },
+  { id: 'nose_red_L', tx: 8, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
+  { id: 'nose_red_R', tx: 11, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
+  { id: 'nose_nostril_L', tx: 6, ty: 442, text: '鼻の穴。外の光が見える' },
+  { id: 'nose_nostril_R', tx: 13, ty: 442, text: '鼻の穴。外の光が見える' },
   { id: 'aditus', tx: 16, ty: 217, text: '後ろの上の奥に、乳突洞へ続く口（乳突洞口）。この先は第4章' },
   { id: 'tube', tx: 3, ty: 237, text: '耳管の口。上咽頭へ続く（第3章：準備中）' },
   { id: 'jugular', tx: 6, ty: 241, text: '鼓室の床。薄い骨の下には頸静脈球がある。気をつけて歩こう' },
@@ -279,6 +330,10 @@ export const SPAWN_ZONES: SpawnZone[] = [
   { id: 'np_ridge', label: '耳管隆起の尾根', stage: 'nasopharynx', top: 401, bottom: 408 },
   { id: 'np_recess', label: '陰のくぼみ', stage: 'nasopharynx', top: 432, bottom: 437 },
   { id: 'np_plaza', label: '上咽頭の広場', stage: 'nasopharynx', top: 411, bottom: 428 },
+  // 鼻腔（v0.6.0：設計レビュー94）。段ごと（下・中・上鼻甲介）
+  { id: 'nose_inf', label: '鼻腔・前（下鼻甲介）', stage: 'nose', top: 446, bottom: 461 },
+  { id: 'nose_mid', label: '鼻腔・中（中鼻甲介）', stage: 'nose', top: 462, bottom: 477 },
+  { id: 'nose_sup', label: '鼻腔・奥（上鼻甲介）', stage: 'nose', top: 478, bottom: 491 },
 ];
 
 /** 最奥の大耳垢の間（v0.2.11：設計レビュー46 V4）の行の範囲と、主の位置（タイル） */
@@ -517,6 +572,17 @@ export function buildMap(seed = 20261123): MapData {
   np(3, 4, 409, NP.plazaTop); // 広場へ（左上の入口）
   np(2, 17, NP.plazaTop + 1, NP.plazaBottom - 1); // 広場
   np(6, 13, NP.recessTop + 2, NP.recessBottom - 2); // 陰のくぼみ
+  // 鼻腔（v0.6.0：設計レビュー94 §3-2）。床は湿った粘膜（皮膚の床。絵は world.ts で鼻腔として描く）
+  for (const sd of NOSE.sides) np(sd.x0, sd.x1, NOSE.top + 1, NOSE.choanaTop - 1); // 左右の鼻腔（間の x9〜10 は鼻中隔の壁）
+  for (const t of NOSE.tiers) {
+    for (const sd of NOSE.sides) {
+      // 鼻甲介の盛り上がり（通れない）と、鼻道の行き止まり（前の端をふさぐ）
+      for (let y = t.y0 + 1; y <= t.y1 - 3; y++) for (const x of sd.mound) tiles[y][x] = T.VOID;
+      tiles[t.y0 + 1][sd.meatus] = T.VOID;
+    }
+  }
+  for (const [a, b] of NOSE.choanaXs) np(a, b, NOSE.choanaTop, NOSE.choanaTop + 1); // 後鼻孔（左右2つ）
+  np(1, 18, NOSE.roomTop, MAP_H - 2); // 後鼻孔の前室
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -533,7 +599,7 @@ export function buildMap(seed = 20261123): MapData {
       }
       if (near) {
         const r = regionAtRow(y).id;
-        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' ? T.SKIN_WALL : T.BONE_WALL]);
+        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' ? T.SKIN_WALL : T.BONE_WALL]);
       }
     }
   }
@@ -624,6 +690,19 @@ export function buildMap(seed = 20261123): MapData {
     { kind: 'np_staph', tx: 8, ty: 434, zone: 19 },
     { kind: 'np_morax', tx: 12, ty: 434, zone: 19 },
     { kind: 'adenoid', tx: NP.guard.tx, ty: NP.guard.ty, zone: 20 },
+    // 鼻腔（v0.6.0：設計レビュー94 §3-4）：段ごと・左右ごとにアレルゲン1組と、ウイルスか菌1組
+    { kind: 'pollen', tx: 6, ty: 486, zone: 23 },
+    { kind: 'rhino', tx: 5, ty: 482, zone: 23 },
+    { kind: 'mite', tx: 13, ty: 486, zone: 23 },
+    { kind: 'np_pneumo', tx: 14, ty: 482, zone: 23 },
+    { kind: 'mite', tx: 6, ty: 470, zone: 22 },
+    { kind: 'np_hflu', tx: 5, ty: 466, zone: 22 },
+    { kind: 'pollen', tx: 13, ty: 470, zone: 22 },
+    { kind: 'rhino', tx: 14, ty: 466, zone: 22 },
+    { kind: 'pollen', tx: 6, ty: 454, zone: 21 },
+    { kind: 'np_morax', tx: 5, ty: 450, zone: 21 },
+    { kind: 'mite', tx: 13, ty: 454, zone: 21 },
+    { kind: 'rhino', tx: 14, ty: 450, zone: 21 },
   ];
 
   return {
