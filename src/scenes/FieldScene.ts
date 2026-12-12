@@ -4287,7 +4287,15 @@ export class FieldScene extends Phaser.Scene {
     if (sg && sg.id !== this.tympSignNear) {
       this.tympSignNear = sg.id;
       // 耳管の口：第2章クリアのあとは「第3章で開く」（v0.4.6）
-      const text = sg.id === 'tube' && e.flags.tubeOpen ? '耳管の口。上咽頭へ続く（入れる）' : sg.id === 'tube' && e.flags.chapter2Clear ? '耳管の口。上咽頭へ続く（第3章で開く）' : sg.text;
+      // 広場の前の門：番人を倒したあとは開いている（v0.6.0.1）
+      const text =
+        sg.id === 'tube' && e.flags.tubeOpen
+          ? '耳管の口。上咽頭へ続く（入れる）'
+          : sg.id === 'tube' && e.flags.chapter2Clear
+            ? '耳管の口。上咽頭へ続く（第3章で開く）'
+            : sg.id === 'np_gate_nose' && e.flags.adenoidDefeated
+              ? '前の門：鼻の奥（後鼻孔）へ。この先は 第2部 鼻 ── 扉は開いている'
+              : sg.text;
       bus.emit('toast', { text, kind: sg.id === 'tegmen' ? 'warn' : 'info' });
     } else if (!sg) this.tympSignNear = null;
   }
