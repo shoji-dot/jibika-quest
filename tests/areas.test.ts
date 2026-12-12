@@ -64,7 +64,7 @@ describe('画面（エリア）の区切り', () => {
 
   it('範囲外の行は端のエリア', () => {
     expect(areaAtRow(-3).id).toBe('gate');
-    expect(areaAtRow(999).id).toBe('tube_exit');
+    expect(areaAtRow(999).id).toBe('np_recess'); // v0.5.1：地図のいちばん下は上咽頭の陰のくぼみ
   });
 
   it('カメラの縦の範囲：画面より低いエリアは真ん中に置く', () => {

@@ -8,12 +8,14 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { DEEP, GATE_RETURN, HILL, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { DEEP, GATE_RETURN, HILL, NP, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { doorOpenSec, shouldYawn, TUBE_DOOR } from '../systems/eustachian';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
 import { BRIDGE_ORDER, bridgeChoices, canCloseFlap, CLEAR_REWARD, isRightPart } from '../systems/reconstruction';
 import { registerDeepAtticArt } from '../art/deepAtticArt';
+import { registerNasopharynxArt } from '../art/nasopharynxArt';
+import { ADENOID, adenoidBodyDamage, adenoidScale, blockAfterLobeBreak, blockAfterLobeHit, canSummonNp, CH3_CLEAR_REWARD, clogLevel, clogSpeedMul, stepBlock } from '../systems/adenoid';
 import { canSummonPearl, carvePlate, DRAGON, freshPlates, pillarStage, plateDamage, platesLeft } from '../systems/pearlDragon';
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
 import { artLayout, BEHIND_HERO, ENEMY_BODY, groupOffset, petLayout } from '../systems/enemyArt';
@@ -97,7 +99,7 @@ function newDragonAi(): DragonAi {
 
 /** 大きな敵（ボス・洞窟の主・幻の主・真珠竜）：押し戻されない・引き寄せられない・仲間にならない */
 function isBigDef(d: EnemyDef | undefined): boolean {
-  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss);
+  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard); // 番人アデノイドと張り出し（v0.5.1）
 }
 
 /** 出している仲間（設計レビュー41） */
@@ -172,6 +174,9 @@ const MARUTO_ID = 'i_maruto'; // 丸刀（第2章の鍵になる道具：v0.4.0�
 const DREAM_GI0 = 3000; // 夢回廊の幻の組番号はここから（再出現しない。v0.3.1）
 const DRAGON_GI0 = 9000; // 真珠竜が呼び出した子の組番号はここから（再出現しない。v0.4.4。夢回廊の幻には数えない）
 const HILL_GI0 = 9500; // 耳珠の丘の頂上の守りの敵（再出現しない。v0.4.5）
+const ADENO_GI0 = 9800; // 番人アデノイドの張り出し（9800・9801）と、呼び出した菌（9810から）。再出現しない（v0.5.1）
+const ADENO_SUMMON_GI0 = 9810;
+const NP_SUMMON_KINDS: EnemyKind[] = ['np_pneumo', 'np_hflu', 'np_morax', 'np_staph'];
 /** 伝音の架け橋の台（v0.4.6）：橋のたもと（鼓索神経の上の行）の右 */
 const BRIDGE_PEDESTAL = { tx: TYMP.bridge[1] + 1, ty: TYMP.hallTop } as const;
 const DREAM_REGION_Y0 = REGIONS.find((r) => r.id === 'dream')!.y0;
@@ -281,6 +286,16 @@ export class FieldScene extends Phaser.Scene {
   // 耳管（v0.5.0：設計レビュー87 TT2・TT3）
   private tubeDoor: { img: Phaser.GameObjects.Graphics; body: Phaser.GameObjects.Rectangle; openUntil: number } | null = null;
   private tubeIdle = 0;
+  // 上咽頭・番人アデノイド（v0.5.1：設計レビュー87 TT5・TT7）
+  private adeno = { block: 0, pulseCd: 0, summonCd: 0, windup: 0, regrow: [-1, -1] as number[], pulseG: null as Phaser.GameObjects.Graphics | null };
+  private nextAdenoGi = ADENO_SUMMON_GI0;
+  private clogFx: Phaser.GameObjects.Graphics | null = null; // 耳の詰まり：画面の端がにじむ（演出）
+  private plazaPlug: Phaser.GameObjects.Graphics | null = null; // 広場の入口（耳管の出口の側）をふさいでいく組織（演出）
+  private npChestImg: Phaser.GameObjects.Image | null = null;
+  private npHub: Phaser.GameObjects.GameObject[] = [];
+  private villagePipeImg: Phaser.GameObjects.Image | null = null;
+  private atNpDesk = false;
+  private atNpOutpost = false;
   private inputLen = 0;
   private nextHillGi = HILL_GI0;
   private wallHintAt = 0;
@@ -318,6 +333,7 @@ export class FieldScene extends Phaser.Scene {
     registerDreamArt(this, [...DREAM_KINDS, ...DREAM_KINDS.map((k) => `${k}_f1`), 'plug0']); // 幻の絵（紫の濃淡）も作る。2コマ目も（v0.4.1）
     registerChapter2Art(this); // 第2章 鼓室の絵（v0.4.0）
     registerDeepAtticArt(this); // 奥の上鼓室・真珠竜の絵（v0.4.4）
+    registerNasopharynxArt(this); // 上咽頭・番人アデノイドの絵（v0.5.1）
     registerHillArt(this); // 耳珠の丘の絵（v0.4.5）
     this.mapData = buildMap();
     store.dreamFloor = 0; // 夢の中で終わっていても、読み込んだら起きている
@@ -465,12 +481,15 @@ export class FieldScene extends Phaser.Scene {
     this.setupDeepAttic(); // 奥の上鼓室：白いはがれ・ご褒美の箱（v0.4.4）
     this.setupHill(); // 耳珠の丘：小道の目印・軟骨の結晶・見晴らし台の箱（v0.4.5）
     this.setupTube(); // 耳管の出口の扉（v0.5.0）
+    this.setupNasopharynx(); // 上咽頭：箱・予告の門・詰所・耳の詰まりの演出（v0.5.1）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
     this.zoneCands = SPAWN_ZONES.map((z) => zoneCandidates(this.mapData.tiles, z, isFloor, blocked));
     this.mapData.spawns.forEach((sp, gi) => {
       // 真珠竜は一度倒すと戻らない（欠片が散らばった：設計レビュー82 RR3）
       if (ENEMIES[sp.kind].midBoss && ear().flags.pearlScattered) return;
+      // 番人アデノイドも一度倒すと戻らない（v0.5.1）
+      if (ENEMIES[sp.kind].guard === 'body' && ear().flags.adenoidDefeated) return;
       this.groupSpawn.set(gi, sp);
       this.spawnGroup(gi, sp);
     });
@@ -484,7 +503,7 @@ export class FieldScene extends Phaser.Scene {
       (_p, en) => this.onTouchEnemy(en as Sprite),
       (_p, en) => {
         const d = ((en as Sprite).getData('st') as EnemyState | undefined)?.def;
-        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss); // 真珠竜も通り抜けられない（v0.4.4）
+        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard); // 真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
       },
     );
 
@@ -894,6 +913,16 @@ export class FieldScene extends Phaser.Scene {
         bus.emit('toast', { text: '殻が硬くて効きにくい。吸引の杖なら削れる！', kind: 'warn' });
       }
     }
+    if (st.def.guard === 'body') {
+      // 番人アデノイド：ふさがりが強い間は硬い（v0.5.1：設計レビュー87 TT5）
+      const before = amount;
+      amount = adenoidBodyDamage(amount, this.adeno.block);
+      if (amount < before && !ear().flags.adenoidHardHint) {
+        ear().flags.adenoidHardHint = true;
+        bus.emit('toast', { text: 'ふさがりが強くて本体が硬い。左右の張り出しを攻撃して、ふさがりを減らそう！', kind: 'warn' });
+      }
+    }
+    if (st.def.guard === 'lobe') this.adeno.block = blockAfterLobeHit(this.adeno.block, amount);
     st.hp -= amount;
     // ボスは数字を当たった場所（主人公に近い縁）に出す
     const nx = isBoss ? (s.x + this.player.x) / 2 : s.x;
@@ -2230,6 +2259,394 @@ export class FieldScene extends Phaser.Scene {
     } else this.tubeIdle = 0;
   }
 
+  // ---------------- 上咽頭（v0.5.1：設計レビュー87 TT2・TT5〜TT7） ----------------
+
+  /** 陰のくぼみの箱・予告の門・詰所（番人を倒したあと）・集落の伝声管・耳の詰まりの演出 */
+  private setupNasopharynx(): void {
+    const e = ear();
+    const at = (t: { tx: number; ty: number }) => [t.tx * TILE + 8, t.ty * TILE + 8] as const;
+    this.npChestImg = this.add.image(...at(NP.chest), e.flags.npChest ? 'nook_chest1' : 'nook_chest0').setDepth(NP.chest.ty * TILE + 8);
+    // 予告の門（閉じている。脳神経外科の紺の扉と同じ絵を、行き先ごとの色で）
+    for (const g of NP.gates) this.add.image(...at(g), 'nsg_door').setTint(g.tint).setDepth(g.ty * TILE + 8);
+    // 広場の入口（耳管の出口の側）をふさいでいく組織。ふさがりに合わせて濃くなる
+    const pg = this.add.graphics().setDepth(NP.plazaTop * TILE + 40).setAlpha(0);
+    const x0 = (NP.plazaDoor.tx - 0.5) * TILE;
+    const y0 = (NP.plazaDoor.ty - 1) * TILE;
+    pg.fillStyle(0xb85868, 1).fillEllipse(x0 + TILE, y0 + TILE * 1.4, TILE * 2.6, TILE * 1.8);
+    pg.fillStyle(0xe8949a, 1).fillEllipse(x0 + TILE * 0.8, y0 + TILE * 1.2, TILE * 1.4, TILE * 0.9);
+    this.plazaPlug = pg;
+    // 耳の詰まり：画面の端がにじむ（画面に固定。演出）。画面の大きさが変わったら描き直す（drawClogFx）
+    this.clogFx = this.add.graphics().setScrollFactor(0).setDepth(9500).setAlpha(0);
+    this.drawClogFx();
+    // 集落の伝声管（第3章クリアのあと）
+    this.villagePipeImg = this.add.image(NP.villagePipe.tx * TILE + 8, NP.villagePipe.ty * TILE + 4, 'np_pipe').setDepth(NP.villagePipe.ty * TILE + 8).setVisible(!!e.flags.chapter3Clear);
+    if (e.flags.adenoidDefeated) this.showNpHub();
+  }
+
+  private clogFxSize = '';
+  /** 耳の詰まりの、画面の端のにじみを描く（画面の大きさに合わせる） */
+  private drawClogFx(): void {
+    const g = this.clogFx;
+    if (!g) return;
+    const cam = this.cameras.main;
+    const key = `${cam.width}x${cam.height}x${cam.zoom}`;
+    if (key === this.clogFxSize) return;
+    this.clogFxSize = key;
+    g.clear();
+    // 画面に固定した物にもカメラの拡大がかかる（画面の真ん中を中心に）。見えている範囲に合わせて描く
+    const w = cam.width / cam.zoom;
+    const h = cam.height / cam.zoom;
+    const x0 = (cam.width - w) / 2;
+    const y0 = (cam.height - h) / 2;
+    for (let i = 0; i < 10; i++) {
+      const k = (10 - i) / 10;
+      g.fillStyle(0x50101e, 0.09 * k);
+      const m = i * Math.min(w, h) * 0.018;
+      g.fillRect(x0, y0, w, m + 2);
+      g.fillRect(x0, y0 + h - m - 2, w, m + 2);
+      g.fillRect(x0, y0, m + 2, h);
+      g.fillRect(x0 + w - m - 2, y0, m + 2, h);
+    }
+  }
+
+  /** 詰所（拠点）：セーブの机・医療材料室の出張所・集落へ戻る伝声管 */
+  private showNpHub(): void {
+    if (this.npHub.length) return;
+    const at = (t: { tx: number; ty: number }) => [t.tx * TILE + 8, t.ty * TILE + 8] as const;
+    this.npHub.push(this.add.image(...at(NP.desk), 'desk').setDepth(NP.desk.ty * TILE + 8));
+    this.npHub.push(this.add.image(NP.outpost.tx * TILE + 8, NP.outpost.ty * TILE + 2, 'np_outpost').setDepth(NP.outpost.ty * TILE + 8));
+    this.npHub.push(this.add.image(NP.pipe.tx * TILE + 8, NP.pipe.ty * TILE + 4, 'np_pipe').setDepth(NP.pipe.ty * TILE + 8));
+  }
+
+  /** 生きている番人アデノイド */
+  private adenoidSprite(): Sprite | null {
+    return this.aliveEnemies().find((s) => (s.getData('st') as EnemyState).def.guard === 'body') ?? null;
+  }
+
+  private lobeSprite(i: number): Sprite | null {
+    return this.aliveEnemies().find((s) => (s.getData('st') as EnemyState).group === ADENO_GI0 + i) ?? null;
+  }
+
+  private lobesAlive(): number {
+    return [0, 1].filter((i) => this.lobeSprite(i)).length;
+  }
+
+  /** 番人が出るたびに：ふさがり・動き・張り出しを最初から（主人公が倒れて戻ったときも） */
+  private resetAdenoid(s: Sprite): void {
+    this.adeno.block = ADENOID.blockStart;
+    this.adeno.pulseCd = ADENOID.pulseEvery;
+    this.adeno.summonCd = ADENOID.summonEvery * 0.5;
+    this.adeno.windup = 0;
+    this.adeno.regrow = [-1, -1];
+    this.adeno.pulseG?.destroy();
+    this.adeno.pulseG = null;
+    s.setScale(adenoidScale(this.adeno.block));
+    for (const i of [0, 1]) {
+      this.lobeSprite(i)?.destroy();
+      this.spawnLobe(s, i);
+    }
+    this.clearClog();
+  }
+
+  /** 張り出しを出す（i=0：左、1：右） */
+  private spawnLobe(s: Sprite, i: number): void {
+    const x = s.x + (i === 0 ? -1 : 1) * ADENOID.lobeOffset;
+    const y = s.y + 10;
+    this.spawnGroup(ADENO_GI0 + i, { kind: 'adeno_lobe', tx: Math.floor(x / TILE), ty: Math.floor(y / TILE), zone: -1 }, 1);
+    const l = this.lobeSprite(i);
+    if (l) {
+      l.setPosition(x, y);
+      l.setFlipX(i === 1);
+    }
+  }
+
+  /** 張り出しが崩れた：ふさがりが大きく減る。しばらくすると、また張り出す */
+  private breakLobe(s: Sprite, st: EnemyState): void {
+    const i = st.group - ADENO_GI0;
+    for (let k = 0; k < 3; k++) this.puff(s.x + (Math.random() - 0.5) * 16, s.y + (Math.random() - 0.5) * 12, 0xf0b0b8);
+    this.tweens.killTweensOf(s);
+    s.disableBody(true, true);
+    s.destroy();
+    this.adeno.block = blockAfterLobeBreak(this.adeno.block);
+    if (i === 0 || i === 1) this.adeno.regrow[i] = ADENOID.lobeRegrowSec;
+    this.popNumber(s.x, s.y - 18, 'ふさがりが減った！', '#bfffd0');
+    this.cameras.main.shake(100, 0.003);
+    if (!ear().flags.lobeHint) {
+      ear().flags.lobeHint = true;
+      bus.emit('toast', { text: '張り出しが崩れて、ふさがりが減った！ しばらくすると、また張り出す', kind: 'good' });
+    }
+    bus.emit('hud');
+  }
+
+  /** 番人の動き：ふさがりがたまる・張り出しが戻る・ふくらむ波・菌を呼ぶ・耳の詰まり */
+  private updateAdenoid(s: Sprite, dt: number): void {
+    const a = this.adeno;
+    if (this.dead || this.areaId !== 'np_plaza') {
+      this.clogFx?.setAlpha(0);
+      return;
+    }
+    const e = ear();
+    if (!e.flags.adenoidSeen) {
+      e.flags.adenoidSeen = true;
+      bus.emit('toast', { text: '天井から垂れ下がる大きな塊……上咽頭の番人だ！', kind: 'warn' });
+      this.time.delayedCall(600, () => this.adenoidMemo());
+    }
+    a.block = stepBlock(a.block, dt, this.lobesAlive());
+    s.setScale(adenoidScale(a.block));
+    this.plazaPlug?.setAlpha(Math.min(1, a.block / 100));
+    // 崩した張り出しが、また張り出す
+    for (const i of [0, 1]) {
+      if (a.regrow[i] < 0) continue;
+      a.regrow[i] -= dt;
+      if (a.regrow[i] <= 0) {
+        a.regrow[i] = -1;
+        this.spawnLobe(s, i);
+        const l = this.lobeSprite(i);
+        if (l) this.puff(l.x, l.y, 0xf0b0b8);
+        bus.emit('toast', { text: '張り出しが、また広がってきた', kind: 'warn' });
+      }
+    }
+    // ふくらむ波：前触れ（口を開いて赤く光る・輪が見える）→ まわりに当たる
+    if (a.windup > 0) {
+      a.windup -= dt;
+      if (a.windup <= 0) this.adenoidPulse(s);
+    } else {
+      a.pulseCd -= dt;
+      if (a.pulseCd <= 0) {
+        a.pulseCd = ADENOID.pulseEvery;
+        a.windup = ADENOID.pulseWindup;
+        s.setTexture('adenoid_f1').setTint(0xff9090);
+        a.pulseG?.destroy();
+        const g = this.add.graphics().setDepth(2);
+        g.fillStyle(0xff6070, 0.16).fillCircle(s.x, s.y + 8, ADENOID.pulseRadius);
+        g.lineStyle(2, 0xff8090, 0.7).strokeCircle(s.x, s.y + 8, ADENOID.pulseRadius);
+        a.pulseG = g;
+      }
+    }
+    a.summonCd -= dt;
+    if (a.summonCd <= 0) {
+      a.summonCd = ADENOID.summonEvery;
+      this.adenoidSummon();
+    }
+    // 耳の詰まり（耳管の出口がふさがる：台帳 MED-NP-04・MED-ET-03 の演出）
+    const lvl = clogLevel(a.block);
+    if (lvl > 0) this.drawClogFx();
+    this.clogFx?.setAlpha(lvl);
+    if (lvl > 0) {
+      this.slowUntil = Math.max(this.slowUntil, this.time.now + 150);
+      this.slowMul = clogSpeedMul(a.block);
+      if (!e.flags.clogHint) {
+        e.flags.clogHint = true;
+        bus.emit('toast', { text: '耳管の出口がふさがれて、耳が詰まってきた……（動きが遅い）。張り出しを攻撃しよう', kind: 'warn' });
+        this.time.delayedCall(500, () => this.clogMemo());
+      }
+    }
+  }
+
+  /** ふくらむ波が当たる */
+  private adenoidPulse(s: Sprite): void {
+    const a = this.adeno;
+    s.setTexture('adenoid').clearTint();
+    if (a.pulseG) {
+      const g = a.pulseG;
+      a.pulseG = null;
+      this.tweens.add({ targets: g, alpha: 0, duration: 260, onComplete: () => g.destroy() });
+    }
+    this.cameras.main.shake(140, 0.004);
+    this.puff(s.x, s.y + 16, 0xf0b0b8);
+    const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, s.x, s.y + 8);
+    if (d <= ADENOID.pulseRadius && this.invuln <= 0 && !this.dead) {
+      this.hurtPlayer(contactDamage(ADENOID.pulseAtk, derived().res));
+      if (!ear().flags.pulseHint) {
+        ear().flags.pulseHint = true;
+        bus.emit('toast', { text: '番人がふくらむ前は、赤い輪が出る。輪の外へ離れよう', kind: 'warn' });
+      }
+    }
+  }
+
+  /** 上咽頭の菌を呼ぶ（広場の下の方、主人公から離れた所に） */
+  private adenoidSummon(): void {
+    let n = 0;
+    for (let i = 0; i < 30 && n < ADENOID.summonCount; i++) {
+      if (!canSummonNp(this.adenoidSummonsAlive())) return;
+      const tx = 3 + Math.floor(Math.random() * 14);
+      const ty = NP.plazaTop + 8 + Math.floor(Math.random() * 10);
+      if (!WALKABLE.has(this.mapData.tiles[ty]?.[tx] ?? -1)) continue;
+      const x = tx * TILE + 8;
+      const y = ty * TILE + 8;
+      if (Math.hypot(x - this.player.x, y - this.player.y) < 56) continue;
+      const kind = NP_SUMMON_KINDS[Math.floor(Math.random() * NP_SUMMON_KINDS.length)];
+      this.spawnGroup(this.nextAdenoGi++, { kind, tx, ty, zone: -1 }, 1);
+      this.puff(x, y, 0xffc8d8);
+      n++;
+    }
+  }
+
+  private adenoidSummonsAlive(): number {
+    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).group >= ADENO_SUMMON_GI0).length;
+  }
+
+  /** 耳の詰まりの演出を消す */
+  private clearClog(): void {
+    this.clogFx?.setAlpha(0);
+    this.plazaPlug?.setAlpha(0);
+    this.adeno.pulseG?.destroy();
+    this.adeno.pulseG = null;
+  }
+
+  /** 番人を倒したとき：張り出し・呼んだ菌を消し、耳管の出口と鼻の奥が開く → 第3章クリア */
+  private defeatAdenoid(st: EnemyState): void {
+    for (const c of this.aliveEnemies()) {
+      if ((c.getData('st') as EnemyState).group >= ADENO_GI0) {
+        this.tweens.killTweensOf(c);
+        this.puff(c.x, c.y, 0xffffff);
+        c.destroy();
+      }
+    }
+    this.clearClog();
+    this.groupSpawn.delete(st.group);
+    this.groupsDead.delete(st.group);
+    const e = ear();
+    e.flags.adenoidDefeated = true;
+    this.cameras.main.shake(300, 0.006);
+    this.time.delayedCall(900, () => {
+      bus.emit('dialog', { speaker: 'ヒビキ', lines: ['番人が小さくなって、天井の奥へ引っ込んだ。耳管の出口と、鼻の奥が開いた！', '耳の詰まりも、すっと抜けた。'] });
+      if (!e.flags.clogMemo) {
+        e.flags.clogMemo = true;
+        this.clogMemo();
+      }
+      this.clearChapter3();
+    });
+  }
+
+  /** 第3章クリア：称号・ご褒美、教授の話（耳管の不調と真珠竜のつながりは演出：設計レビュー87 TT6）、詰所ができる */
+  private clearChapter3(): void {
+    const e = ear();
+    if (e.flags.chapter3Clear) return;
+    e.flags.chapter3Clear = true;
+    this.cameras.main.flash(500, 255, 236, 236);
+    const titles = store.data!.series.titles;
+    if (!titles.includes(CH3_CLEAR_REWARD.title)) titles.push(CH3_CLEAR_REWARD.title);
+    e.money += CH3_CLEAR_REWARD.money;
+    bus.emit('questExp', { amount: CH3_CLEAR_REWARD.exp });
+    this.showNpHub();
+    this.villagePipeImg?.setVisible(true);
+    bus.emit('dialog', {
+      speaker: '教授（伝声管）',
+      lines: [
+        'よくやった。上咽頭の番人を退けたな。',
+        'ひとつ、話しておこう。耳管の働きが悪いと、中耳の圧が下がり、鼓膜がへこむことがある。',
+        'そして、鼓膜のへこんだポケットから、真珠腫が生じうる。……あの真珠竜の巣も、耳管の不調から始まったのかもしれんな。',
+        'この広場に詰所を作った。セーブの机と、医療材料室の出張所。それに、集落へ戻る「伝声管の道」もつないでおいた。',
+      ],
+    });
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-ET-03（等級A）
+        '耳管機能障害：耳管が中耳の圧をそろえられない、または分泌物を運べない状態。続くと、中耳の陰圧・滲出性中耳炎・鼓膜の陥凹・伝音難聴につながりうるとされます。',
+        // 台帳 MED-CHO-03（等級A）
+        '後天性の真珠腫の一つは、鼓膜のへこんだポケットに角化物がたまって生じます。',
+        '※この2つは別々の説明です。2つをつなげて「真珠竜の巣は耳管の不調から始まった」とするのは物語の演出で、資料どうしのつながりは確かめていません。このゲームは医師の監修を受けていません。出典：StatPearls「Eustachian Tube Dysfunction」「Eustachian Tube Physiology and Dysfunction」、後天性真珠腫の総説（PMC4381684）',
+      ],
+    });
+    bus.emit('dialog', {
+      speaker: 'ヒビキ',
+      lines: ['広場の3つの門……前は鼻の奥、下は中咽頭、上は頭蓋底へ続いているみたい。どれも、今は固く閉じている。'],
+      onClose: () => {
+        bus.emit('toast', { text: `第3章 クリア！ 称号「${CH3_CLEAR_REWARD.title}」・研究費${CH3_CLEAR_REWARD.money}`, kind: 'good' });
+        bus.emit('hud');
+        void this.save(false);
+      },
+    });
+  }
+
+  /** 番人に初めて会ったときの医学メモ（等級Aだけ：台帳 MED-NP-03） */
+  private adenoidMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        'アデノイドは、上咽頭の天井と後ろの壁にあるリンパ組織です。耳管の開口部の近くまで広がることがあります。',
+        '※番人の姿・顔・大きくなる速さは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck: Adenoids」「Adenoid Hypertrophy」',
+      ],
+    });
+  }
+
+  /** 耳の詰まりの医学メモ（等級Aだけ：台帳 MED-NP-04） */
+  private clogMemo(): void {
+    ear().flags.clogMemo = true;
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '肥大したアデノイドは耳管をふさぎ、耳管機能障害の症状や、中耳炎のくり返しにつながりうるとされます。鼻づまり・いびき・口呼吸の原因にもなります。',
+        '※「耳の詰まり」で動きが遅くなる・画面の端がにじむのは演出で、実際の症状の強さを表すものではありません。このゲームは医師の監修を受けていません。出典：StatPearls「Adenoid Hypertrophy」「Adenoiditis」',
+      ],
+    });
+  }
+
+  /** 上咽頭の行き来（陰のくぼみ・伝声管の道）、くぼみの箱、詰所、初めての医学メモ */
+  private checkNasopharynx(): void {
+    const p = this.player;
+    if (!p.active || this.dead) return;
+    const e = ear();
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    const go = (t: { tx: number; ty: number }, toast?: string) => {
+      this.teleport(t.tx, t.ty);
+      this.cameras.main.flash(200, 240, 210, 220);
+      if (toast) bus.emit('toast', { text: toast, kind: 'info' });
+    };
+    // 集落の伝声管（第3章クリアのあと）
+    if (this.areaId === 'village') {
+      if (e.flags.chapter3Clear && near(NP.villagePipe, 10)) go(NP.pipeArrive, '伝声管の道を通って、上咽頭の詰所へ');
+      return;
+    }
+    if (p.y < NP.ridgeTop * TILE) return;
+    // 初めて上咽頭に来たとき（台帳 MED-NP-01・MED-NP-02）
+    if (!e.flags.npMemo && this.areaId === 'np_ridge') {
+      e.flags.npMemo = true;
+      this.time.delayedCall(500, () =>
+        bus.emit('dialog', {
+          speaker: '医学メモ',
+          lines: [
+            '上咽頭は咽頭のいちばん上の部分です。上は頭蓋底、下は軟口蓋、前は鼻腔。鼻腔と中咽頭をつなぎ、耳管の開口部とアデノイドがあります。',
+            '耳管の開口部のすぐ後ろには、耳管の軟骨部の端の盛り上がり（耳管隆起）があり、その上後方にローゼンミュラー窩があります。',
+            '※尾根・広場・門の形と向き、「陰のくぼみ」という名前は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Nasopharynx」、Radiopaedia「Nasopharynx」「Fossa of Rosenmüller」',
+          ],
+        }),
+      );
+    }
+    if (near(NP.hole, 10)) return go(NP.recessArrive, '尾根の裏の陰へ、もぐりこんだ');
+    if (near(NP.recessExit, 9)) return go(NP.holeReturn);
+    if (!e.flags.npChest && near(NP.chest, 20)) {
+      e.flags.npChest = true;
+      this.npChestImg?.setTexture('nook_chest1');
+      for (let i = 0; i < 3; i++) this.gainMaterial('m_drop', NP.chest.tx * TILE + 8 + (i - 1) * 10, NP.chest.ty * TILE + 14);
+      e.money += 500;
+      this.popNumber(NP.chest.tx * TILE + 8, NP.chest.ty * TILE - 6, '研究費+500', '#ffd76a');
+      bus.emit('toast', { text: '陰の箱を開けた！ しずく×3・研究費500', kind: 'good' });
+      bus.emit('hud');
+      void this.save(false);
+    }
+    if (!e.flags.adenoidDefeated) return;
+    // 詰所（拠点）
+    if (near(NP.pipe, 10)) return go(NP.villageReturn, '伝声管の道を通って、コンカの集落へ');
+    if (near(NP.desk, 20)) {
+      if (!this.atNpDesk) {
+        this.atNpDesk = true;
+        e.hp = derived().maxHp;
+        e.sp = derived().maxSp;
+        void this.save(true);
+        bus.emit('hud');
+      }
+    } else if (!near(NP.desk, 36)) this.atNpDesk = false;
+    if (near(NP.outpost, 20)) {
+      if (!this.atNpOutpost) {
+        this.atNpOutpost = true;
+        bus.emit('shop', { kind: 'shop' });
+      }
+    } else if (!near(NP.outpost, 36)) this.atNpOutpost = false;
+  }
+
   /** 奥の上鼓室の行き来（骨のすき間・小さな穴）と、ご褒美の箱 */
   private checkDeepAttic(): void {
     const p = this.player;
@@ -2375,9 +2792,17 @@ export class FieldScene extends Phaser.Scene {
       const x = sp.tx * TILE + 8 + o.dx;
       const y = sp.ty * TILE + 8 + o.dy;
       const s = this.enemies.create(x, y, bigPlug ? 'plug0' : def.kind) as Sprite;
-      if (!bigPlug) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）
+      if (!bigPlug && def.guard !== 'body') this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
       const b = s.body as Body;
-      if (def.midBoss) {
+      if (def.guard === 'body') {
+        // 番人アデノイド（64×64。v0.5.1）：当たり判定は房と腕（絵より小さい）。動かない
+        b.setSize(48, 36).setOffset(8, 18);
+        b.setImmovable(true);
+      } else if (def.guard === 'lobe') {
+        // 張り出し（32×32）：動かない
+        b.setSize(26, 22).setOffset(3, 6);
+        b.setImmovable(true);
+      } else if (def.midBoss) {
         // 真珠竜（64×64。v0.4.4）：当たり判定は胴と脚（絵より小さい）。押されない
         b.setSize(36, 24).setOffset(14, 34);
         b.setImmovable(true);
@@ -2406,6 +2831,10 @@ export class FieldScene extends Phaser.Scene {
         areaId: areaAtRow(Math.floor(y / TILE)).id,
       } satisfies EnemyState);
       if (def.midBoss) this.resetDragonRoom(s, s.getData('st') as EnemyState);
+      if (def.guard === 'body') {
+        this.resetAdenoid(s);
+        continue; // 本体の大きさは「ふさがり」で変える（ぷるぷるの動きはつけない）
+      }
       // ぷるぷる動く（洞窟の主はゆっくり、小さく）
       this.tweens.add({
         targets: s,
@@ -2457,6 +2886,12 @@ export class FieldScene extends Phaser.Scene {
       // 真珠竜は自分の動き（v0.4.4：設計レビュー82 RR2）
       if (st.def.midBoss) {
         this.updateDragon(s, st, dt);
+        continue;
+      }
+      // 番人アデノイドと張り出しは動かない（v0.5.1：設計レビュー87 TT5）
+      if (st.def.guard) {
+        b.setVelocity(0, 0);
+        if (st.def.guard === 'body') this.updateAdenoid(s, dt);
         continue;
       }
       // 動かない敵（ニゲル・洞窟の主）は押されても動かない
@@ -2695,6 +3130,11 @@ export class FieldScene extends Phaser.Scene {
 
   private killEnemy(s: Sprite): void {
     const st = s.getData('st') as EnemyState;
+    // 番人の張り出しは崩れるだけ（経験値・研究費・落とし物はない。しばらくするとまた張り出す：v0.5.1）
+    if (st.def.guard === 'lobe') {
+      this.breakLobe(s, st);
+      return;
+    }
     this.puff(s.x, s.y, 0xffffff);
     this.tweens.killTweensOf(s);
     s.disableBody(true, true);
@@ -2753,6 +3193,8 @@ export class FieldScene extends Phaser.Scene {
     if (st.def.miniBoss) this.defeatPlug(s);
     // 真珠竜：欠片が散らばる出来事（v0.4.4：設計レビュー82 RR3）
     if (st.def.midBoss) this.defeatDragon(s, st);
+    // 番人アデノイド：第3章クリア（v0.5.1：設計レビュー87 TT5・TT7）
+    if (st.def.guard === 'body') this.defeatAdenoid(st);
     // 夢回廊：主の初回のご褒美・部屋の幻を全部倒したら階段（v0.3.1）
     if (st.def.dream) this.onDreamKill(st, s.x, s.y);
 
@@ -2777,6 +3219,7 @@ export class FieldScene extends Phaser.Scene {
       const sec = respawnSeconds(ENEMIES[sp.kind].respawnSec, SPAWN_ZONES[sp.zone]);
       if (now - t < sec * 1000) continue;
       if (ENEMIES[sp.kind].midBoss) continue; // 真珠竜は戻らない（v0.4.4）
+      if (ENEMIES[sp.kind].guard) continue; // 番人アデノイドは戻らない（v0.5.1）
       if (ENEMIES[sp.kind].miniBoss) {
         // 洞窟の主は決まった場所に戻る。主人公が部屋にいる間・近くにいる間は待つ（v0.2.11）
         const x = PLUG_TILE.tx * TILE + 8;
@@ -2854,6 +3297,7 @@ export class FieldScene extends Phaser.Scene {
     });
     this.clearBurns();
     this.clearFlakes(); // 真珠竜の白いはがれ（v0.4.4）
+    this.clearClog(); // 耳の詰まりの演出（v0.5.1）
     e.sp = derived().maxSp;
     this.healAllPets(); // 集落に戻ると仲間の体力も戻る（v0.2.13）
     this.resetBoss();
@@ -3129,6 +3573,13 @@ export class FieldScene extends Phaser.Scene {
       if (db) {
         const dst = db.getData('st') as EnemyState;
         bus.emit('boss', { show: true, name: dst.def.name, hp: dst.hp, max: dst.def.hp, noGauge: true });
+        return;
+      }
+      // 上咽頭の広場にいる間は、番人アデノイドの体力と「ふさがり」を出す（v0.5.1）
+      const ad = this.areaId === 'np_plaza' ? this.adenoidSprite() : null;
+      if (ad) {
+        const ast = ad.getData('st') as EnemyState;
+        bus.emit('boss', { show: true, name: `${ADENOID.name}（ふさがり ${Math.round(this.adeno.block)}%）`, hp: ast.hp, max: ast.def.hp, noGauge: true });
         return;
       }
       // 真珠竜の間にいる間は、真珠竜の体力と残りの殻の板を出す（ゲージはない。v0.4.4）
@@ -3746,6 +4197,7 @@ export class FieldScene extends Phaser.Scene {
     this.checkDreamObjects();
     this.checkTympObjects();
     this.checkHill(); // 耳珠の丘（v0.4.5）
+    this.checkNasopharynx(); // 上咽頭（v0.5.1）
     const dProf = Phaser.Math.Distance.Between(p.x, p.y, this.professor.x, this.professor.y);
     if (dProf < 22 && !this.nearProfessor) {
       this.nearProfessor = true;

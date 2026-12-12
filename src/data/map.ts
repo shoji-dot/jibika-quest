@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 400; // v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
+export const MAP_H = 440; // v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -61,6 +61,8 @@ export const REGIONS: Region[] = [
   // v0.5.0：耳管（行350〜399）。鼓室の「耳管の口」からの瞬間移動でつなぐ。床は上咽頭の向き（画面の下）へ流れる
   // （中耳の分泌物を上咽頭へ運ぶ働き：台帳 MED-ET-02 の演出）。地図で下に足す位置は演出
   { id: 'tube', name: '耳管', en: 'Eustachian tube', y0: 350, y1: 399, canal: true },
+  // v0.5.1：上咽頭（行400〜439）。耳管の出口から歩いて下りる。尾根・広場・陰のくぼみ（設計レビュー87 TT2）。位置関係は演出
+  { id: 'nasopharynx', name: '上咽頭', en: 'Nasopharynx', y0: 400, y1: 439, canal: false },
 ];
 
 /** 鼓室の広間（v0.4.0）の形（タイル） */
@@ -149,6 +151,39 @@ export const TUBE = {
   door: { row: 394, xs: [9, 10] as const }, // 飲み込むと開く扉
   landing: { tx: 10, ty: 397 }, // 扉の先（v0.5.1 で上咽頭へ）
 } as const;
+/**
+ * 上咽頭（v0.5.1：設計レビュー87 TT2・TT5・TT7）。耳管の出口から歩いて下りる（地図の上では一番下、行400〜439）。
+ * 上咽頭は咽頭のいちばん上で、耳管の開口部とアデノイドがある（台帳 MED-NP-01）。開口部の後ろに耳管隆起（MED-NP-02）。
+ * 尾根・広場・くぼみの形と位置関係、門の向きは演出。「陰のくぼみ」はゲームの名前（ローゼンミュラー窩の説明には使わない）。
+ */
+export const NP = {
+  ridgeTop: 400, // 耳管隆起の尾根（出口の前の盛り上がり。その裏に分岐）
+  ridgeMound: { x0: 7, x1: 12, y0: 403, y1: 404 }, // 尾根の盛り上がり（通れない。左右を回る）
+  hole: { tx: 2, ty: 407 }, // 尾根の左の陰の穴：陰のくぼみへ
+  holeReturn: { tx: 4, ty: 407 },
+  plazaTop: 410, // 上咽頭の広場（番人との戦い。勝つと詰所）
+  plazaBottom: 429,
+  plazaDoor: { tx: 3, ty: 410 }, // 広場の左上の入口（耳管の出口の側）
+  guard: { tx: 11, ty: 413 }, // 番人アデノイド（天井と後ろの壁から垂れ下がる：MED-NP-03）
+  recessTop: 430, // 陰のくぼみ（分岐の小部屋）
+  recessBottom: 439,
+  recessArrive: { tx: 10, ty: 435 },
+  recessExit: { tx: 10, ty: 437 }, // くぼみの出口：尾根へ戻る
+  chest: { tx: 10, ty: 432 }, // ご褒美の箱
+  // 番人を倒したあとの詰所（拠点）
+  desk: { tx: 4, ty: 426 }, // セーブの机
+  outpost: { tx: 15, ty: 426 }, // 医療材料室の出張所
+  pipe: { tx: 8, ty: 427 }, // 集落へ戻る「伝声管の道」
+  villagePipe: { tx: 2, ty: 131 }, // 集落の側の伝声管（第3章クリアのあと）
+  villageReturn: { tx: 4, ty: 131 }, // 集落に着いたときに立つ場所
+  pipeArrive: { tx: 8, ty: 425 }, // 詰所に着いたときに立つ場所
+  // 予告の門（閉じている）。前＝鼻の奥（後鼻孔）、下＝中咽頭、上＝頭蓋底。向きは演出
+  gates: [
+    { id: 'nose', tx: 18, ty: 418, tint: 0xf0b8c8 },
+    { id: 'throat', tx: 10, ty: 429, tint: 0xf0c890 },
+    { id: 'skull', tx: 15, ty: 410, tint: 0xffffff },
+  ],
+} as const;
 /** 皮弁の扉：鼓室に入ったときに立つ場所と、外耳道へ戻る扉 */
 export const TYMP_ARRIVE = { tx: 10, ty: 244 } as const;
 export const TYMP_DOOR = { tx: 10, ty: 246 } as const;
@@ -171,7 +206,14 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   { id: 'tube_back', tx: 12, ty: 353, text: '鼓室へ戻る耳管の口' },
   { id: 'tube_cart', tx: 12, ty: 371, text: 'ここから壁が柔らかい（軟骨部）。床の流れが上咽頭の方へ運んでくれる' },
   { id: 'tube_door', tx: 12, ty: 392, text: '耳管の出口の扉。ふだんは閉じている。飲み込む（水筒）か、あくびで開く' },
-  { id: 'tube_landing', tx: 11, ty: 396, text: 'この先、上咽頭（準備中：次の版）' },
+  { id: 'tube_landing', tx: 11, ty: 396, text: 'この先、上咽頭' },
+  // 上咽頭（v0.5.1）
+  { id: 'np_ridge', tx: 13, ty: 401, text: '耳管隆起の尾根。耳管の出口のすぐ後ろの盛り上がり' },
+  { id: 'np_hole', tx: 4, ty: 406, text: '尾根の裏の陰に、小さなくぼみ。奥に何かある' },
+  { id: 'np_plaza', tx: 5, ty: 408, text: 'この先、上咽頭の広場。大きな番人の気配がする' },
+  { id: 'np_gate_nose', tx: 16, ty: 418, text: '前の門：鼻の奥（後鼻孔）へ。この先は 第2部 鼻 ── 扉は固く閉じている' },
+  { id: 'np_gate_throat', tx: 12, ty: 428, text: '下の門：中咽頭へ。この先は 第3部 咽喉 ── 扉は固く閉じている' },
+  { id: 'np_gate_skull', tx: 13, ty: 411, text: '上の門：頭蓋底へ。この先は 脳神経外科の領域 ── 扉は固く閉じている' },
   { id: 'aditus', tx: 16, ty: 217, text: '後ろの上の奥に、乳突洞へ続く口（乳突洞口）。この先は第4章' },
   { id: 'tube', tx: 3, ty: 237, text: '耳管の口。上咽頭へ続く（第3章：準備中）' },
   { id: 'jugular', tx: 6, ty: 241, text: '鼓室の床。薄い骨の下には頸静脈球がある。気をつけて歩こう' },
@@ -233,6 +275,10 @@ export const SPAWN_ZONES: SpawnZone[] = [
   // 耳管（v0.5.0：設計レビュー87 TT2・TT4）
   { id: 'tube_bony', label: '耳管・骨部', stage: 'tube', top: 353, bottom: 368 },
   { id: 'tube_cart', label: '耳管・軟骨部', stage: 'tube', top: 371, bottom: 388 },
+  // 上咽頭（v0.5.1：設計レビュー87 TT2）。広場は番人だけ（ほかの敵は出ない）
+  { id: 'np_ridge', label: '耳管隆起の尾根', stage: 'nasopharynx', top: 401, bottom: 408 },
+  { id: 'np_recess', label: '陰のくぼみ', stage: 'nasopharynx', top: 432, bottom: 437 },
+  { id: 'np_plaza', label: '上咽頭の広場', stage: 'nasopharynx', top: 411, bottom: 428 },
 ];
 
 /** 最奥の大耳垢の間（v0.2.11：設計レビュー46 V4）の行の範囲と、主の位置（タイル） */
@@ -460,6 +506,17 @@ export function buildMap(seed = 20261123): MapData {
   tube(7, 12, 390, 393);
   for (const x of TUBE.door.xs) floor(x, TUBE.door.row, T.SKIN_FLOOR); // 扉の通り道（扉は物として上に置く）
   tube(8, 11, 395, 398);
+  // 上咽頭（v0.5.1：設計レビュー87 TT2）。床は湿った粘膜（皮膚の床。絵は world.ts で上咽頭として描く）
+  const np = (x0: number, x1: number, y0: number, y1: number) => {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) floor(x, y, T.SKIN_FLOOR);
+  };
+  np(9, 10, 399, 400); // 耳管の出口から尾根へ下りる
+  np(3, 16, 401, 408); // 尾根
+  for (let y = NP.ridgeMound.y0; y <= NP.ridgeMound.y1; y++) for (let x = NP.ridgeMound.x0; x <= NP.ridgeMound.x1; x++) tiles[y][x] = T.VOID; // 盛り上がり（壁になる）
+  floor(NP.hole.tx, NP.hole.ty, T.SKIN_FLOOR); // 左の陰の穴
+  np(3, 4, 409, NP.plazaTop); // 広場へ（左上の入口）
+  np(2, 17, NP.plazaTop + 1, NP.plazaBottom - 1); // 広場
+  np(6, 13, NP.recessTop + 2, NP.recessBottom - 2); // 陰のくぼみ
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -476,7 +533,7 @@ export function buildMap(seed = 20261123): MapData {
       }
       if (near) {
         const r = regionAtRow(y).id;
-        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) ? T.SKIN_WALL : T.BONE_WALL]);
+        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' ? T.SKIN_WALL : T.BONE_WALL]);
       }
     }
   }
@@ -560,6 +617,13 @@ export function buildMap(seed = 20261123): MapData {
     { kind: 'et_mucus', tx: 12, ty: 378, zone: 17 },
     { kind: 'np_staph', tx: 8, ty: 384, zone: 17 },
     { kind: 'et_mucus', tx: 9, ty: 387, zone: 17 },
+    // 上咽頭（v0.5.1：設計レビュー87 TT4・TT5）：尾根3組・くぼみ2組・広場の番人
+    { kind: 'np_hflu', tx: 4, ty: 402, zone: 18 },
+    { kind: 'np_pneumo', tx: 15, ty: 405, zone: 18 },
+    { kind: 'et_mucus', tx: 10, ty: 407, zone: 18 },
+    { kind: 'np_staph', tx: 8, ty: 434, zone: 19 },
+    { kind: 'np_morax', tx: 12, ty: 434, zone: 19 },
+    { kind: 'adenoid', tx: NP.guard.tx, ty: NP.guard.ty, zone: 20 },
   ];
 
   return {

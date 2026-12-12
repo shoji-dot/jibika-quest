@@ -25,8 +25,8 @@ function reach(sx: number, sy: number, blocked = new Set<string>()): Set<string>
 }
 
 describe('耳管の地図（TT2）', () => {
-  it('地図は400行。行350〜399 は耳管（床が流れる・暗め）', () => {
-    expect(MAP_H).toBe(400);
+  it('行350〜399 は耳管（床が流れる・暗め）。v0.5.1 で地図は440行（下に上咽頭）', () => {
+    expect(MAP_H).toBe(440);
     expect(regionAtRow(350).id).toBe('tube');
     expect(regionAtRow(399).canal).toBe(true);
     expect(darknessAtRow(375)).toBeCloseTo(0.35);
@@ -66,7 +66,7 @@ describe('耳管の地図（TT2）', () => {
 
   it('看板・敵は床の上。敵は出現エリアの中', () => {
     for (const s of TYMP_SIGNS.filter((v) => v.ty >= 350)) expect(walk(s.tx, s.ty), s.id).toBe(true);
-    const tube = m.spawns.filter((s) => s.ty >= 350);
+    const tube = m.spawns.filter((s) => s.ty >= 350 && s.ty < 400);
     expect(tube).toHaveLength(7);
     for (const sp of tube) {
       const z = SPAWN_ZONES[sp.zone];

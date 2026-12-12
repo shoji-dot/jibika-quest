@@ -5,6 +5,7 @@
 import type { WeaponType } from '../systems/combat';
 import { BULGE } from '../systems/boss';
 import { DRAGON } from '../systems/pearlDragon';
+import { ADENOID } from '../systems/adenoid';
 import { PLUG } from '../systems/plug';
 
 export interface WeaponDef {
@@ -66,7 +67,10 @@ export type EnemyKind =
   | 'np_hflu'
   | 'np_morax'
   | 'np_staph'
-  | 'et_mucus';
+  | 'et_mucus'
+  // 上咽頭の番人（v0.5.1：設計レビュー87 TT5）
+  | 'adenoid'
+  | 'adeno_lobe';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -91,6 +95,7 @@ export interface EnemyDef {
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
   midBoss?: boolean; // 奥の上鼓室の中盤ボス「真珠竜」（v0.4.4：設計レビュー82 RR2。動く・押し戻されない・殻の板）
+  guard?: 'body' | 'lobe'; // 第3章のボス「番人アデノイド」の本体と左右の張り出し（v0.5.1：設計レビュー87 TT5。動かない・押し戻されない）
   base?: EnemyKind; // 元の種類（第2章の強い仲間など。仲間になるときはこの種類になる：v0.4.0）
   money: number; // 倒すと手に入る研究費（設計レビュー24 F2）
   rare?: { id: string; chance: number }; // まれに落とすアクセサリー（設計レビュー24 F5）
@@ -216,6 +221,18 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'pearlking', name: DRAGON.name, motif: '真珠腫',
     hp: DRAGON.hp, atk: DRAGON.contactAtk, def: DRAGON.def, evade: 0, speed: DRAGON.walkSpeed, wander: 0, sight: 400, exp: DRAGON.exp, group: 1, respawnSec: 0, money: DRAGON.money, mat: { id: 'm_pearlcore', chance: 1 },
     weak: { blade: 1, suction: 0.8 }, medicalIds: ['MED-CHO-01', 'MED-CHO-02', 'MED-CHO-05'], size: DRAGON.size, midBoss: true,
+  },
+  // 第3章のボス「番人アデノイド」（v0.5.1：設計レビュー87 TT5）。数値は systems/adenoid.ts の ADENOID にまとめている（仮）。
+  // 敵は組織そのもの。子どもの患者は出さない（Instruction 10）
+  adenoid: {
+    kind: 'adenoid', name: ADENOID.name, motif: 'アデノイド（肥大）',
+    hp: ADENOID.hp, atk: ADENOID.contactAtk, def: ADENOID.def, evade: 0, speed: 0, wander: 0, sight: 0, exp: ADENOID.exp, group: 1, respawnSec: 0, money: ADENOID.money,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-NP-03', 'MED-NP-04'], size: ADENOID.size, guard: 'body',
+  },
+  adeno_lobe: {
+    kind: 'adeno_lobe', name: '張り出し', motif: 'アデノイドの、耳管の開口部の近くまで広がった部分（演出）',
+    hp: ADENOID.lobeHp, atk: 10, def: ADENOID.lobeDef, evade: 0, speed: 0, wander: 0, sight: 0, exp: 0, group: 1, respawnSec: 0, money: 0,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-NP-03'], size: 28, guard: 'lobe',
   },
   // 中ボス（鼓膜の門）。数値は systems/boss.ts の BULGE にまとめている（設計レビュー21）
   bulge: {

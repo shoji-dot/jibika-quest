@@ -94,6 +94,8 @@ export class WorldPainter {
           this.paintTympanum(tx, ty, tile);
         } else if (reg === 'tube' && tile !== T.VOID) {
           this.paintTube(tx, ty, tile); // 耳管（v0.5.0）
+        } else if (reg === 'nasopharynx' && tile !== T.VOID) {
+          this.paintNasopharynx(tx, ty, tile); // 上咽頭（v0.5.1）
         } else if (tile === T.VOID) {
           this.rect(x0, y0, TILE, TILE, COLORS.void);
         } else if (WALKABLE.has(tile)) {
@@ -138,6 +140,46 @@ export class WorldPainter {
       for (let x = 0; x < TILE; x++) {
         let c = base;
         if (bony && (y + ((x / 5) | 0)) % 6 === 0) c = mix(base, WHITE, 0.12);
+        if (this.r() < 0.08) c = mix(c, BLACK, 0.15);
+        if (below && y >= TILE - 3) c = mix(base, LIP, 0.3 - (TILE - 1 - y) * 0.08);
+        if (above && y < 2) c = mix(c, BLACK, 0.25);
+        this.put(x0 + x, y0 + y, c);
+      }
+    }
+  }
+
+  /** 上咽頭（v0.5.1：設計レビュー87 TT2）。湿った粘膜の色に、小さな粒のふくらみを散らす（色・粒は演出） */
+  private paintNasopharynx(tx: number, ty: number, tile: number): void {
+    const x0 = tx * TILE;
+    const y0 = ty * TILE;
+    if (WALKABLE.has(tile)) {
+      const base: RGB = [204, 122, 128];
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const n = this.r();
+          let c = base;
+          if (n < 0.06) c = mix(base, BLACK, 0.1);
+          else if (n < 0.13) c = mix(base, WHITE, 0.28); // 湿ったつや
+          this.put(x0 + x, y0 + y, c);
+        }
+      }
+      // 小さな粒のふくらみ（2×2 の明るい点と、下の影）
+      if (this.r() < 0.3) {
+        const bx = x0 + 2 + Math.floor(this.r() * 11);
+        const by = y0 + 2 + Math.floor(this.r() * 11);
+        for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) this.put(bx + dx, by + dy, mix(base, WHITE, 0.35));
+        this.put(bx, by + 2, mix(base, BLACK, 0.2));
+        this.put(bx + 1, by + 2, mix(base, BLACK, 0.2));
+      }
+      return;
+    }
+    const base: RGB = [128, 58, 70];
+    const below = this.walk(tx, ty + 1);
+    const above = this.walk(tx, ty - 1);
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        let c = base;
+        if ((x + y * 3) % 11 === 0) c = mix(base, WHITE, 0.1); // 柔らかい壁のしわ
         if (this.r() < 0.08) c = mix(c, BLACK, 0.15);
         if (below && y >= TILE - 3) c = mix(base, LIP, 0.3 - (TILE - 1 - y) * 0.08);
         if (above && y < 2) c = mix(c, BLACK, 0.25);

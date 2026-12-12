@@ -18,7 +18,7 @@ export interface Area {
   y1: number;
 }
 
-/** 上から順に、行0〜399をすきまなく区切る */
+/** 上から順に、行0〜439をすきまなく区切る */
 export const AREAS: Area[] = [
   { id: 'gate', name: '鼓膜の間', en: 'Tympanic membrane', y0: 0, y1: 9 },
   { id: 'canal3', name: '外耳道3（骨部の奥）', en: 'Bony part (deep)', y0: 10, y1: 49 },
@@ -46,6 +46,10 @@ export const AREAS: Area[] = [
   { id: 'tube_bony', name: '耳管・骨部', en: 'Eustachian tube (bony part)', y0: 350, y1: 369 },
   { id: 'tube_cart', name: '耳管・軟骨部', en: 'Eustachian tube (cartilaginous part)', y0: 370, y1: 389 },
   { id: 'tube_exit', name: '耳管の出口', en: 'Pharyngeal opening', y0: 390, y1: 399 },
+  // 上咽頭（v0.5.1：設計レビュー87 TT2）。広場までの画面の切り替えは鼓室の広間から5回、分岐（陰のくぼみ）1つ
+  { id: 'np_ridge', name: '耳管隆起の尾根', en: 'Torus tubarius', y0: 400, y1: 409 },
+  { id: 'np_plaza', name: '上咽頭の広場', en: 'Nasopharynx', y0: 410, y1: 429 },
+  { id: 'np_recess', name: '陰のくぼみ', en: 'Shadow recess', y0: 430, y1: 439 },
 ];
 
 /** 行が属するエリア（範囲外は端のエリア） */
