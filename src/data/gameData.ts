@@ -79,7 +79,9 @@ export type EnemyKind =
   | 'rhino'
   // 第4章のボス（v0.6.1：設計レビュー96）
   | 'polyp_root'
-  | 'polyp';
+  | 'polyp'
+  // 副鼻腔（v0.6.2：設計レビュー98）
+  | 'spore';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -265,6 +267,12 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'rhino', name: 'ライノ', motif: 'ライノウイルス（かぜ）',
     hp: 135, atk: 22, def: 5, evade: 0.05, speed: 70, wander: 22, sight: 120, exp: 60, group: 1, respawnSec: 25, money: 14, mat: { id: 'm_drop', chance: 0.2 },
     weak: { blade: 1, suction: 1 }, medicalIds: ['MED-RHI-03'], art: 48,
+  },
+  // 副鼻腔の敵（v0.6.2：設計レビュー98 §3）。倒すと胞子の雲を残す（入ると遅くなる。演出）。真菌の塊（v0.6.3）の予告
+  spore: {
+    kind: 'spore', name: 'カビの胞子', motif: '真菌（カビ）の胞子',
+    hp: 150, atk: 20, def: 6, evade: 0.1, speed: 36, wander: 30, sight: 100, exp: 70, group: 2, respawnSec: 30, money: 16, mat: { id: 'm_drop', chance: 0.25 },
+    weak: { blade: 1, suction: 1.2 }, medicalIds: ['MED-RHI-05'], art: 48,
   },
   // 第4章のボス「鼻茸の房」（v0.6.1：設計レビュー96）。数値は systems/polyp.ts の POLYP にまとめている（仮）。
   // 房は吸引に弱く、刃物はやや効きにくい（演出）

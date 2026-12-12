@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 520; // v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
+export const MAP_H = 576; // v0.6.2：その下（行520〜575）に副鼻腔（設計レビュー98）。v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -68,6 +68,10 @@ export const REGIONS: Region[] = [
   { id: 'nose', name: '鼻腔', en: 'Nasal cavity', y0: 440, y1: 499, canal: true, flow: 9 },
   // v0.6.1：共通の出口の前（行500〜519）。中鼻道の奥の扉から入る部屋。ボス「鼻茸の房」（設計レビュー96）。床は流れない
   { id: 'omc', name: '共通の出口の前', en: 'Ostiomeatal complex', y0: 500, y1: 519, canal: false },
+  // v0.6.2：副鼻腔（設計レビュー98）。分かれ道と篩骨洞の迷路（行520〜549）、前頭洞（550〜561。細い道は下へ流れる）、蝶形骨洞（562〜575）
+  { id: 'sinus', name: '篩骨洞', en: 'Ethmoid sinus', y0: 520, y1: 549, canal: false },
+  { id: 'frontal', name: '前頭洞', en: 'Frontal sinus', y0: 550, y1: 561, canal: true, flow: 12 },
+  { id: 'sphenoid', name: '蝶形骨洞', en: 'Sphenoid sinus', y0: 562, y1: 575, canal: false },
 ];
 
 /** 鼓室の広間（v0.4.0）の形（タイル） */
@@ -236,6 +240,58 @@ export const OMC = {
   returns: [{ tx: 1, ty: 467 }, { tx: 18, ty: 467 }], // 中鼻道へ戻ったときに立つ場所
 } as const;
 
+/**
+ * 副鼻腔（v0.6.2：設計レビュー98）。共通の出口の前の上の出口（第4章クリアのあと）から入る。部屋どうしは扉（瞬間移動）でつなぐ。
+ * 部屋の形・つながり方・向きは演出。篩骨洞は小さな部屋（4×3）が並ぶ迷路で、左の外壁（x0）が眼窩との境の「紙の板」（MED-SIN-05）。
+ */
+export const SINUS = {
+  hubTop: 520,
+  hubArrive: { tx: 10, ty: 525 }, // 共通の出口の前から来たときに立つ場所
+  hubBack: { tx: 10, ty: 521 }, // 共通の出口の前へ戻る
+  omcArrive: { tx: 10, ty: 507 }, // 共通の出口の前に戻ったときに立つ場所
+  maxDoor: { tx: 4, ty: 524 }, // 上顎洞への扉（v0.6.3 で開く）
+  // 篩骨洞の迷路（行530〜549）：部屋の列（x）と段（y）
+  mazeTop: 530,
+  cellCols: [[1, 4], [6, 9], [11, 14], [16, 18]] as readonly (readonly [number, number])[],
+  cellRows: [[531, 533], [535, 537], [539, 541], [543, 545], [547, 548]] as readonly (readonly [number, number])[],
+  // 部屋の間の1マスの通り道
+  doorways: [
+    [13, 530], [13, 529], [13, 528], [10, 532], [7, 534], [5, 536], [2, 534], [8, 538], [10, 540], [13, 542], [15, 544], [17, 546],
+    [15, 536], [17, 534], [5, 540], [2, 542], [5, 547], [10, 548], [15, 547],
+  ] as readonly (readonly [number, number])[],
+  // 鋭匙・ドリルで崩せる薄い仕切り（2マス。左端のx と行）
+  septa: [
+    { id: 'eth_a', tx: 12, ty: 534 },
+    { id: 'eth_b', tx: 12, ty: 538 },
+    { id: 'eth_c', tx: 2, ty: 546 },
+  ],
+  septumHp: 6,
+  paperX: 0, // 紙の板（眼窩との境）は左の外壁
+  frontalDoor: { tx: 2, ty: 531 }, // 前の部屋の上：前頭洞への細い道へ
+  sphenoDoor: { tx: 17, ty: 548 }, // 後ろの部屋の下：蝶形骨洞へ
+  // 前頭洞（行550〜561）
+  frontalArrive: { tx: 10, ty: 558 },
+  frontalBack: { tx: 10, ty: 560 },
+  frontalReturn: { tx: 2, ty: 533 }, // 迷路に戻ったときに立つ場所
+  frontalChest: { tx: 15, ty: 552 },
+  // 蝶形骨洞（行562〜575）
+  sphenoArrive: { tx: 10, ty: 572 },
+  sphenoBack: { tx: 10, ty: 574 },
+  sphenoReturn: { tx: 17, ty: 545 },
+  pituitaryDoor: { tx: 10, ty: 563 }, // 上の閉じた扉：下垂体（脳神経外科の予告）
+  // 削る処置が使えない場所（壁のふくらみ：視神経・内頸動脈）。中心 px と半径 px
+  noCarve: [
+    { id: 'optic', x: 5.5 * 16, y: 563.5 * 16, r: 52 },
+    { id: 'ica', x: 16.5 * 16, y: 568 * 16, r: 52 },
+  ],
+} as const;
+
+/** 削る処置が使えない場所か（蝶形骨洞の壁のふくらみの近く：MED-SIN-07 の演出） */
+export function inNoCarveZone(x: number, y: number): string | null {
+  for (const z of SINUS.noCarve) if (Math.hypot(x - z.x, y - z.y) <= z.r) return z.id;
+  return null;
+}
+
 /** 鼻甲介の段の、通り道の腫れる場所（行）：段のいちばん前（上）から2行目 */
 export function swellRow(tier: { y0: number }): number {
   return tier.y0 + 2;
@@ -280,6 +336,19 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   { id: 'nose_omc_R', tx: 17, ty: 476, text: '中鼻道の奥に扉：副鼻腔の共通の出口の前へ' },
   { id: 'omc_room', tx: 13, ty: 515, text: '共通の出口の前。上の出口の先は副鼻腔' },
   { id: 'omc_back', tx: 7, ty: 517, text: 'この先、中鼻道へ戻る' },
+  // 副鼻腔（v0.6.2）
+  { id: 'sin_hub', tx: 13, ty: 526, text: '篩骨漏斗の分かれ道。上顎洞・前篩骨洞・前頭洞の流れが集まる' },
+  { id: 'sin_back', tx: 8, ty: 522, text: 'この先、共通の出口の前へ戻る' },
+  { id: 'sin_max', tx: 5, ty: 525, text: '上顎洞への扉：いちばん大きな洞（次の版で開く）' },
+  { id: 'sin_maze', tx: 12, ty: 527, text: 'この先、篩骨洞の迷路。小さな部屋が続く' },
+  { id: 'sin_paper', tx: 1, ty: 537, text: '左の壁は、眼窩との境の薄い骨の板。ここは削らない' },
+  { id: 'sin_frontal', tx: 3, ty: 532, text: '上へ：前頭洞への細い道' },
+  { id: 'sin_spheno', tx: 16, ty: 548, text: '下へ：いちばん奥の蝶形骨洞' },
+  { id: 'fr_back', tx: 11, ty: 559, text: 'この先、篩骨洞の迷路へ戻る' },
+  { id: 'sp_door', tx: 12, ty: 564, text: '上の扉：トルコ鞍の向こう、下垂体へ。この先は 脳神経外科の領域 ── 扉は固く閉じている' },
+  { id: 'sp_optic', tx: 7, ty: 565, text: '壁のふくらみ：視神経。近くでは削る処置を使わない' },
+  { id: 'sp_ica', tx: 14, ty: 568, text: '壁のふくらみ：内頸動脈。近くでは削る処置を使わない' },
+  { id: 'sp_back', tx: 8, ty: 573, text: 'この先、篩骨洞の迷路へ戻る' },
   { id: 'nose_red_L', tx: 8, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_red_R', tx: 11, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_nostril_L', tx: 6, ty: 442, text: '鼻の穴。外の光が見える' },
@@ -354,6 +423,10 @@ export const SPAWN_ZONES: SpawnZone[] = [
   { id: 'nose_mid', label: '鼻腔・中（中鼻甲介）', stage: 'nose', top: 462, bottom: 477 },
   { id: 'nose_sup', label: '鼻腔・奥（上鼻甲介）', stage: 'nose', top: 478, bottom: 491 },
   { id: 'omc', label: '共通の出口の前', stage: 'nose', top: 503, bottom: 517 }, // v0.6.1：ボスだけ
+  // 副鼻腔（v0.6.2：設計レビュー98）
+  { id: 'ethmoid', label: '篩骨洞の迷路', stage: 'sinus', top: 531, bottom: 548 },
+  { id: 'frontal', label: '前頭洞', stage: 'sinus', top: 551, bottom: 557 },
+  { id: 'sphenoid', label: '蝶形骨洞', stage: 'sinus', top: 564, bottom: 571 },
 ];
 
 /** 最奥の大耳垢の間（v0.2.11：設計レビュー46 V4）の行の範囲と、主の位置（タイル） */
@@ -604,6 +677,21 @@ export function buildMap(seed = 20261123): MapData {
   for (const [a, b] of NOSE.choanaXs) np(a, b, NOSE.choanaTop, NOSE.choanaTop + 1); // 後鼻孔（左右2つ）
   np(1, 18, NOSE.roomTop, 498); // 後鼻孔の前室
   np(2, 17, OMC.top + 3, OMC.bottom - 2); // 共通の出口の前（v0.6.1）
+  // 副鼻腔（v0.6.2：設計レビュー98 §3）
+  np(5, 14, SINUS.hubTop + 2, SINUS.hubTop + 7); // 篩骨漏斗の分かれ道
+  floor(SINUS.hubBack.tx, SINUS.hubBack.ty, T.SKIN_FLOOR);
+  for (const [x0, x1] of SINUS.cellCols) for (const [y0, y1] of SINUS.cellRows) np(x0, x1, y0, y1); // 篩骨洞の小さな部屋
+  for (const [x, y] of SINUS.doorways) floor(x, y, T.SKIN_FLOOR);
+  for (const sp of SINUS.septa) np(sp.tx, sp.tx + 1, sp.ty, sp.ty); // 崩せる仕切りの下は床（崩すまでは壁がある）
+  // 前頭洞：下から細い道（前頭陥凹）を上り、左右に分かれて仕切りで隔てられた2つの洞へ
+  np(9, 11, 557, 560); // 着く所
+  np(10, 10, 554, 556); // 細い道
+  np(6, 14, 554, 554); // 左右に分かれる
+  np(2, 8, 551, 553); // 左の前頭洞
+  np(12, 17, 551, 553); // 右の前頭洞（間の x9〜11 は仕切り）
+  // 蝶形骨洞
+  np(3, 16, 564, 573);
+  np(10, 10, 574, 574);
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -620,7 +708,7 @@ export function buildMap(seed = 20261123): MapData {
       }
       if (near) {
         const r = regionAtRow(y).id;
-        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' || r === 'omc' ? T.SKIN_WALL : T.BONE_WALL]);
+        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' || r === 'omc' || r === 'sinus' || r === 'frontal' || r === 'sphenoid' ? T.SKIN_WALL : T.BONE_WALL]);
       }
     }
   }
@@ -726,6 +814,16 @@ export function buildMap(seed = 20261123): MapData {
     { kind: 'rhino', tx: 14, ty: 450, zone: 21 },
     // 共通の出口の前（v0.6.1：設計レビュー96）：ボス「鼻茸の房」の根元（房は根元が出るときに作る）
     { kind: 'polyp_root', tx: OMC.root.tx, ty: OMC.root.ty, zone: 24 },
+    // 副鼻腔（v0.6.2：設計レビュー98 §3）
+    { kind: 'np_hflu', tx: 7, ty: 536, zone: 25 },
+    { kind: 'spore', tx: 3, ty: 540, zone: 25 },
+    { kind: 'rhino', tx: 12, ty: 544, zone: 25 },
+    { kind: 'spore', tx: 17, ty: 536, zone: 25 },
+    { kind: 'np_morax', tx: 12, ty: 540, zone: 25 },
+    { kind: 'spore', tx: 4, ty: 552, zone: 26 },
+    { kind: 'np_pneumo', tx: 13, ty: 552, zone: 26 },
+    { kind: 'spore', tx: 6, ty: 568, zone: 27 },
+    { kind: 'np_staph', tx: 13, ty: 570, zone: 27 },
   ];
 
   return {

@@ -128,7 +128,7 @@ describe('鼻甲介の腫れ', () => {
 
 describe('共通の出口の前と鼻茸の房（v0.6.1：設計レビュー96）', () => {
   it('行500〜519 は別の部屋（床は流れない）。入口・戻り・根元は床の上、出口は壁', () => {
-    expect(MAP_H).toBe(520);
+    expect(MAP_H).toBeGreaterThanOrEqual(520); // v0.6.2 で 576行
     expect(regionAtRow(510).id).toBe('omc');
     expect(regionAtRow(510).canal).toBe(false);
     expect(areaAtRow(510).id).toBe('nose_omc');
@@ -137,7 +137,7 @@ describe('共通の出口の前と鼻茸の房（v0.6.1：設計レビュー96�
     const r = reach(OMC.arrive.tx, OMC.arrive.ty);
     expect(r.has(`${OMC.root.tx},${OMC.root.ty}`)).toBe(true);
     expect(r.has(`${NOSE.arrive.tx},${NOSE.arrive.ty}`)).toBe(false); // 鼻腔とは歩いてはつながらない
-    const sp = m.spawns.filter((s) => s.ty >= 500);
+    const sp = m.spawns.filter((s) => s.ty >= 500 && s.ty < 520);
     expect(sp.map((s) => s.kind)).toEqual(['polyp_root']);
   });
   it('房が残っている間は根元に効かない。房は8秒ごとに1つずつ戻る', () => {

@@ -8,7 +8,7 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { DEEP, GATE_RETURN, HILL, NOSE, NP, OMC, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { DEEP, GATE_RETURN, HILL, inNoCarveZone, NOSE, NP, OMC, SINUS, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { doorOpenSec, shouldYawn, TUBE_DOOR } from '../systems/eustachian';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
@@ -17,6 +17,7 @@ import { registerDeepAtticArt } from '../art/deepAtticArt';
 import { registerNasopharynxArt } from '../art/nasopharynxArt';
 import { registerNoseArt } from '../art/noseArt';
 import { registerPolypArt } from '../art/polypArt';
+import { registerSinusArt } from '../art/sinusArt';
 import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from '../systems/polyp';
 import { ALLERGEN_KINDS, isSwollen, NOSE_FX, noseSideAt, noseTierAt, stepSwell } from '../systems/nose';
 import { ADENOID, adenoidBodyDamage, adenoidScale, blockAfterLobeBreak, blockAfterLobeHit, canSummonNp, CH3_CLEAR_REWARD, clogLevel, clogSpeedMul, stepBlock } from '../systems/adenoid';
@@ -79,7 +80,7 @@ interface EnemyState {
 
 /** 崩せる骨の壁（v0.4.3 門・v0.4.4 奥） */
 interface BoneWall {
-  id: 'gate' | 'inner';
+  id: string; // 'gate'・'inner'（上鼓室）、'eth_*'（篩骨洞の薄い仕切り：v0.6.2）
   hp: number;
   max: number;
   img: Phaser.GameObjects.Container;
@@ -170,7 +171,9 @@ const ENEMY_ANIM_FPS = 3; // 敵の2コマの速さ（1秒に3コマ。響きの
 const AREA_FADE_OUT_MS = 110; // 暗転
 const AREA_FADE_IN_MS = 170; // 明転
 const AREA_COVER_COLOR = 0x000000; // エリアの外を覆う幕の色
-const AREA_COVER_DEPTH = 9002; // 暗さ（9000）・響きの粒（9001）より上。攻撃の光など一瞬の演出（9500〜）より下
+// v0.6.2：地図が575行まで伸び、物の深さ（行×16）が9000を超えたので、重ねる層をすべて +10000 した（暗さ 19000・響きの粒 19001・
+// 画面の切り替えの黒い覆い 19002・攻撃の光など 19500〜20000）
+const AREA_COVER_DEPTH = 19002; // 暗さ（19000）・響きの粒（19001）より上。攻撃の光など一瞬の演出（19500〜）より下
 const AREA_EDGE_PX = 4; // 境目からこれだけ入ったら切り替える（px）
 const AREA_EDGE_CALM_PX = TILE; // 境の上下これだけの間は外耳道の床の流れを止める（px。v0.4.3.2：レポート80 §4 案A）
 const AREA_COVER_PAD = 2000; // 地図の外まで覆う余白（px）
@@ -313,6 +316,10 @@ export class FieldScene extends Phaser.Scene {
   private polypFx = { regrowT: POLYP.regrowSec as number, dripT: POLYP.dripEvery as number, drips: [] as { x: number; y: number; t: number; g: Phaser.GameObjects.Graphics }[], wets: [] as { x: number; y: number; t: number; g: Phaser.GameObjects.Graphics }[] };
   private omcFrom = 0; // 0：左の中鼻道から来た、1：右から
   private omcExitImg: Phaser.GameObjects.Image | null = null;
+  // 副鼻腔（v0.6.2：設計レビュー98）
+  private sporeClouds: { x: number; y: number; t: number; g: Phaser.GameObjects.Graphics }[] = [];
+  private frontalChestImg: Phaser.GameObjects.Image | null = null;
+  private sinusHintAt = 0;
   private inputLen = 0;
   private nextHillGi = HILL_GI0;
   private wallHintAt = 0;
@@ -353,6 +360,7 @@ export class FieldScene extends Phaser.Scene {
     registerNasopharynxArt(this); // 上咽頭・番人アデノイドの絵（v0.5.1）
     registerNoseArt(this); // 鼻腔の敵の絵（v0.6.0）
     registerPolypArt(this); // 鼻茸の房の絵（v0.6.1）
+    registerSinusArt(this); // 副鼻腔の敵の絵（v0.6.2）
     registerHillArt(this); // 耳珠の丘の絵（v0.4.5）
     this.mapData = buildMap();
     store.dreamFloor = 0; // 夢の中で終わっていても、読み込んだら起きている
@@ -502,6 +510,7 @@ export class FieldScene extends Phaser.Scene {
     this.setupTube(); // 耳管の出口の扉（v0.5.0）
     this.setupNasopharynx(); // 上咽頭：箱・予告の門・詰所・耳の詰まりの演出（v0.5.1）
     this.setupNose(); // 鼻腔：腫れる鼻甲介・涙の泉・赤い網・扉（v0.6.0）
+    this.setupSinus(); // 副鼻腔：崩せる仕切り・紙の板・壁のふくらみ・扉・箱（v0.6.2）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
     this.zoneCands = SPAWN_ZONES.map((z) => zoneCandidates(this.mapData.tiles, z, isFloor, blocked));
@@ -555,7 +564,7 @@ export class FieldScene extends Phaser.Scene {
 
     // --- 響きの粒（音は奥へ。上皮の小片は外へ流れるので、その対比。設計レビュー15 W6） ---
     for (let i = 0; i < NOTE_COUNT; i++) {
-      const n = this.add.image(0, 0, 'fx_note').setDepth(9001).setAlpha(0);
+      const n = this.add.image(0, 0, 'fx_note').setDepth(19001).setAlpha(0);
       n.setData('life', 0);
       this.notes.push(n);
     }
@@ -564,7 +573,7 @@ export class FieldScene extends Phaser.Scene {
     this.darkTex = (this.textures.exists('darkness')
       ? this.textures.get('darkness')
       : this.textures.createCanvas('darkness', DARK_SIZE, DARK_SIZE)) as Phaser.Textures.CanvasTexture;
-    this.darkness = this.add.image(0, 0, 'darkness').setDepth(9000);
+    this.darkness = this.add.image(0, 0, 'darkness').setDepth(19000);
     this.updateLight();
 
     // --- カメラ ---
@@ -595,7 +604,7 @@ export class FieldScene extends Phaser.Scene {
     this.keys.ONE.on('down', () => this.cast(0));
     this.keys.TWO.on('down', () => this.cast(1));
     this.keys.THREE.on('down', () => this.cast(2));
-    this.markG = this.add.graphics().setDepth(9997);
+    this.markG = this.add.graphics().setDepth(19997);
 
     this.unsubs.push(
       bus.on('input', (v) => this.stick.set(v.stickX, v.stickY)),
@@ -691,6 +700,7 @@ export class FieldScene extends Phaser.Scene {
     this.checkProximity();
     this.updateTube(dt); // 耳管（v0.5.0）
     this.updateNose(dt); // 鼻腔：鼻甲介の腫れ（v0.6.0）
+    this.updateSinus(dt); // 副鼻腔：胞子の雲（v0.6.2）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -867,7 +877,7 @@ export class FieldScene extends Phaser.Scene {
 
   private showFx(x: number, y: number, type: string): void {
     const key = type === 'suction' ? 'fx_suction' : 'fx_slash';
-    const fx = this.add.image(x, y, key).setDepth(9999);
+    const fx = this.add.image(x, y, key).setDepth(19999);
     fx.setRotation(Math.atan2(this.facing.y, this.facing.x) + Math.PI / 2);
     this.tweens.add({
       targets: fx,
@@ -1035,7 +1045,7 @@ export class FieldScene extends Phaser.Scene {
       }
     } else {
       const R = 72;
-      const fx = this.add.image(this.player.x, this.player.y, 'fx_suction').setDepth(9999).setScale(5).setAlpha(0.8);
+      const fx = this.add.image(this.player.x, this.player.y, 'fx_suction').setDepth(19999).setScale(5).setAlpha(0.8);
       this.tweens.add({ targets: fx, scale: 0.5, alpha: 0, angle: -360, duration: 380, onComplete: () => fx.destroy() });
       for (const s of this.targets()) {
         const dx = this.player.x - s.x;
@@ -1126,7 +1136,7 @@ export class FieldScene extends Phaser.Scene {
     if (r.kind === 'none') return;
     // 仲間になる光（絵が大きくなっても、今までと同じ約19ドットの大きさで光らせる：v0.4.2.4）
     const gs = 19 / petArtSize(kind);
-    const glow = this.add.image(x, y, petTextureKey(kind)).setDepth(9999).setScale(gs * 0.125).setAlpha(0);
+    const glow = this.add.image(x, y, petTextureKey(kind)).setDepth(19999).setScale(gs * 0.125).setAlpha(0);
     this.tweens.add({ targets: glow, alpha: 1, scale: gs, duration: 450, yoyo: true, hold: 300, onComplete: () => glow.destroy() });
     this.puff(x, y, 0xfff2a0);
     const name = COMPANIONS[kind].name;
@@ -1215,7 +1225,7 @@ export class FieldScene extends Phaser.Scene {
     if (fixed) body.setImmovable(true);
     this.physics.add.collider(sp, this.layer); // 壁は通り抜けない
     this.puff(x, y, 0xfff2a0);
-    const bar = this.add.graphics().setDepth(9997);
+    const bar = this.add.graphics().setDepth(19997);
     const ring = this.add.ellipse(x, y + 2, 16, 6).setStrokeStyle(1.5, 0x4ab0ff, 0.9).setFillStyle(0x4ab0ff, 0.25);
     return { kind, s: sp, cd: 0.5, ax: x, ay: y, inv: 0, bar, ring, art };
   }
@@ -1342,7 +1352,7 @@ export class FieldScene extends Phaser.Scene {
       sh.trailT -= dt;
       if (sh.trailT <= 0) {
         sh.trailT = 0.03;
-        const tr = this.add.circle(sh.dot.x, sh.dot.y, 2, sh.color, 0.5).setDepth(9997);
+        const tr = this.add.circle(sh.dot.x, sh.dot.y, 2, sh.color, 0.5).setDepth(19997);
         this.tweens.add({ targets: tr, alpha: 0, scale: 0.3, duration: 180, onComplete: () => tr.destroy() });
       }
     }
@@ -1441,7 +1451,7 @@ export class FieldScene extends Phaser.Scene {
     const crit = d?.crit ?? 0;
     if (b.aoe) {
       // 不動：圧の波（範囲の全員）
-      const g = this.add.graphics().setDepth(9998).setPosition(p.ax, p.ay);
+      const g = this.add.graphics().setDepth(19998).setPosition(p.ax, p.ay);
       g.lineStyle(2, 0xf0c0c8, 0.9);
       g.strokeCircle(0, 0, 6);
       this.tweens.add({ targets: g, scale: b.range / 6, alpha: 0, duration: 380, onComplete: () => g.destroy() });
@@ -1453,8 +1463,8 @@ export class FieldScene extends Phaser.Scene {
     if (b.shot) {
       // 射撃：仲間ごとの色の光る玉を飛ばす。狙った敵を追いかけて当たる（v0.2.13 Z3）
       const color = PET_SHOT_COLOR[p.kind] ?? 0xf19aae;
-      const glow = this.add.circle(p.s.x, p.s.y - 4, 5, color === 0x2a2a34 ? 0xffffff : color, 0.3).setDepth(9998);
-      const dot = this.add.circle(p.s.x, p.s.y - 4, 3, color).setDepth(9999);
+      const glow = this.add.circle(p.s.x, p.s.y - 4, 5, color === 0x2a2a34 ? 0xffffff : color, 0.3).setDepth(19998);
+      const dot = this.add.circle(p.s.x, p.s.y - 4, 3, color).setDepth(19999);
       if (color === 0x2a2a34) dot.setStrokeStyle(1, 0xffffff);
       this.petShots.push({ dot, glow, t, pow, mult: b.mult, crit, life: 1.5, trailT: 0, color });
       return;
@@ -1520,6 +1530,17 @@ export class FieldScene extends Phaser.Scene {
       if (block !== 'まだ使えない') bus.emit('toast', { text: block, kind: 'warn' });
       return;
     }
+    // 蝶形骨洞の壁のふくらみ（視神経・内頸動脈）の近くでは、削る処置を使わない（v0.6.2：MED-SIN-07 の演出）
+    if (id !== 'cautery') {
+      const z = inNoCarveZone(this.player.x, this.player.y);
+      if (z) {
+        if (this.time.now >= this.sinusHintAt) {
+          this.sinusHintAt = this.time.now + 2500;
+          bus.emit('toast', { text: z === 'optic' ? 'すぐそばに視神経のふくらみ。ここでは削る処置を使わない' : 'すぐそばに内頸動脈のふくらみ。ここでは削る処置を使わない', kind: 'warn' });
+        }
+        return;
+      }
+    }
     if (id === 'incision' && !this.castIncision()) return;
     if (id === 'cautery' && !this.castCautery()) return;
     if (id === 'curette' && !this.castCurette()) return;
@@ -1564,7 +1585,7 @@ export class FieldScene extends Phaser.Scene {
     }
     // 見た目：扇形の弧を2本、外へ広がりながら消える
     const ang = Math.atan2(this.facing.y, this.facing.x);
-    const g = this.add.graphics().setDepth(9999).setPosition(px, py);
+    const g = this.add.graphics().setDepth(19999).setPosition(px, py);
     g.lineStyle(2, 0xe8f4ff, 0.95);
     g.beginPath();
     g.arc(0, 0, INCISION_RADIUS * 0.75, ang - INCISION_HALF_ANGLE, ang + INCISION_HALF_ANGLE);
@@ -1604,7 +1625,7 @@ export class FieldScene extends Phaser.Scene {
     this.faceNearest(CURETTE_RADIUS + 12);
     // 見た目：小さなさじで、えぐるような太い弧
     const ang = Math.atan2(this.facing.y, this.facing.x);
-    const g = this.add.graphics().setDepth(9999).setPosition(px, py);
+    const g = this.add.graphics().setDepth(19999).setPosition(px, py);
     g.lineStyle(3, 0xf4ecd8, 0.95);
     g.beginPath();
     g.arc(0, 0, CURETTE_RADIUS * 0.7, ang - CURETTE_HALF_ANGLE, ang + CURETTE_HALF_ANGLE);
@@ -1619,6 +1640,7 @@ export class FieldScene extends Phaser.Scene {
     for (const w of [...this.boneWalls]) {
       if (inCone(px, py, this.facing.x, this.facing.y, w.body.x, w.body.y, CURETTE_RADIUS + 8, CURETTE_HALF_ANGLE, 10)) this.carveBoneWall(w, 'curette');
     }
+    this.paperPlateCheck(px + this.facing.x * CURETTE_RADIUS, py + this.facing.y * CURETTE_RADIUS);
     const cr = this.crystal;
     if (cr && inCone(px, py, this.facing.x, this.facing.y, cr.body.x, cr.body.y, CURETTE_RADIUS + 8, CURETTE_HALF_ANGLE, 10)) this.cutCrystal('curette');
     return true;
@@ -1628,7 +1650,7 @@ export class FieldScene extends Phaser.Scene {
   private castDrill(): boolean {
     if (this.drillRun) return false;
     this.faceNearest(DRILL_LENGTH);
-    const g = this.add.graphics().setDepth(9999);
+    const g = this.add.graphics().setDepth(19999);
     this.drillRun = { t: DRILL_SEC, tick: 0, n: 0, fx: this.facing.x, fy: this.facing.y, g };
     return true;
   }
@@ -1664,6 +1686,7 @@ export class FieldScene extends Phaser.Scene {
       for (const w of [...this.boneWalls]) {
         if (inLine(px, py, d.fx, d.fy, w.body.x, w.body.y, DRILL_LENGTH, DRILL_WIDTH, 12)) this.carveBoneWall(w, 'drill');
       }
+      this.paperPlateCheck(px + d.fx * DRILL_LENGTH, py + d.fy * DRILL_LENGTH);
       this.puff(px + d.fx * DRILL_LENGTH * Math.random(), py + d.fy * DRILL_LENGTH * Math.random(), 0xf0ead8);
     }
     if (d.t <= 0) {
@@ -1698,6 +1721,13 @@ export class FieldScene extends Phaser.Scene {
   /** 骨の壁にぶつかったとき：器具がないと崩せないことを知らせる。教授の話のきっかけにもなる */
   private bumpWall(_w: BoneWall): void {
     const e = ear();
+    if (_w.id.startsWith('eth')) {
+      // 篩骨洞の薄い仕切り（v0.6.2）
+      if (this.time.now < this.wallHintAt) return;
+      this.wallHintAt = this.time.now + 4000;
+      bus.emit('toast', { text: '薄い骨の仕切り。鋭匙・ドリルで崩すと近道になる', kind: 'info' });
+      return;
+    }
     if (!e.flags.atticSeen) {
       e.flags.atticSeen = true;
       bus.emit('toast', { text: '骨の壁は、骨を削る器具でないと崩せない。集落の教授に相談しよう', kind: 'warn' });
@@ -1730,7 +1760,10 @@ export class FieldScene extends Phaser.Scene {
     w.cracks.destroy();
     w.body.destroy();
     this.boneWalls = this.boneWalls.filter((v) => v !== w);
-    if (w.id === 'gate') {
+    if (w.id.startsWith('eth')) {
+      ear().flags[w.id] = true;
+      bus.emit('toast', { text: '薄い仕切りが崩れて、となりの部屋へ抜けられるようになった', kind: 'good' });
+    } else if (w.id === 'gate') {
       ear().flags.atticGateBroken = true;
       bus.emit('toast', { text: '骨の壁が崩れた！ 上鼓室へ進める', kind: 'good' });
     } else {
@@ -1913,7 +1946,7 @@ export class FieldScene extends Phaser.Scene {
     if (!left.length) return;
     const p = left.reduce((a, c) => (Math.hypot(c.img.x - s.x, c.img.y - s.y) < Math.hypot(a.img.x - s.x, a.img.y - s.y) ? c : a));
     // 見た目：竜から柱へ、紫の筋
-    const g = this.add.graphics().setDepth(9998);
+    const g = this.add.graphics().setDepth(19998);
     g.lineStyle(2, 0xc8a0ff, 0.8);
     g.lineBetween(s.x, s.y, p.img.x, p.img.y - 10);
     this.tweens.add({ targets: g, alpha: 0, duration: 500, onComplete: () => g.destroy() });
@@ -1979,7 +2012,7 @@ export class FieldScene extends Phaser.Scene {
     this.cameras.main.shake(300, 0.006);
     const targets: [number, number][] = [[-40, DEEP.arenaTop * TILE], [MAP_W * TILE + 40, (DEEP.arenaTop + 6) * TILE], [MAP_W * TILE / 2, (DEEP.arenaBottom + 4) * TILE]];
     for (let i = 0; i < DRAGON.fragments; i++) {
-      const g = this.add.circle(s.x, s.y, 5, 0xfff8ff).setDepth(9999).setStrokeStyle(2, 0xc8a0ff);
+      const g = this.add.circle(s.x, s.y, 5, 0xfff8ff).setDepth(19999).setStrokeStyle(2, 0xc8a0ff);
       this.tweens.add({ targets: g, scale: 1.6, yoyo: true, repeat: 4, duration: 160 }); // 光って逃げる
       this.tweens.add({
         targets: g,
@@ -2308,7 +2341,7 @@ export class FieldScene extends Phaser.Scene {
     pg.fillStyle(0xe8949a, 1).fillEllipse(x0 + TILE * 0.8, y0 + TILE * 1.2, TILE * 1.4, TILE * 0.9);
     this.plazaPlug = pg;
     // 耳の詰まり：画面の端がにじむ（画面に固定。演出）。画面の大きさが変わったら描き直す（drawClogFx）
-    this.clogFx = this.add.graphics().setScrollFactor(0).setDepth(9500).setAlpha(0);
+    this.clogFx = this.add.graphics().setScrollFactor(0).setDepth(19500).setAlpha(0);
     this.drawClogFx();
     // 集落の伝声管（第3章クリアのあと）
     this.villagePipeImg = this.add.image(NP.villagePipe.tx * TILE + 8, NP.villagePipe.ty * TILE + 4, 'np_pipe').setDepth(NP.villagePipe.ty * TILE + 8).setVisible(!!e.flags.chapter3Clear);
@@ -3139,6 +3172,175 @@ export class FieldScene extends Phaser.Scene {
     return false;
   }
 
+  // ---------------- 副鼻腔（v0.6.2：設計レビュー98） ----------------
+
+  /** 崩せる仕切り・紙の板・壁のふくらみ・閉じた扉・前頭洞の箱 */
+  private setupSinus(): void {
+    const e = ear();
+    const at = (t: { tx: number; ty: number }) => [t.tx * TILE + 8, t.ty * TILE + 8] as const;
+    for (const sp of SINUS.septa) if (!e.flags[sp.id]) this.addBoneWall(sp.id, sp.tx, sp.ty, SINUS.septumHp);
+    // 紙の板（眼窩との境の薄い骨の板）：迷路の左の外壁に、淡い色の薄い板の模様
+    const paper = this.add.graphics().setDepth(SINUS.mazeTop * TILE);
+    const x0 = SINUS.paperX * TILE;
+    paper.fillStyle(0xf4ead0, 0.55).fillRect(x0 + 9, (SINUS.mazeTop + 1) * TILE, 5, 18 * TILE);
+    paper.lineStyle(1, 0xc8b890, 0.8);
+    for (let y = (SINUS.mazeTop + 1) * TILE + 6; y < (SINUS.mazeTop + 19) * TILE; y += 12) paper.lineBetween(x0 + 9, y, x0 + 14, y + 3);
+    // 蝶形骨洞の壁のふくらみ：視神経（黄）・内頸動脈（赤く脈打つ）
+    const [opt, ica] = SINUS.noCarve;
+    const og = this.add.graphics().setDepth(opt.y + 4);
+    og.fillStyle(0xe8d070, 0.95).fillEllipse(opt.x, opt.y + 4, 56, 14);
+    og.fillStyle(0xfff0b0, 0.9).fillEllipse(opt.x - 6, opt.y + 2, 30, 5);
+    const ig = this.add.graphics().setDepth(ica.y + 4);
+    ig.fillStyle(0xc83040, 0.95).fillEllipse(ica.x + 2, ica.y, 14, 60);
+    ig.fillStyle(0xf07080, 0.9).fillEllipse(ica.x, ica.y - 4, 5, 34);
+    this.tweens.add({ targets: ig, alpha: 0.6, duration: 450, yoyo: true, repeat: -1 });
+    // 削る処置が使えない範囲のうっすらした輪
+    for (const z of SINUS.noCarve) this.add.graphics().setDepth(2).lineStyle(1, z.id === 'optic' ? 0xe8d070 : 0xf07080, 0.35).strokeCircle(z.x, z.y, z.r);
+    // 閉じた扉：上顎洞（v0.6.3 で開く）・下垂体（脳神経外科の予告）
+    this.add.image(...at(SINUS.maxDoor), 'nsg_door').setTint(0xf0c8b8).setDepth(SINUS.maxDoor.ty * TILE + 8);
+    this.add.image(...at(SINUS.pituitaryDoor), 'nsg_door').setDepth(SINUS.pituitaryDoor.ty * TILE + 8);
+    this.frontalChestImg = this.add.image(...at(SINUS.frontalChest), e.flags.frontalChest ? 'nook_chest1' : 'nook_chest0').setDepth(SINUS.frontalChest.ty * TILE + 8);
+  }
+
+  /** 迷路の左の外壁（紙の板）を削ろうとしたら知らせる（何も起きない） */
+  private paperPlateCheck(x: number, y: number): void {
+    if (this.areaId !== 'ethmoid') return;
+    if (x > (SINUS.paperX + 1) * TILE + 4) return;
+    if (y < (SINUS.mazeTop + 1) * TILE || y > (SINUS.mazeTop + 19) * TILE) return;
+    if (this.time.now < this.sinusHintAt) return;
+    this.sinusHintAt = this.time.now + 2500;
+    bus.emit('toast', { text: '左の壁は眼窩との境の薄い骨の板（紙様板）。ここは削らない', kind: 'warn' });
+  }
+
+  /** カビの胞子が倒れたあとの胞子の雲（入ると遅くなる。演出） */
+  private sporeCloud(x: number, y: number): void {
+    const g = this.add.graphics().setDepth(y + 10);
+    g.fillStyle(0xb8d090, 0.35).fillCircle(x, y, 22);
+    g.fillStyle(0xe0f0c0, 0.35).fillCircle(x - 6, y - 4, 10);
+    this.sporeClouds.push({ x, y, t: 4, g });
+    if (!ear().flags.sporeMemo) {
+      ear().flags.sporeMemo = true;
+      this.time.delayedCall(400, () => this.sporeMemo());
+    }
+  }
+
+  private updateSinus(dt: number): void {
+    for (const c of [...this.sporeClouds]) {
+      c.t -= dt;
+      if (c.t <= 0) {
+        c.g.destroy();
+        this.sporeClouds.splice(this.sporeClouds.indexOf(c), 1);
+        continue;
+      }
+      c.g.setAlpha(Math.min(1, c.t));
+      if (Math.hypot(this.player.x - c.x, this.player.y - c.y) < 22) {
+        this.slowUntil = Math.max(this.slowUntil, this.time.now + 120);
+        this.slowMul = 0.7;
+      }
+    }
+  }
+
+  /** 副鼻腔の行き来（共通の出口の前 ⇔ 分かれ道、迷路 ⇔ 前頭洞・蝶形骨洞）、前頭洞の箱、初めての医学メモ */
+  private checkSinus(): void {
+    const p = this.player;
+    if (!p.active || this.dead) return;
+    const e = ear();
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    const go = (t: { tx: number; ty: number }, toast?: string) => {
+      this.teleport(t.tx, t.ty);
+      this.cameras.main.flash(200, 240, 228, 220);
+      if (toast) bus.emit('toast', { text: toast, kind: 'info' });
+    };
+    const memoOnce = (flag: string, fn: () => void) => {
+      if (e.flags[flag]) return;
+      e.flags[flag] = true;
+      this.time.delayedCall(500, fn);
+    };
+    // 共通の出口の前の上の出口（第4章クリアのあと）
+    if (this.areaId === 'nose_omc') {
+      if (e.flags.polypDefeated && near({ tx: OMC.exit.tx, ty: OMC.exit.ty + 1 }, 10)) {
+        go(SINUS.hubArrive, '上の出口をくぐって、副鼻腔へ');
+        memoOnce('sinusHubMemo', () => this.sinusHubMemo());
+      }
+      return;
+    }
+    if (p.y < SINUS.hubTop * TILE) return;
+    if (near(SINUS.hubBack, 9)) return go(SINUS.omcArrive, '共通の出口の前へ戻った');
+    if (near(SINUS.frontalDoor, 9)) {
+      go(SINUS.frontalArrive, '細い道（前頭陥凹）を上って、前頭洞へ');
+      memoOnce('frontalMemo', () => this.frontalMemo());
+      return;
+    }
+    if (near(SINUS.frontalBack, 9)) return go(SINUS.frontalReturn, '篩骨洞の迷路へ戻った');
+    if (near(SINUS.sphenoDoor, 9)) {
+      go(SINUS.sphenoArrive, 'いちばん奥の蝶形骨洞へ');
+      memoOnce('sphenoMemo', () => this.sphenoMemo());
+      return;
+    }
+    if (near(SINUS.sphenoBack, 9)) return go(SINUS.sphenoReturn, '篩骨洞の迷路へ戻った');
+    if (this.areaId === 'ethmoid') memoOnce('ethmoidMemo', () => this.ethmoidMemo());
+    if (!e.flags.frontalChest && near(SINUS.frontalChest, 20)) {
+      e.flags.frontalChest = true;
+      this.frontalChestImg?.setTexture('nook_chest1');
+      for (let i = 0; i < 3; i++) this.gainMaterial('m_drop', SINUS.frontalChest.tx * TILE + 8 + (i - 1) * 10, SINUS.frontalChest.ty * TILE + 14);
+      e.money += 800;
+      this.popNumber(SINUS.frontalChest.tx * TILE + 8, SINUS.frontalChest.ty * TILE - 6, '研究費+800', '#ffd76a');
+      bus.emit('toast', { text: '前頭洞の箱を開けた！ しずく×3・研究費800', kind: 'good' });
+      bus.emit('hud');
+      void this.save(false);
+    }
+  }
+
+  private sinusHubMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '副鼻腔には、頭を軽くする、吸った空気を温め湿らせる、声を響かせる、衝撃をやわらげて大事な構造を守る、などの働きがあるとされます。',
+        '※部屋の形・つながり方は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Sinus Function and Development」',
+      ],
+    });
+  }
+
+  private ethmoidMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '篩骨洞は、鼻と眼窩の間にある 3〜18個の小さな空気の部屋の集まりです。眼窩とは薄い骨の板（紙様板）で隔てられています。副鼻腔の流れの多くが篩骨洞を通るか、その外側の壁に沿うため、「要（かなめ）」とされます。',
+        '※迷路の形と、仕切りを崩せる仕掛けは演出で、手術の説明ではありません。このゲームは医師の監修を受けていません。出典：StatPearls「Sinus Function and Development」、Radiopaedia「Ethmoidal air cells」',
+      ],
+    });
+  }
+
+  private frontalMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '前頭洞は眼窩の上の前頭骨の中にあり、仕切りで左右2つに分かれています。前頭陥凹を通って中鼻道へ流れます。',
+        '※細い道の形・流れの速さは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Nose Paranasal Sinuses」「Sinus Function and Development」',
+      ],
+    });
+  }
+
+  private sphenoMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '蝶形骨洞は蝶形骨の体の中にある、いちばん後ろの副鼻腔です。蝶篩陥凹に開きます。近くには下垂体・視神経・内頸動脈・海綿静脈洞があります。',
+        '※壁のふくらみの見た目と、近くで削る処置が使えない仕掛けは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Nose Sinuses」、Radiopaedia「Sphenoid sinus」',
+      ],
+    });
+  }
+
+  private sporeMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '副鼻腔の真菌の塊（fungal ball）は、粘膜の外で真菌の菌糸が密に固まったものです。いちばん多いのは上顎洞（約94%）で、原因はアスペルギルス属が多く、免疫が正常な人に起こることが多いとされます。',
+        '※敵の姿・胞子の雲は演出です。このゲームは医師の監修を受けていません。出典：Medicina 2019「Invasive and Non-Invasive Fungal Rhinosinusitis」、J Clin Imaging Sci 2016「Sinonasal Fungal Infections and Complications」',
+      ],
+    });
+  }
+
   /** 奥の上鼓室の行き来（骨のすき間・小さな穴）と、ご褒美の箱 */
   private checkDeepAttic(): void {
     const p = this.player;
@@ -3478,7 +3680,7 @@ export class FieldScene extends Phaser.Scene {
     const ct = this.chaseTarget(s, st.def.sight);
     if (!ct) return;
     st.dropT = NIGER_SPORE_SEC;
-    const spore = this.add.circle(s.x, s.y - 6 - this.lift(s) / 2, 2.5, 0x2a2a34).setStrokeStyle(1, 0xb8b8c0).setDepth(9998);
+    const spore = this.add.circle(s.x, s.y - 6 - this.lift(s) / 2, 2.5, 0x2a2a34).setStrokeStyle(1, 0xb8b8c0).setDepth(19998);
     const tx = ct.x;
     const ty = ct.y;
     const len = Math.max(1, Math.hypot(tx - s.x, ty - s.y));
@@ -3720,6 +3922,7 @@ export class FieldScene extends Phaser.Scene {
     if (st.def.polyp === 'root') this.defeatPolyp(st); // 第4章クリア（v0.6.1）
     // ダニのかけらは、倒すと小さな2つに分かれる（v0.6.0。演出）
     if (st.def.kind === 'mite') this.splitMite(s.x, s.y);
+    if (st.def.kind === 'spore') this.sporeCloud(s.x, s.y); // カビの胞子は倒すと胞子の雲を残す（v0.6.2）
     if (st.def.kind === 'rhino' && !ear().flags.rhinoMemo) {
       ear().flags.rhinoMemo = true;
       this.time.delayedCall(400, () => this.rhinoMemo());
@@ -3836,6 +4039,8 @@ export class FieldScene extends Phaser.Scene {
     this.clearFlakes(); // 真珠竜の白いはがれ（v0.4.4）
     this.clearClog(); // 耳の詰まりの演出（v0.5.1）
     this.clearPolypFx(); // 鼻茸のしずく・ぬれた所（v0.6.1）
+    for (const c of this.sporeClouds) c.g.destroy(); // 胞子の雲（v0.6.2）
+    this.sporeClouds = [];
     e.sp = derived().maxSp;
     this.healAllPets(); // 集落に戻ると仲間の体力も戻る（v0.2.13）
     this.resetBoss();
@@ -4280,7 +4485,7 @@ export class FieldScene extends Phaser.Scene {
     this.popNumber(x, y - 34, MATERIALS[id].name, '#c8f0b0');
     // 素材の絵：その場に小さく跳ねて落ち、約1.5秒待ってから主人公に吸い寄せられて消える
     // （設計レビュー34 N1、2026-12-02 ユーザー指定：1〜2秒その場で待機してから吸収）
-    const ico = this.add.image(x, y, `mat_${id}`).setDepth(9500);
+    const ico = this.add.image(x, y, `mat_${id}`).setDepth(19500);
     this.tweens.chain({
       targets: ico,
       tweens: [
@@ -4388,7 +4593,7 @@ export class FieldScene extends Phaser.Scene {
   private flapFx(): void {
     const cx = this.player.x;
     const cy = this.player.y - 28;
-    const g = this.add.graphics().setDepth(9999);
+    const g = this.add.graphics().setDepth(19999);
     const t0 = this.time.now;
     const ev = this.time.addEvent({
       delay: 20, loop: true, callback: () => {
@@ -4616,7 +4821,7 @@ export class FieldScene extends Phaser.Scene {
     this.drawBridge();
     const x = (TYMP.bridge[0] + 1) * TILE;
     for (let i = 0; i < 4; i++) {
-      const r = this.add.circle(x, (TYMP.chasmBottom + 1) * TILE, 6, 0xfff2a8, 0).setStrokeStyle(2, 0xfff2a8, 0.9).setDepth(9998);
+      const r = this.add.circle(x, (TYMP.chasmBottom + 1) * TILE, 6, 0xfff2a8, 0).setStrokeStyle(2, 0xfff2a8, 0.9).setDepth(19998);
       this.tweens.add({ targets: r, y: TYMP.chasmTop * TILE - 8, scale: 2.2, alpha: 0, delay: i * 220, duration: 900, onComplete: () => r.destroy() });
     }
     bus.emit('toast', { text: '伝音の架け橋が直った！ 音が奥へ伝わっていく', kind: 'good' });
@@ -4752,6 +4957,7 @@ export class FieldScene extends Phaser.Scene {
     this.checkHill(); // 耳珠の丘（v0.4.5）
     this.checkNasopharynx(); // 上咽頭（v0.5.1）
     this.checkNose(); // 鼻腔（v0.6.0）
+    this.checkSinus(); // 副鼻腔（v0.6.2）
     const dProf = Phaser.Math.Distance.Between(p.x, p.y, this.professor.x, this.professor.y);
     if (dProf < 22 && !this.nearProfessor) {
       this.nearProfessor = true;
@@ -5007,7 +5213,7 @@ export class FieldScene extends Phaser.Scene {
     const px = this.player.x;
     const py = this.player.y;
     // 見た目：白い輪が画面いっぱいに広がる
-    const ring = this.add.circle(px, py, 10).setStrokeStyle(3, 0xffffff, 0.9).setDepth(9999);
+    const ring = this.add.circle(px, py, 10).setStrokeStyle(3, 0xffffff, 0.9).setDepth(19999);
     this.tweens.add({ targets: ring, scale: Math.max(v.width, v.height) / 10, alpha: 0, duration: 600, onComplete: () => ring.destroy() });
     this.popNumber(px, py - 22, '総回診！', '#ffffff');
     for (const t of this.targets()) {
@@ -5030,7 +5236,7 @@ export class FieldScene extends Phaser.Scene {
     this.popNumber(this.player.x, this.player.y - 22, 'パーティータイム！', '#ff9ad8');
     for (let i = 0; i < 24; i++) this.time.delayedCall(i * 30, () => this.confetti(this.player.x, this.player.y, 40));
     const cols = [0xff4fa0, 0xffd23a, 0x6fe0d0, 0x8fd8ff, 0xa080e0];
-    const lights = cols.map((c) => this.add.circle(this.player.x, this.player.y, 10, c, 0.35).setDepth(9998).setBlendMode(Phaser.BlendModes.ADD));
+    const lights = cols.map((c) => this.add.circle(this.player.x, this.player.y, 10, c, 0.35).setDepth(19998).setBlendMode(Phaser.BlendModes.ADD));
     const t0 = this.time.now;
     const ev = this.time.addEvent({
       delay: 30, loop: true, callback: () => {
@@ -5294,7 +5500,7 @@ export class FieldScene extends Phaser.Scene {
   private rebirthFx(): void {
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
-      const d = this.add.circle(this.player.x, this.player.y, 2, 0xffffff).setDepth(9999);
+      const d = this.add.circle(this.player.x, this.player.y, 2, 0xffffff).setDepth(19999);
       this.tweens.add({ targets: d, x: this.player.x + Math.cos(a) * 26, y: this.player.y + Math.sin(a) * 26, alpha: 0, duration: 700, onComplete: () => d.destroy() });
     }
     this.popNumber(this.player.x, this.player.y - 18, '転生！', '#ffffff');
@@ -5303,7 +5509,7 @@ export class FieldScene extends Phaser.Scene {
   /** 紙吹雪を1つ */
   private confetti(x: number, y: number, spread = 18): void {
     const cols = [0xff4fa0, 0xffd23a, 0x6fe0d0, 0x8fd8ff, 0xffffff, 0xa080e0];
-    const c = this.add.rectangle(x + (Math.random() - 0.5) * spread, y - 10 - Math.random() * 6, 2, 3, cols[Math.floor(Math.random() * cols.length)]).setDepth(9999);
+    const c = this.add.rectangle(x + (Math.random() - 0.5) * spread, y - 10 - Math.random() * 6, 2, 3, cols[Math.floor(Math.random() * cols.length)]).setDepth(19999);
     this.tweens.add({
       targets: c, y: c.y + 18 + Math.random() * 12, x: c.x + (Math.random() - 0.5) * 10, angle: 180, alpha: 0,
       duration: 700 + Math.random() * 400, onComplete: () => c.destroy(),
@@ -5317,7 +5523,7 @@ export class FieldScene extends Phaser.Scene {
     if (!pop) return;
     // ミラーボール：色の光がくるくる回る（3秒）
     const cols = [0xff4fa0, 0xffd23a, 0x6fe0d0, 0x8fd8ff, 0xa080e0];
-    const lights = cols.map((c) => this.add.circle(this.player.x, this.player.y, 10, c, 0.35).setDepth(9998).setBlendMode(Phaser.BlendModes.ADD));
+    const lights = cols.map((c) => this.add.circle(this.player.x, this.player.y, 10, c, 0.35).setDepth(19998).setBlendMode(Phaser.BlendModes.ADD));
     const t0 = this.time.now;
     const ev = this.time.addEvent({
       delay: 30, loop: true, callback: () => {
@@ -5340,7 +5546,7 @@ export class FieldScene extends Phaser.Scene {
     this.popT = 0.18;
     this.confetti(this.player.x, this.player.y + 4, 10);
     if (Math.random() < 0.35) {
-      const n = this.add.image(this.player.x + (Math.random() - 0.5) * 10, this.player.y - 8, 'fx_note').setDepth(9999).setScale(0.7);
+      const n = this.add.image(this.player.x + (Math.random() - 0.5) * 10, this.player.y - 8, 'fx_note').setDepth(19999).setScale(0.7);
       this.tweens.add({ targets: n, y: n.y - 14, alpha: 0, duration: 800, onComplete: () => n.destroy() });
     }
   }
@@ -5436,7 +5642,7 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private puff(x: number, y: number, tint: number): void {
-    const p = this.add.image(x, y, 'fx_puff').setDepth(9998).setTint(tint);
+    const p = this.add.image(x, y, 'fx_puff').setDepth(19998).setTint(tint);
     this.tweens.add({ targets: p, scale: 1.8, alpha: 0, duration: 300, onComplete: () => p.destroy() });
   }
 
@@ -5452,7 +5658,7 @@ export class FieldScene extends Phaser.Scene {
         resolution: 4,
       })
       .setOrigin(0.5)
-      .setDepth(10000);
+      .setDepth(20000);
     this.tweens.add({ targets: t, y: y - 14, alpha: 0, duration: 700, ease: 'Cubic.easeOut', onComplete: () => t.destroy() });
   }
 
