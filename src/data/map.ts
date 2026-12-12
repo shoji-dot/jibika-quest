@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 500; // v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
+export const MAP_H = 520; // v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -66,6 +66,8 @@ export const REGIONS: Region[] = [
   { id: 'nasopharynx', name: '上咽頭', en: 'Nasopharynx', y0: 400, y1: 439, canal: false },
   // v0.6.0：鼻腔（行440〜499）。上が前（鼻の穴）、下が後ろ（後鼻孔）。床は上咽頭の向き（下）へ弱く流れる（線毛の演出：MED-NOSE-03。設計レビュー94）
   { id: 'nose', name: '鼻腔', en: 'Nasal cavity', y0: 440, y1: 499, canal: true, flow: 9 },
+  // v0.6.1：共通の出口の前（行500〜519）。中鼻道の奥の扉から入る部屋。ボス「鼻茸の房」（設計レビュー96）。床は流れない
+  { id: 'omc', name: '共通の出口の前', en: 'Ostiomeatal complex', y0: 500, y1: 519, canal: false },
 ];
 
 /** 鼓室の広間（v0.4.0）の形（タイル） */
@@ -219,6 +221,21 @@ export const NOSE = {
   redNet: { x: [9, 10], y0: 441, y1: 444 }, // 鼻中隔の前の赤い網（キーゼルバッハ部位：MED-NOSE-04）
 } as const;
 
+/**
+ * 共通の出口の前（v0.6.1：設計レビュー96）。中鼻道の奥の扉（左右どちらからでも）から入る1画面の部屋。
+ * 上の真ん中が副鼻腔への出口（第5章）で、ボス「鼻茸の房」が垂れ下がってふさいでいる。部屋の形は演出。
+ */
+export const OMC = {
+  top: 500,
+  bottom: 519,
+  exit: { tx: 10, ty: 502 }, // 副鼻腔への出口（壁。倒したあと開いた見た目）
+  root: { tx: 10, ty: 504 }, // 房の根元（天井から垂れ下がる）
+  arrive: { tx: 10, ty: 515 },
+  back: { tx: 10, ty: 517 }, // 中鼻道へ戻る扉
+  doors: [{ tx: 1, ty: 464 }, { tx: 18, ty: 464 }], // 中鼻道の奥の扉の前（左・右）
+  returns: [{ tx: 1, ty: 467 }, { tx: 18, ty: 467 }], // 中鼻道へ戻ったときに立つ場所
+} as const;
+
 /** 鼻甲介の段の、通り道の腫れる場所（行）：段のいちばん前（上）から2行目 */
 export function swellRow(tier: { y0: number }): number {
   return tier.y0 + 2;
@@ -259,8 +276,10 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   { id: 'nose_back', tx: 7, ty: 497, text: 'この先、上咽頭の広場へ戻る' },
   { id: 'nose_sup_L', tx: 1, ty: 480, text: '上鼻道の奥の扉：後ろの副鼻腔へ（第5章で開く）' },
   { id: 'nose_sup_R', tx: 18, ty: 480, text: '上鼻道の奥の扉：後ろの副鼻腔へ（第5章で開く）' },
-  { id: 'nose_omc_L', tx: 1, ty: 464, text: '中鼻道の奥の扉：副鼻腔の共通の出口（第5章で開く）' },
-  { id: 'nose_omc_R', tx: 18, ty: 464, text: '中鼻道の奥の扉：副鼻腔の共通の出口（第5章で開く）' },
+  { id: 'nose_omc_L', tx: 2, ty: 476, text: '中鼻道の奥に扉：副鼻腔の共通の出口の前へ' },
+  { id: 'nose_omc_R', tx: 17, ty: 476, text: '中鼻道の奥に扉：副鼻腔の共通の出口の前へ' },
+  { id: 'omc_room', tx: 13, ty: 515, text: '共通の出口の前。上の出口の先は副鼻腔' },
+  { id: 'omc_back', tx: 7, ty: 517, text: 'この先、中鼻道へ戻る' },
   { id: 'nose_red_L', tx: 8, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_red_R', tx: 11, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_nostril_L', tx: 6, ty: 442, text: '鼻の穴。外の光が見える' },
@@ -334,6 +353,7 @@ export const SPAWN_ZONES: SpawnZone[] = [
   { id: 'nose_inf', label: '鼻腔・前（下鼻甲介）', stage: 'nose', top: 446, bottom: 461 },
   { id: 'nose_mid', label: '鼻腔・中（中鼻甲介）', stage: 'nose', top: 462, bottom: 477 },
   { id: 'nose_sup', label: '鼻腔・奥（上鼻甲介）', stage: 'nose', top: 478, bottom: 491 },
+  { id: 'omc', label: '共通の出口の前', stage: 'nose', top: 503, bottom: 517 }, // v0.6.1：ボスだけ
 ];
 
 /** 最奥の大耳垢の間（v0.2.11：設計レビュー46 V4）の行の範囲と、主の位置（タイル） */
@@ -582,7 +602,8 @@ export function buildMap(seed = 20261123): MapData {
     }
   }
   for (const [a, b] of NOSE.choanaXs) np(a, b, NOSE.choanaTop, NOSE.choanaTop + 1); // 後鼻孔（左右2つ）
-  np(1, 18, NOSE.roomTop, MAP_H - 2); // 後鼻孔の前室
+  np(1, 18, NOSE.roomTop, 498); // 後鼻孔の前室
+  np(2, 17, OMC.top + 3, OMC.bottom - 2); // 共通の出口の前（v0.6.1）
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -599,7 +620,7 @@ export function buildMap(seed = 20261123): MapData {
       }
       if (near) {
         const r = regionAtRow(y).id;
-        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' ? T.SKIN_WALL : T.BONE_WALL]);
+        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' || r === 'omc' ? T.SKIN_WALL : T.BONE_WALL]);
       }
     }
   }
@@ -703,6 +724,8 @@ export function buildMap(seed = 20261123): MapData {
     { kind: 'np_morax', tx: 5, ty: 450, zone: 21 },
     { kind: 'mite', tx: 13, ty: 454, zone: 21 },
     { kind: 'rhino', tx: 14, ty: 450, zone: 21 },
+    // 共通の出口の前（v0.6.1：設計レビュー96）：ボス「鼻茸の房」の根元（房は根元が出るときに作る）
+    { kind: 'polyp_root', tx: OMC.root.tx, ty: OMC.root.ty, zone: 24 },
   ];
 
   return {

@@ -6,6 +6,7 @@ import type { WeaponType } from '../systems/combat';
 import { BULGE } from '../systems/boss';
 import { DRAGON } from '../systems/pearlDragon';
 import { ADENOID } from '../systems/adenoid';
+import { POLYP } from '../systems/polyp';
 import { PLUG } from '../systems/plug';
 
 export interface WeaponDef {
@@ -75,7 +76,10 @@ export type EnemyKind =
   | 'pollen'
   | 'mite'
   | 'mite_s'
-  | 'rhino';
+  | 'rhino'
+  // 第4章のボス（v0.6.1：設計レビュー96）
+  | 'polyp_root'
+  | 'polyp';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -100,6 +104,7 @@ export interface EnemyDef {
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
   midBoss?: boolean; // 奥の上鼓室の中盤ボス「真珠竜」（v0.4.4：設計レビュー82 RR2。動く・押し戻されない・殻の板）
+  polyp?: 'root' | 'grape'; // 第4章のボス「鼻茸の房」の根元と房（v0.6.1：設計レビュー96。動かない・押し戻されない）
   guard?: 'body' | 'lobe'; // 第3章のボス「番人アデノイド」の本体と左右の張り出し（v0.5.1：設計レビュー87 TT5。動かない・押し戻されない）
   base?: EnemyKind; // 元の種類（第2章の強い仲間など。仲間になるときはこの種類になる：v0.4.0）
   money: number; // 倒すと手に入る研究費（設計レビュー24 F2）
@@ -260,6 +265,18 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'rhino', name: 'ライノ', motif: 'ライノウイルス（かぜ）',
     hp: 135, atk: 22, def: 5, evade: 0.05, speed: 70, wander: 22, sight: 120, exp: 60, group: 1, respawnSec: 25, money: 14, mat: { id: 'm_drop', chance: 0.2 },
     weak: { blade: 1, suction: 1 }, medicalIds: ['MED-RHI-03'], art: 48,
+  },
+  // 第4章のボス「鼻茸の房」（v0.6.1：設計レビュー96）。数値は systems/polyp.ts の POLYP にまとめている（仮）。
+  // 房は吸引に弱く、刃物はやや効きにくい（演出）
+  polyp_root: {
+    kind: 'polyp_root', name: POLYP.name, motif: '鼻茸（根元）',
+    hp: POLYP.rootHp, atk: POLYP.rootAtk, def: POLYP.rootDef, evade: 0, speed: 0, wander: 0, sight: 0, exp: POLYP.exp, group: 1, respawnSec: 0, money: POLYP.money,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-RHI-04'], size: 48, polyp: 'root',
+  },
+  polyp: {
+    kind: 'polyp', name: '房', motif: '鼻茸（垂れ下がった粒）',
+    hp: POLYP.grapeHp, atk: POLYP.grapeAtk, def: POLYP.grapeDef, evade: 0, speed: 0, wander: 0, sight: 0, exp: 0, group: 1, respawnSec: 0, money: 0,
+    weak: { blade: 0.4, suction: 2.0 }, medicalIds: ['MED-RHI-04'], size: 30, polyp: 'grape',
   },
   // 中ボス（鼓膜の門）。数値は systems/boss.ts の BULGE にまとめている（設計レビュー21）
   bulge: {

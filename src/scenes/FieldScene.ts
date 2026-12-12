@@ -8,7 +8,7 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { DEEP, GATE_RETURN, HILL, NOSE, NP, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { DEEP, GATE_RETURN, HILL, NOSE, NP, OMC, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { doorOpenSec, shouldYawn, TUBE_DOOR } from '../systems/eustachian';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
@@ -16,6 +16,8 @@ import { BRIDGE_ORDER, bridgeChoices, canCloseFlap, CLEAR_REWARD, isRightPart } 
 import { registerDeepAtticArt } from '../art/deepAtticArt';
 import { registerNasopharynxArt } from '../art/nasopharynxArt';
 import { registerNoseArt } from '../art/noseArt';
+import { registerPolypArt } from '../art/polypArt';
+import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from '../systems/polyp';
 import { ALLERGEN_KINDS, isSwollen, NOSE_FX, noseSideAt, noseTierAt, stepSwell } from '../systems/nose';
 import { ADENOID, adenoidBodyDamage, adenoidScale, blockAfterLobeBreak, blockAfterLobeHit, canSummonNp, CH3_CLEAR_REWARD, clogLevel, clogSpeedMul, stepBlock } from '../systems/adenoid';
 import { canSummonPearl, carvePlate, DRAGON, freshPlates, pillarStage, plateDamage, platesLeft } from '../systems/pearlDragon';
@@ -101,7 +103,7 @@ function newDragonAi(): DragonAi {
 
 /** 大きな敵（ボス・洞窟の主・幻の主・真珠竜）：押し戻されない・引き寄せられない・仲間にならない */
 function isBigDef(d: EnemyDef | undefined): boolean {
-  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard); // 番人アデノイドと張り出し（v0.5.1）
+  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）
 }
 
 /** 出している仲間（設計レビュー41） */
@@ -178,6 +180,7 @@ const DRAGON_GI0 = 9000; // 真珠竜が呼び出した子の組番号はここ�
 const HILL_GI0 = 9500; // 耳珠の丘の頂上の守りの敵（再出現しない。v0.4.5）
 const ADENO_GI0 = 9800; // 番人アデノイドの張り出し（9800・9801）と、呼び出した菌（9810から）。再出現しない（v0.5.1）
 const ADENO_SUMMON_GI0 = 9810;
+const POLYP_GI0 = 30000; // 鼻茸の房（30000〜30004。再出現しない。v0.6.1）
 const NOSE_GI0 = 20000; // 鼻腔：ダニのかけらが分かれた小さい方（再出現しない。v0.6.0）
 const NP_SUMMON_KINDS: EnemyKind[] = ['np_pneumo', 'np_hflu', 'np_morax', 'np_staph'];
 /** 伝音の架け橋の台（v0.4.6）：橋のたもと（鼓索神経の上の行）の右 */
@@ -306,6 +309,10 @@ export class FieldScene extends Phaser.Scene {
   private nextNoseGi = NOSE_GI0;
   private sneezeReadyAt = 0;
   private springReadyAt = 0;
+  // 鼻茸の房（v0.6.1：設計レビュー96）
+  private polypFx = { regrowT: POLYP.regrowSec as number, dripT: POLYP.dripEvery as number, drips: [] as { x: number; y: number; t: number; g: Phaser.GameObjects.Graphics }[], wets: [] as { x: number; y: number; t: number; g: Phaser.GameObjects.Graphics }[] };
+  private omcFrom = 0; // 0：左の中鼻道から来た、1：右から
+  private omcExitImg: Phaser.GameObjects.Image | null = null;
   private inputLen = 0;
   private nextHillGi = HILL_GI0;
   private wallHintAt = 0;
@@ -345,6 +352,7 @@ export class FieldScene extends Phaser.Scene {
     registerDeepAtticArt(this); // 奥の上鼓室・真珠竜の絵（v0.4.4）
     registerNasopharynxArt(this); // 上咽頭・番人アデノイドの絵（v0.5.1）
     registerNoseArt(this); // 鼻腔の敵の絵（v0.6.0）
+    registerPolypArt(this); // 鼻茸の房の絵（v0.6.1）
     registerHillArt(this); // 耳珠の丘の絵（v0.4.5）
     this.mapData = buildMap();
     store.dreamFloor = 0; // 夢の中で終わっていても、読み込んだら起きている
@@ -502,6 +510,7 @@ export class FieldScene extends Phaser.Scene {
       if (ENEMIES[sp.kind].midBoss && ear().flags.pearlScattered) return;
       // 番人アデノイドも一度倒すと戻らない（v0.5.1）
       if (ENEMIES[sp.kind].guard === 'body' && ear().flags.adenoidDefeated) return;
+      if (ENEMIES[sp.kind].polyp === 'root' && ear().flags.polypDefeated) return; // 鼻茸の房も（v0.6.1）
       this.groupSpawn.set(gi, sp);
       this.spawnGroup(gi, sp);
     });
@@ -515,7 +524,7 @@ export class FieldScene extends Phaser.Scene {
       (_p, en) => this.onTouchEnemy(en as Sprite),
       (_p, en) => {
         const d = ((en as Sprite).getData('st') as EnemyState | undefined)?.def;
-        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard); // 真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
+        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp); // 真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
       },
     );
 
@@ -937,6 +946,15 @@ export class FieldScene extends Phaser.Scene {
       }
     }
     if (st.def.guard === 'lobe') this.adeno.block = blockAfterLobeHit(this.adeno.block, amount);
+    // 鼻茸の房：房が残っている間は根元に効かない（v0.6.1）
+    if (st.def.polyp === 'root') {
+      const n = this.grapesAlive();
+      amount = rootDamage(amount, n);
+      if (amount === 0 && !ear().flags.polypRootHint) {
+        ear().flags.polypRootHint = true;
+        bus.emit('toast', { text: '房が残っていると、根元には効かない！ 先に房を取り除こう（房は吸引に弱い）', kind: 'warn' });
+      }
+    }
     st.hp -= amount;
     // ボスは数字を当たった場所（主人公に近い縁）に出す
     const nx = isBoss ? (s.x + this.player.x) / 2 : s.x;
@@ -2730,6 +2748,12 @@ export class FieldScene extends Phaser.Scene {
       .setDepth(NOSE.villageRoad.ty * TILE + 8)
       .setVisible(!!e.flags.noseExit);
     if (e.flags.adenoidDefeated) this.openNoseGate();
+    // 共通の出口の前：上の出口（副鼻腔へ。第5章）。鼻茸の房を倒すと開いた見た目（v0.6.1）
+    this.omcExitImg = this.add
+      .image(OMC.exit.tx * TILE + 8, OMC.exit.ty * TILE + 8, 'nsg_door')
+      .setTint(0xf0b8c8)
+      .setDepth(OMC.exit.ty * TILE + 8)
+      .setAlpha(e.flags.polypDefeated ? 0.35 : 1);
   }
 
   /** 広場の前の門（後鼻孔）が開いた見た目にする */
@@ -2823,6 +2847,8 @@ export class FieldScene extends Phaser.Scene {
       return;
     }
     if (p.y < NOSE.top * TILE) return;
+    if (this.checkOmc(near, go)) return; // 中鼻道の奥の扉・共通の出口の前（v0.6.1）
+    if (this.areaId === 'nose_omc') return;
     if (near(NOSE.back, 9)) return go(NOSE.plazaReturn, '上咽頭の広場へ戻った');
     for (const n of NOSE.nostrils) {
       if (!near(n, 9)) continue;
@@ -2931,6 +2957,186 @@ export class FieldScene extends Phaser.Scene {
         '※敵の姿・強さは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Acute Sinusitis」',
       ],
     });
+  }
+
+  // ---------------- 鼻茸の房（v0.6.1：設計レビュー96） ----------------
+
+  private polypRoot(): Sprite | null {
+    return this.aliveEnemies().find((s) => (s.getData('st') as EnemyState).def.polyp === 'root') ?? null;
+  }
+
+  private grapeSprite(i: number): Sprite | null {
+    return this.aliveEnemies().find((s) => (s.getData('st') as EnemyState).group === POLYP_GI0 + i) ?? null;
+  }
+
+  private grapesAlive(): number {
+    let n = 0;
+    for (let i = 0; i < POLYP.grapes; i++) if (this.grapeSprite(i)) n++;
+    return n;
+  }
+
+  /** 根元が出るたびに：房を5つ全部つけ直し、しずくを消す（倒れて戻ったときも） */
+  private resetPolyp(root: Sprite): void {
+    for (let i = 0; i < POLYP.grapes; i++) {
+      this.grapeSprite(i)?.destroy();
+      this.spawnGrape(root, i);
+    }
+    this.polypFx.regrowT = POLYP.regrowSec;
+    this.polypFx.dripT = POLYP.dripEvery;
+    this.clearPolypFx();
+  }
+
+  private spawnGrape(root: Sprite, i: number): void {
+    const [dx, dy] = POLYP.slots[i];
+    const x = root.x + dx;
+    const y = root.y + dy;
+    this.spawnGroup(POLYP_GI0 + i, { kind: 'polyp', tx: Math.floor(x / TILE), ty: Math.floor(y / TILE), zone: -1 }, 1);
+    this.grapeSprite(i)?.setPosition(x, y);
+  }
+
+  /** 房が戻る・しずくが落ちる・ぬれた所で遅くなる */
+  private updatePolyp(root: Sprite, dt: number): void {
+    if (this.dead || this.areaId !== 'nose_omc') return;
+    const e = ear();
+    const fx = this.polypFx;
+    if (!e.flags.polypSeen) {
+      e.flags.polypSeen = true;
+      bus.emit('toast', { text: '出口をふさぐ、垂れ下がった房……鼻茸の房だ！', kind: 'warn' });
+      this.time.delayedCall(600, () => this.polypMemo());
+    }
+    // 房が1つずつ戻る
+    const alive = Array.from({ length: POLYP.grapes }, (_, i) => !!this.grapeSprite(i));
+    const r = stepRegrow(fx.regrowT, dt, alive.filter(Boolean).length);
+    fx.regrowT = r.t;
+    if (r.grow) {
+      const i = firstEmptySlot(alive);
+      if (i >= 0) {
+        this.spawnGrape(root, i);
+        const g = this.grapeSprite(i);
+        if (g) this.puff(g.x, g.y, 0xf0e0d0);
+      }
+    }
+    // しずく：前触れの輪 → 落ちる → ぬれた所
+    fx.dripT -= dt;
+    if (fx.dripT <= 0) {
+      fx.dripT = POLYP.dripEvery;
+      for (let k = 0; k < POLYP.dripCount; k++) {
+        const x = Phaser.Math.Clamp(this.player.x + (Math.random() - 0.5) * 2 * POLYP.dripSpread, 3 * TILE, 17 * TILE);
+        const y = Phaser.Math.Clamp(this.player.y + (Math.random() - 0.5) * 2 * POLYP.dripSpread, (OMC.top + 4) * TILE, (OMC.bottom - 2) * TILE);
+        const g = this.add.graphics().setDepth(3);
+        g.lineStyle(2, 0xff7080, 0.8).strokeCircle(x, y, POLYP.dripRadius);
+        g.fillStyle(0xff7080, 0.15).fillCircle(x, y, POLYP.dripRadius);
+        fx.drips.push({ x, y, t: POLYP.dripWindup, g });
+      }
+    }
+    for (const d of [...fx.drips]) {
+      d.t -= dt;
+      if (d.t > 0) continue;
+      d.g.destroy();
+      fx.drips.splice(fx.drips.indexOf(d), 1);
+      this.puff(d.x, d.y - 4, 0xe8f0ff);
+      if (Phaser.Math.Distance.Between(this.player.x, this.player.y, d.x, d.y) <= POLYP.dripRadius && this.invuln <= 0) {
+        this.hurtPlayer(contactDamage(POLYP.dripAtk, derived().res));
+      }
+      const w = this.add.graphics().setDepth(2);
+      w.fillStyle(0xd0e8f8, 0.45).fillEllipse(d.x, d.y, POLYP.dripRadius * 2.2, POLYP.dripRadius * 1.4);
+      fx.wets.push({ x: d.x, y: d.y, t: POLYP.wetSec, g: w });
+    }
+    for (const w of [...fx.wets]) {
+      w.t -= dt;
+      if (w.t <= 0) {
+        w.g.destroy();
+        fx.wets.splice(fx.wets.indexOf(w), 1);
+        continue;
+      }
+      w.g.setAlpha(Math.min(1, w.t));
+      if (Math.abs(this.player.x - w.x) < POLYP.dripRadius * 1.1 && Math.abs(this.player.y - w.y) < POLYP.dripRadius * 0.7) {
+        this.slowUntil = Math.max(this.slowUntil, this.time.now + 120);
+        this.slowMul = POLYP.wetSlowMul;
+      }
+    }
+  }
+
+  private clearPolypFx(): void {
+    for (const d of this.polypFx.drips) d.g.destroy();
+    for (const w of this.polypFx.wets) w.g.destroy();
+    this.polypFx.drips = [];
+    this.polypFx.wets = [];
+  }
+
+  /** 根元を倒したとき：房が消え、副鼻腔への出口が見える → 第4章クリア */
+  private defeatPolyp(st: EnemyState): void {
+    for (let i = 0; i < POLYP.grapes; i++) {
+      const g = this.grapeSprite(i);
+      if (g) {
+        this.puff(g.x, g.y, 0xffffff);
+        g.destroy();
+      }
+    }
+    this.clearPolypFx();
+    this.groupSpawn.delete(st.group);
+    this.groupsDead.delete(st.group);
+    const e = ear();
+    e.flags.polypDefeated = true;
+    this.omcExitImg?.setAlpha(0.35);
+    this.cameras.main.shake(260, 0.005);
+    this.time.delayedCall(900, () => this.clearChapter4());
+  }
+
+  /** 第4章クリア：称号・ご褒美、教授の話（台帳のまま。治療は書かない） */
+  private clearChapter4(): void {
+    const e = ear();
+    if (e.flags.chapter4Clear) return;
+    e.flags.chapter4Clear = true;
+    this.cameras.main.flash(500, 255, 240, 236);
+    const titles = store.data!.series.titles;
+    if (!titles.includes(CH4_CLEAR_REWARD.title)) titles.push(CH4_CLEAR_REWARD.title);
+    e.money += CH4_CLEAR_REWARD.money;
+    bus.emit('questExp', { amount: CH4_CLEAR_REWARD.exp });
+    bus.emit('dialog', { speaker: 'ヒビキ', lines: ['房が取れて、根元も引っ込んだ。上の出口の奥から、ひんやりした空気が流れてくる……副鼻腔だ。'] });
+    bus.emit('dialog', {
+      speaker: '教授（伝声管）',
+      lines: ['見事だ。中鼻道の奥、副鼻腔の流れが集まる通り道を開いたな。', 'この先は副鼻腔。上顎洞・篩骨洞・前頭洞・蝶形骨洞……入り組んだ洞窟だ。準備ができたら、また伝えよう。'],
+    });
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-SIN-03（等級A）
+        '中鼻甲介の外側には、上顎洞・前篩骨洞・前頭洞の流れが集まる通り道（ostiomeatal complex）があります。',
+        '※房が出口をふさぐ形・部屋の形は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Nose Paranasal Sinuses」、Radiopaedia「Ostiomeatal complex」',
+      ],
+      onClose: () => {
+        bus.emit('toast', { text: `第4章 クリア！ 称号「${CH4_CLEAR_REWARD.title}」・研究費${CH4_CLEAR_REWARD.money}`, kind: 'good' });
+        bus.emit('hud');
+        void this.save(false);
+      },
+    });
+  }
+
+  /** 鼻茸の房に初めて会ったとき（台帳 MED-RHI-04） */
+  private polypMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '鼻茸は、鼻・副鼻腔の粘膜の、良性の炎症性の増殖です。慢性副鼻腔炎に多く、鼻づまり・においの低下などが起こります。',
+        '※房が伸びる速さ・しずく・吸引に弱いのは演出で、実際の育ち方や治療を表すものではありません。このゲームは医師の監修を受けていません。出典：StatPearls「Nasal Polyps」',
+      ],
+    });
+  }
+
+  /** 中鼻道の奥の扉 ⇔ 共通の出口の前 */
+  private checkOmc(near: (t: { tx: number; ty: number }, r: number) => boolean, go: (t: { tx: number; ty: number }, toast?: string) => void): boolean {
+    for (let i = 0; i < OMC.doors.length; i++) {
+      if (!near(OMC.doors[i], 9)) continue;
+      this.omcFrom = i;
+      go(OMC.arrive, ear().flags.polypDefeated ? '共通の出口の前へ' : '中鼻道の奥の扉を押し開けた……');
+      return true;
+    }
+    if (this.areaId === 'nose_omc' && near(OMC.back, 9)) {
+      go(OMC.returns[this.omcFrom], '中鼻道へ戻った');
+      return true;
+    }
+    return false;
   }
 
   /** 奥の上鼓室の行き来（骨のすき間・小さな穴）と、ご褒美の箱 */
@@ -3080,7 +3286,15 @@ export class FieldScene extends Phaser.Scene {
       const s = this.enemies.create(x, y, bigPlug ? 'plug0' : def.kind) as Sprite;
       if (!bigPlug && def.guard !== 'body') this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
       const b = s.body as Body;
-      if (def.guard === 'body') {
+      if (def.polyp === 'root') {
+        // 鼻茸の房の根元（48×48。v0.6.1）：動かない
+        b.setSize(40, 28).setOffset(4, 4);
+        b.setImmovable(true);
+      } else if (def.polyp === 'grape') {
+        // 房（32×32）：動かない
+        b.setSize(20, 22).setOffset(6, 6);
+        b.setImmovable(true);
+      } else if (def.guard === 'body') {
         // 番人アデノイド（64×64。v0.5.1）：当たり判定は房と腕（絵より小さい）。動かない
         b.setSize(48, 36).setOffset(8, 18);
         b.setImmovable(true);
@@ -3120,6 +3334,10 @@ export class FieldScene extends Phaser.Scene {
       if (def.guard === 'body') {
         this.resetAdenoid(s);
         continue; // 本体の大きさは「ふさがり」で変える（ぷるぷるの動きはつけない）
+      }
+      if (def.polyp === 'root') {
+        this.resetPolyp(s);
+        continue;
       }
       // ぷるぷる動く（洞窟の主はゆっくり、小さく）
       this.tweens.add({
@@ -3178,6 +3396,12 @@ export class FieldScene extends Phaser.Scene {
       if (st.def.guard) {
         b.setVelocity(0, 0);
         if (st.def.guard === 'body') this.updateAdenoid(s, dt);
+        continue;
+      }
+      // 鼻茸の房も動かない（v0.6.1：設計レビュー96）
+      if (st.def.polyp) {
+        b.setVelocity(0, 0);
+        if (st.def.polyp === 'root') this.updatePolyp(s, dt);
         continue;
       }
       // 動かない敵（ニゲル・洞窟の主）は押されても動かない
@@ -3421,6 +3645,18 @@ export class FieldScene extends Phaser.Scene {
       this.breakLobe(s, st);
       return;
     }
+    // 鼻茸の房の粒は取れるだけ（経験値・研究費・落とし物はない。根元が生きていれば、また伸びる：v0.6.1）
+    if (st.def.polyp === 'grape') {
+      for (let k = 0; k < 2; k++) this.puff(s.x + (Math.random() - 0.5) * 10, s.y + (Math.random() - 0.5) * 10, 0xf0e0d0);
+      this.tweens.killTweensOf(s);
+      s.disableBody(true, true);
+      s.destroy();
+      if (this.grapesAlive() === 0 && !ear().flags.polypOpenHint) {
+        ear().flags.polypOpenHint = true;
+        bus.emit('toast', { text: '房が全部取れた！ 今のうちに根元を攻撃しよう（房はまた伸びてくる）', kind: 'good' });
+      }
+      return;
+    }
     this.puff(s.x, s.y, 0xffffff);
     this.tweens.killTweensOf(s);
     s.disableBody(true, true);
@@ -3481,6 +3717,7 @@ export class FieldScene extends Phaser.Scene {
     if (st.def.midBoss) this.defeatDragon(s, st);
     // 番人アデノイド：第3章クリア（v0.5.1：設計レビュー87 TT5・TT7）
     if (st.def.guard === 'body') this.defeatAdenoid(st);
+    if (st.def.polyp === 'root') this.defeatPolyp(st); // 第4章クリア（v0.6.1）
     // ダニのかけらは、倒すと小さな2つに分かれる（v0.6.0。演出）
     if (st.def.kind === 'mite') this.splitMite(s.x, s.y);
     if (st.def.kind === 'rhino' && !ear().flags.rhinoMemo) {
@@ -3512,6 +3749,7 @@ export class FieldScene extends Phaser.Scene {
       if (now - t < sec * 1000) continue;
       if (ENEMIES[sp.kind].midBoss) continue; // 真珠竜は戻らない（v0.4.4）
       if (ENEMIES[sp.kind].guard) continue; // 番人アデノイドは戻らない（v0.5.1）
+      if (ENEMIES[sp.kind].polyp) continue; // 鼻茸の房も（v0.6.1）
       if (ENEMIES[sp.kind].miniBoss) {
         // 洞窟の主は決まった場所に戻る。主人公が部屋にいる間・近くにいる間は待つ（v0.2.11）
         const x = PLUG_TILE.tx * TILE + 8;
@@ -3597,6 +3835,7 @@ export class FieldScene extends Phaser.Scene {
     this.clearBurns();
     this.clearFlakes(); // 真珠竜の白いはがれ（v0.4.4）
     this.clearClog(); // 耳の詰まりの演出（v0.5.1）
+    this.clearPolypFx(); // 鼻茸のしずく・ぬれた所（v0.6.1）
     e.sp = derived().maxSp;
     this.healAllPets(); // 集落に戻ると仲間の体力も戻る（v0.2.13）
     this.resetBoss();
@@ -3872,6 +4111,13 @@ export class FieldScene extends Phaser.Scene {
       if (db) {
         const dst = db.getData('st') as EnemyState;
         bus.emit('boss', { show: true, name: dst.def.name, hp: dst.hp, max: dst.def.hp, noGauge: true });
+        return;
+      }
+      // 共通の出口の前にいる間は、鼻茸の房の根元の体力と、残りの房を出す（v0.6.1）
+      const pr = this.areaId === 'nose_omc' ? this.polypRoot() : null;
+      if (pr) {
+        const pst = pr.getData('st') as EnemyState;
+        bus.emit('boss', { show: true, name: `${POLYP.name}（房 ${this.grapesAlive()}/${POLYP.grapes}）`, hp: pst.hp, max: pst.def.hp, noGauge: true });
         return;
       }
       // 上咽頭の広場にいる間は、番人アデノイドの体力と「ふさがり」を出す（v0.5.1）

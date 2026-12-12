@@ -18,7 +18,7 @@ export interface Area {
   y1: number;
 }
 
-/** 上から順に、行0〜499をすきまなく区切る */
+/** 上から順に、行0〜519をすきまなく区切る */
 export const AREAS: Area[] = [
   { id: 'gate', name: '鼓膜の間', en: 'Tympanic membrane', y0: 0, y1: 9 },
   { id: 'canal3', name: '外耳道3（骨部の奥）', en: 'Bony part (deep)', y0: 10, y1: 49 },
@@ -56,6 +56,7 @@ export const AREAS: Area[] = [
   { id: 'nose_mid', name: '鼻腔・中（中鼻甲介）', en: 'Middle turbinate', y0: 462, y1: 477 },
   { id: 'nose_sup', name: '鼻腔・奥（上鼻甲介）', en: 'Superior turbinate', y0: 478, y1: 491 },
   { id: 'nose_choana', name: '後鼻孔の前室', en: 'Choanae', y0: 492, y1: 499 },
+  { id: 'nose_omc', name: '共通の出口の前', en: 'Ostiomeatal complex', y0: 500, y1: 519 }, // v0.6.1
 ];
 
 /** 行が属するエリア（範囲外は端のエリア） */

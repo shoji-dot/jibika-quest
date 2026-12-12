@@ -1,8 +1,9 @@
 // 鼻腔（v0.6.0：設計レビュー94 §3）
 import { describe, expect, it } from 'vitest';
 import { areaAtRow } from '../src/data/areas';
-import { buildMap, NOSE, regionAtRow, SPAWN_ZONES, swellRow, T, TYMP_SIGNS, WALKABLE } from '../src/data/map';
+import { buildMap, MAP_H, NOSE, OMC, regionAtRow, SPAWN_ZONES, swellRow, T, TYMP_SIGNS, WALKABLE } from '../src/data/map';
 import { ENEMIES } from '../src/data/gameData';
+import { firstEmptySlot, POLYP, rootDamage, stepRegrow } from '../src/systems/polyp';
 import { ALLERGEN_KINDS, isSwollen, noseSideAt, noseTierAt, stepSwell, SWELL } from '../src/systems/nose';
 
 const m = buildMap();
@@ -62,10 +63,15 @@ describe('鼻腔の地図', () => {
         for (const x of sd.mound) expect(walk(x, t.y0 + 5)).toBe(false); // 鼻甲介の盛り上がり
       }
     }
-    for (const id of ['nose_omc_L', 'nose_omc_R', 'nose_sup_L', 'nose_sup_R']) {
+    for (const id of ['nose_sup_L', 'nose_sup_R']) {
       const sg = TYMP_SIGNS.find((v) => v.id === id)!;
       expect(walk(sg.tx, sg.ty)).toBe(true);
       expect(m.tiles[sg.ty - 1][sg.tx]).toBe(T.SKIN_WALL); // 扉は鼻道の前の端の壁
+    }
+    // 中鼻道の奥の扉の前（v0.6.1：共通の出口の前へ）
+    for (const d of OMC.doors) {
+      expect(walk(d.tx, d.ty)).toBe(true);
+      expect(m.tiles[d.ty - 1][d.tx]).toBe(T.SKIN_WALL);
     }
   });
 
@@ -80,7 +86,7 @@ describe('鼻腔の地図', () => {
   });
 
   it('敵：段ごと・左右ごとにアレルゲン1組（腫れる仕掛けが必ず働く）', () => {
-    const sp = m.spawns.filter((s) => s.ty >= 440);
+    const sp = m.spawns.filter((s) => s.ty >= 440 && s.ty < 500);
     expect(sp).toHaveLength(12);
     for (const t of NOSE.tiers) {
       for (const side of ['L', 'R'] as const) {
@@ -117,5 +123,35 @@ describe('鼻甲介の腫れ', () => {
     expect(ENEMIES.pollen.medicalIds).toContain('MED-RHI-01');
     expect(ENEMIES.rhino.medicalIds).toEqual(['MED-RHI-03']);
     expect(ENEMIES.mite_s.respawnSec).toBe(0);
+  });
+});
+
+describe('共通の出口の前と鼻茸の房（v0.6.1：設計レビュー96）', () => {
+  it('行500〜519 は別の部屋（床は流れない）。入口・戻り・根元は床の上、出口は壁', () => {
+    expect(MAP_H).toBe(520);
+    expect(regionAtRow(510).id).toBe('omc');
+    expect(regionAtRow(510).canal).toBe(false);
+    expect(areaAtRow(510).id).toBe('nose_omc');
+    for (const t of [OMC.arrive, OMC.back, OMC.root, ...OMC.returns]) expect(walk(t.tx, t.ty), `${t.tx},${t.ty}`).toBe(true);
+    expect(m.tiles[OMC.exit.ty][OMC.exit.tx]).toBe(T.SKIN_WALL);
+    const r = reach(OMC.arrive.tx, OMC.arrive.ty);
+    expect(r.has(`${OMC.root.tx},${OMC.root.ty}`)).toBe(true);
+    expect(r.has(`${NOSE.arrive.tx},${NOSE.arrive.ty}`)).toBe(false); // 鼻腔とは歩いてはつながらない
+    const sp = m.spawns.filter((s) => s.ty >= 500);
+    expect(sp.map((s) => s.kind)).toEqual(['polyp_root']);
+  });
+  it('房が残っている間は根元に効かない。房は8秒ごとに1つずつ戻る', () => {
+    expect(rootDamage(500, 1)).toBe(0);
+    expect(rootDamage(500, 0)).toBe(500);
+    expect(stepRegrow(1, 0.5, 4)).toEqual({ t: 0.5, grow: false });
+    expect(stepRegrow(0.2, 0.5, 4)).toEqual({ t: POLYP.regrowSec, grow: true });
+    expect(stepRegrow(0.2, 0.5, POLYP.grapes).grow).toBe(false);
+    expect(firstEmptySlot([true, false, true, false, true])).toBe(1);
+    expect(firstEmptySlot([true, true, true, true, true])).toBe(-1);
+  });
+  it('房は吸引に弱く、刃物はやや効きにくい。根元・房とも台帳の項目を持つ', () => {
+    expect(ENEMIES.polyp.weak.suction).toBeGreaterThan(1);
+    expect(ENEMIES.polyp.weak.blade).toBeLessThan(1);
+    expect(ENEMIES.polyp_root.medicalIds).toEqual(['MED-RHI-04']);
   });
 });
