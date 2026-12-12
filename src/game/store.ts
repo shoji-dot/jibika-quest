@@ -15,7 +15,8 @@ type Handler<T> = (payload: T) => void;
 export interface Events {
   hud: void; // HP・EXP・エリア名などの再描画
   toast: { text: string; kind?: 'info' | 'good' | 'warn' };
-  dialog: { speaker: string; lines: string[]; onClose?: () => void };
+  /** 会話。choices があると最後の行で選ぶボタンを出し、選んだ番号を onChoice に渡す（v0.4.6） */
+  dialog: { speaker: string; lines: string[]; onClose?: () => void; choices?: string[]; onChoice?: (i: number) => void };
   levelUp: { level: number };
   areaChanged: { name: string; en: string };
   died: void;

@@ -11,6 +11,7 @@ import { registerChapter2Art } from '../art/chapter2Art';
 import { DEEP, GATE_RETURN, HILL, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
+import { BRIDGE_ORDER, bridgeChoices, canCloseFlap, CLEAR_REWARD, isRightPart } from '../systems/reconstruction';
 import { registerDeepAtticArt } from '../art/deepAtticArt';
 import { canSummonPearl, carvePlate, DRAGON, freshPlates, pillarStage, plateDamage, platesLeft } from '../systems/pearlDragon';
 import { dreamTextureKey, registerDreamArt } from '../art/dreamArt';
@@ -170,6 +171,8 @@ const MARUTO_ID = 'i_maruto'; // 丸刀（第2章の鍵になる道具：v0.4.0�
 const DREAM_GI0 = 3000; // 夢回廊の幻の組番号はここから（再出現しない。v0.3.1）
 const DRAGON_GI0 = 9000; // 真珠竜が呼び出した子の組番号はここから（再出現しない。v0.4.4。夢回廊の幻には数えない）
 const HILL_GI0 = 9500; // 耳珠の丘の頂上の守りの敵（再出現しない。v0.4.5）
+/** 伝音の架け橋の台（v0.4.6）：橋のたもと（鼓索神経の上の行）の右 */
+const BRIDGE_PEDESTAL = { tx: TYMP.bridge[1] + 1, ty: TYMP.hallTop } as const;
 const DREAM_REGION_Y0 = REGIONS.find((r) => r.id === 'dream')!.y0;
 const DREAM_REGION_Y1 = REGIONS.find((r) => r.id === 'dream')!.y1;
 const TYMP_REGION_Y0 = REGIONS.find((r) => r.id === 'tympanum')!.y0;
@@ -269,6 +272,11 @@ export class FieldScene extends Phaser.Scene {
   private crystal: { hp: number; img: Phaser.GameObjects.Image; body: Phaser.GameObjects.Rectangle } | null = null;
   private hillChestImg: Phaser.GameObjects.Image | null = null;
   private hillHintAt = 0;
+  // 再建と第2章のクリア（v0.4.6：設計レビュー84 SS3〜SS5）
+  private bridgeG: Phaser.GameObjects.Graphics | null = null;
+  private cartilageWall: Phaser.GameObjects.Rectangle | null = null;
+  /** 問いかけ（壁・架け橋・皮弁）を出したあと、その場所から離れるまで次を出さない */
+  private askedAt: string | null = null;
   private nextHillGi = HILL_GI0;
   private wallHintAt = 0;
   private drillRun: { t: number; tick: number; n: number; fx: number; fy: number; g: Phaser.GameObjects.Graphics } | null = null;
@@ -3289,6 +3297,50 @@ export class FieldScene extends Phaser.Scene {
     // 橋のたもとの印（糸の下をくぐれる所）
     g.lineStyle(1, 0xfff2a8, 0.5);
     g.strokeRect(TYMP.bridge[0] * TILE + 2, y - 3, 2 * TILE - 4, 6);
+    // 伝音の架け橋の台（v0.4.6）と、橋のひび・光
+    this.add.image(...at(BRIDGE_PEDESTAL), 'tymp_sign').setTint(0xd8c8ff).setDepth(BRIDGE_PEDESTAL.ty * TILE + 8);
+    this.bridgeG = this.add.graphics().setDepth(TYMP.chasmBottom * TILE + 20);
+    this.drawBridge();
+    // 作り直した上鼓室の壁（耳珠の軟骨。v0.4.6）
+    if (ear().flags.atticRebuilt) this.buildCartilageWall(false);
+  }
+
+  /** 耳小骨の橋の見た目：真珠竜に侵食されてひび（倒したあと〜直すまで）、直すと光る */
+  private drawBridge(): void {
+    const g = this.bridgeG;
+    if (!g) return;
+    g.clear();
+    const e = ear();
+    const x0 = TYMP.bridge[0] * TILE;
+    const y0 = TYMP.chasmTop * TILE;
+    const h = (TYMP.chasmBottom - TYMP.chasmTop + 1) * TILE;
+    if (e.flags.bridgeRebuilt) {
+      g.lineStyle(2, 0xfff2a8, 0.55);
+      g.strokeRect(x0 + 1, y0, 2 * TILE - 2, h);
+      return;
+    }
+    if (!e.flags.dragonDefeated) return;
+    g.lineStyle(1, 0x3a2c1c, 0.9);
+    const cracks: [number, number, number, number][] = [[4, 3, 10, 11], [10, 11, 7, 19], [20, 6, 26, 14], [26, 14, 22, 24], [12, 28, 18, 36], [5, 38, 13, 45]];
+    for (const [a, b, c, d] of cracks) g.lineBetween(x0 + a, y0 + b, x0 + c, y0 + d);
+  }
+
+  /** 上鼓室の門に、耳珠の軟骨で壁を作る（もう上鼓室には入れない） */
+  private buildCartilageWall(fx: boolean): void {
+    if (this.cartilageWall) return;
+    const cx = (ATTIC.gate.xs[0] + 1) * TILE;
+    const cy = ATTIC.gate.row * TILE + 8;
+    const g = this.add.graphics().setDepth(cy + 8);
+    g.fillStyle(0x1c2a3a, 1).fillRect(cx - TILE, cy - 8, 2 * TILE, TILE);
+    g.fillStyle(0xd8eaf8, 1).fillRect(cx - TILE + 1, cy - 7, 2 * TILE - 2, TILE - 2);
+    g.fillStyle(0xffffff, 1).fillRect(cx - TILE + 3, cy - 5, 10, 2);
+    g.fillStyle(0xa8c8e0, 1).fillRect(cx + 2, cy + 1, 12, 3);
+    const body = this.add.rectangle(cx, cy, 2 * TILE, TILE);
+    this.physics.add.existing(body, true);
+    this.physics.add.collider(this.player, body);
+    this.physics.add.collider(this.enemies, body);
+    this.cartilageWall = body;
+    if (fx) for (let i = 0; i < 6; i++) this.puff(cx + (Math.random() - 0.5) * 28, cy + (Math.random() - 0.5) * 10, 0xe8f4ff);
   }
 
   /** 鼓室の扉・看板に近づいたとき */
@@ -3296,7 +3348,19 @@ export class FieldScene extends Phaser.Scene {
     const p = this.player;
     if (p.y < 208 * TILE) return;
     const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
-    if (near(TYMP_DOOR, 10)) {
+    const e0 = ear();
+    // 第2章の終わり（v0.4.6：設計レビュー84 SS5）：再建が済んだら、皮弁の扉で「皮弁を戻す」
+    if (near(TYMP_DOOR, 14) && canCloseFlap(e0.flags) && !e0.flags.chapter2Clear) {
+      this.ask('flap', '皮弁を戻して、手術を終える？', ['はい（皮弁を戻す）', 'まだ（鼓室に残る）'], (i) => {
+        if (i === 0) this.clearChapter2();
+      });
+      return;
+    }
+    if (near(TYMP_DOOR, 10) && !(canCloseFlap(e0.flags) && !e0.flags.chapter2Clear)) {
+      if (e0.flags.chapter2Clear && !e0.flags.recordDoorTold) {
+        e0.flags.recordDoorTold = true;
+        bus.emit('toast', { text: '記録の扉：手術を終えた鼓室を、記録として見て回れる（手術をやり直すわけではない）', kind: 'info' });
+      }
       // 外耳道へ戻る（鼓膜の前の広間の下の方。門の知らせは出ない）
       this.teleport(GATE_RETURN.tx, GATE_RETURN.ty);
       this.gateShown = false;
@@ -3306,6 +3370,7 @@ export class FieldScene extends Phaser.Scene {
     this.checkDeepAttic(); // 奥の上鼓室（v0.4.4）
     if (!p.active) return;
     const e = ear();
+    this.checkReconstruction(); // 上鼓室の壁・伝音の架け橋（v0.4.6）
     if (!e.flags.atticMemo && p.y >= ATTIC.top * TILE && p.y < (ATTIC.bottom + 1) * TILE) {
       e.flags.atticMemo = true;
       this.atticMemo();
@@ -3317,8 +3382,142 @@ export class FieldScene extends Phaser.Scene {
     const sg = TYMP_SIGNS.find((v) => near(v, 22));
     if (sg && sg.id !== this.tympSignNear) {
       this.tympSignNear = sg.id;
-      bus.emit('toast', { text: sg.text, kind: sg.id === 'tegmen' ? 'warn' : 'info' });
+      // 耳管の口：第2章クリアのあとは「第3章で開く」（v0.4.6）
+      const text = sg.id === 'tube' && e.flags.chapter2Clear ? '耳管の口。上咽頭へ続く（第3章で開く）' : sg.text;
+      bus.emit('toast', { text, kind: sg.id === 'tegmen' ? 'warn' : 'info' });
     } else if (!sg) this.tympSignNear = null;
+  }
+
+  // ---------------- 再建と第2章のクリア（v0.4.6：設計レビュー84 SS3〜SS5） ----------------
+
+  /** 選ぶ問いかけを出す。同じ場所では、いったん離れるまでもう一度は出さない */
+  private ask(id: string, question: string, choices: string[], cb: (i: number) => void, speaker = 'ヒビキ'): void {
+    if (this.askedAt === id) return;
+    this.askedAt = id;
+    (this.player.body as Body).setVelocity(0, 0);
+    bus.emit('dialog', { speaker, lines: [question], choices, onChoice: cb });
+  }
+
+  /** 上鼓室の門・架け橋の台に近づいたとき */
+  private checkReconstruction(): void {
+    const p = this.player;
+    const e = ear();
+    const near = (x: number, y: number, r: number) => Phaser.Math.Distance.Between(p.x, p.y, x, y) < r;
+    const gateX = (ATTIC.gate.xs[0] + 1) * TILE;
+    const gateY = ATTIC.gate.row * TILE + 8;
+    const atGate = near(gateX, gateY + 10, 22) && p.y > gateY;
+    const atPedestal = near(BRIDGE_PEDESTAL.tx * TILE + 8, BRIDGE_PEDESTAL.ty * TILE + 8, 14);
+    // 離れたら、また問いかけを出せる
+    if (this.askedAt === 'wall' && !atGate) this.askedAt = null;
+    if (this.askedAt?.startsWith('bridge') && !atPedestal) this.askedAt = null;
+    if (this.askedAt === 'flap' && Phaser.Math.Distance.Between(p.x, p.y, TYMP_DOOR.tx * TILE + 8, TYMP_DOOR.ty * TILE + 8) > 24) this.askedAt = null;
+    // 上鼓室の壁を作り直す（耳珠の軟骨があるとき）
+    if (atGate && e.flags.tragusCartilage && !e.flags.atticRebuilt) {
+      this.ask('wall', '耳珠の軟骨で、上鼓室の壁を作り直す？（作り直すと、もう上鼓室には入れない）', ['はい（壁を作り直す）', 'まだ'], (i) => {
+        if (i !== 0) return;
+        if (p.y <= gateY + 8) return; // 門の上にいるときは作らない（閉じ込めない）
+        e.flags.atticRebuilt = true;
+        this.buildCartilageWall(true);
+        bus.emit('toast', { text: '上鼓室の壁を、耳珠の軟骨で作り直した！', kind: 'good' });
+        this.reconstructMemo(false);
+        void this.save(false);
+      });
+      return;
+    }
+    // 伝音の架け橋を直す（真珠竜を倒したあと）
+    // （続きの問いは bridgeStep が出す。ここでは最初の1回だけ）
+    if (atPedestal && e.flags.dragonDefeated && !e.flags.bridgeRebuilt && !this.askedAt) {
+      bus.emit('dialog', { speaker: 'ヒビキ', lines: ['耳小骨の橋が侵食されて欠け、音が伝わらなくなっている。', '教授から預かった架け橋の部品を、鼓膜の側から順に置こう。'] });
+      this.bridgeStep(0);
+    }
+  }
+
+  /** 架け橋の部品を置く（step 番目。0から） */
+  private bridgeStep(step: number): void {
+    const choices = bridgeChoices(step);
+    this.askedAt = null; // 続けて問う
+    this.ask(`bridge${step}`, `鼓膜の側から ${step + 1} つ目に置くのは？`, choices, (i) => {
+      if (!isRightPart(step, choices[i])) {
+        bus.emit('dialog', { speaker: 'ヒビキ', lines: ['……音が伝わらない。置き方が違うようだ。もう一度、台に触れて最初からやり直そう。'] });
+        this.askedAt = 'bridgeWrong';
+        return;
+      }
+      this.puff(BRIDGE_PEDESTAL.tx * TILE + 8, BRIDGE_PEDESTAL.ty * TILE, 0xfff2a8);
+      if (step + 1 < BRIDGE_ORDER.length) {
+        this.time.delayedCall(150, () => this.bridgeStep(step + 1));
+        return;
+      }
+      this.fixBridge();
+    });
+  }
+
+  /** 架け橋が直った：光と、鼓膜の側から奥へ流れる音の波 */
+  private fixBridge(): void {
+    const e = ear();
+    e.flags.bridgeRebuilt = true;
+    this.drawBridge();
+    const x = (TYMP.bridge[0] + 1) * TILE;
+    for (let i = 0; i < 4; i++) {
+      const r = this.add.circle(x, (TYMP.chasmBottom + 1) * TILE, 6, 0xfff2a8, 0).setStrokeStyle(2, 0xfff2a8, 0.9).setDepth(9998);
+      this.tweens.add({ targets: r, y: TYMP.chasmTop * TILE - 8, scale: 2.2, alpha: 0, delay: i * 220, duration: 900, onComplete: () => r.destroy() });
+    }
+    bus.emit('toast', { text: '伝音の架け橋が直った！ 音が奥へ伝わっていく', kind: 'good' });
+    this.reconstructMemo(true);
+    void this.save(false);
+  }
+
+  /** 再建の医学メモ（等級Aだけ：台帳 MED-SUR-05・MED-ME-03） */
+  private reconstructMemo(bridge: boolean): void {
+    const e = ear();
+    if (e.flags.reconstructMemo && !bridge) return;
+    const lines: string[] = [];
+    if (bridge) lines.push('ツチ骨は鼓膜に付き、振動をキヌタ骨、アブミ骨へと伝えます。');
+    if (!e.flags.reconstructMemo) {
+      e.flags.reconstructMemo = true;
+      lines.push('真珠腫の手術の終わりには、耳小骨のつながり（耳小骨連鎖）と上鼓室の外側の壁を作り直し、最後に皮弁を戻します。上鼓室の再建に耳珠の軟骨を使う報告があります。');
+    }
+    lines.push(
+      '※部品の置き方・軟骨の壁の見た目・音の波は演出です。実際の再建の方法や材料は、このゲームでは説明しません。このゲームは医師の監修を受けていません。出典：StatPearls「Ear Ossicles」、Beckmann ほか（JoVE 2022）、Bae ほか（PMC6453796）',
+    );
+    bus.emit('dialog', { speaker: '医学メモ', lines });
+  }
+
+  /** 皮弁を戻して第2章クリア */
+  private clearChapter2(): void {
+    const e = ear();
+    if (e.flags.chapter2Clear) return;
+    e.flags.chapter2Clear = true;
+    this.cameras.main.flash(500, 255, 240, 230);
+    this.cameras.main.shake(200, 0.003);
+    const titles = store.data!.series.titles;
+    if (!titles.includes(CLEAR_REWARD.title)) titles.push(CLEAR_REWARD.title);
+    e.money += CLEAR_REWARD.money;
+    bus.emit('questExp', { amount: CLEAR_REWARD.exp });
+    bus.emit('dialog', { speaker: 'ヒビキ', lines: ['皮弁を戻した。……右耳の手術が、終わった。'] });
+    bus.emit('dialog', {
+      speaker: '教授（伝声管）',
+      lines: [
+        'よくやった。最後まで、丁寧な手術だった。',
+        '逃げた欠片のことは、忘れずにいよう。',
+        '次は、耳管を下って上咽頭へ向かう。準備ができたら知らせる。',
+      ],
+    });
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-ME-04（等級A）
+        '耳管は、中耳と上咽頭（鼻の奥）をつなぎ、中耳の換気や圧の調整を担っています。',
+        '※このゲームは医師の監修を受けていません。出典：StatPearls（中耳）',
+      ],
+      onClose: () => {
+        bus.emit('toast', { text: `第2章 クリア！ 称号「${CLEAR_REWARD.title}」・研究費${CLEAR_REWARD.money}`, kind: 'good' });
+        bus.emit('hud');
+        // 皮弁を戻したので、外耳道へ出る
+        this.teleport(GATE_RETURN.tx, GATE_RETURN.ty);
+        this.gateShown = false;
+        void this.save(false);
+      },
+    });
   }
 
   /** 上鼓室に初めて入ったときの医学メモ（等級Aだけ：台帳 MED-ME-02） */

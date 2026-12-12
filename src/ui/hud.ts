@@ -36,7 +36,7 @@ export function initHud(): void {
     toast(`レベル ${level} に上がった！ ステータスポイント +3（☰から配分）`, 'good');
     renderHud();
   });
-  bus.on('dialog', (d) => showDialog(d.speaker, d.lines, d.onClose));
+  bus.on('dialog', (d) => showDialog(d.speaker, d.lines, d.onClose, d.choices, d.onChoice));
   bus.on('boss', (b) => {
     $('boss-bar').hidden = !b.show;
     $('btn-incise').hidden = !(b.show && b.incise);
@@ -142,12 +142,54 @@ export function toast(text: string, kind: 'info' | 'good' | 'warn' = 'info'): vo
 }
 
 // ---- 会話 ----
-let queue: { speaker: string; lines: string[]; onClose?: () => void }[] = [];
-let current: { speaker: string; lines: string[]; onClose?: () => void; i: number } | null = null;
+interface DialogEntry {
+  speaker: string;
+  lines: string[];
+  onClose?: () => void;
+  choices?: string[];
+  onChoice?: (i: number) => void;
+}
+let queue: DialogEntry[] = [];
+let current: (DialogEntry & { i: number }) | null = null;
 
-function showDialog(speaker: string, lines: string[], onClose?: () => void): void {
-  queue.push({ speaker, lines, onClose });
+function showDialog(speaker: string, lines: string[], onClose?: () => void, choices?: string[], onChoice?: (i: number) => void): void {
+  queue.push({ speaker, lines, onClose, choices, onChoice });
   if (!current) next();
+}
+
+/** 選ぶボタンを出している間は、タップで先へ進まない（v0.4.6） */
+function choosing(): boolean {
+  return !!current?.choices?.length && current.i === current.lines.length - 1;
+}
+
+/** 最後の行で、選ぶボタンを出す（v0.4.6） */
+function renderChoices(): void {
+  const box = $('dialog');
+  let wrap = box.querySelector<HTMLElement>('.dialog-choices');
+  if (!wrap) {
+    wrap = document.createElement('div');
+    wrap.className = 'dialog-choices';
+    box.querySelector('.dialog-box')!.insertBefore(wrap, box.querySelector('.dialog-next'));
+  }
+  const show = choosing();
+  wrap.hidden = !show;
+  box.querySelector<HTMLElement>('.dialog-next')!.hidden = show;
+  wrap.innerHTML = '';
+  if (!show) return;
+  current!.choices!.forEach((label, i) => {
+    const b = document.createElement('button');
+    b.className = 'quiz-choice';
+    b.textContent = label;
+    b.addEventListener('pointerup', (ev) => {
+      ev.stopPropagation();
+      const cb = current?.onChoice;
+      if (current) current.choices = undefined; // もう一度押されないように
+      next();
+      cb?.(i);
+    });
+    b.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    wrap!.appendChild(b);
+  });
 }
 
 function next(): void {
@@ -175,6 +217,7 @@ function next(): void {
   }
   $('dialog-speaker').textContent = current.speaker;
   $('dialog-text').textContent = current.lines[current.i];
+  renderChoices();
 }
 
 export function initDialog(): void {
@@ -182,11 +225,12 @@ export function initDialog(): void {
   let downAt = 0;
   box.addEventListener('pointerdown', () => (downAt = performance.now()));
   box.addEventListener('pointerup', () => {
+    if (choosing()) return; // 選ぶボタンで答える
     if (performance.now() - downAt < 800) next();
   });
   // PC 用
   window.addEventListener('keydown', (ev) => {
-    if (!box.hidden && (ev.key === 'Enter' || ev.key === ' ')) {
+    if (!box.hidden && !choosing() && (ev.key === 'Enter' || ev.key === ' ')) {
       ev.preventDefault();
       next();
     }
