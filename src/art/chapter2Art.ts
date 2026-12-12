@@ -321,6 +321,28 @@ function makeSunlit(scene: Phaser.Scene, src: string, out: string): void {
   scene.textures.addCanvas(out, c);
 }
 
+/** 耳管・上咽頭の敵（v0.5.0）：青みがかった紫に色替え（強い仲間の印。色は演出） */
+function makeMucosal(scene: Phaser.Scene, src: string, out: string): void {
+  if (scene.textures.exists(out) || !scene.textures.exists(src)) return;
+  const img = scene.textures.get(src).getSourceImage() as HTMLCanvasElement | HTMLImageElement;
+  const c = document.createElement('canvas');
+  c.width = img.width;
+  c.height = img.height;
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(img, 0, 0);
+  const d = ctx.getImageData(0, 0, c.width, c.height);
+  const p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    if (p[i + 3] === 0) continue;
+    const l = (p[i] + p[i + 1] + p[i + 2]) / 3;
+    p[i] = Math.min(255, Math.round(l * 0.45 + p[i] * 0.25 + 30));
+    p[i + 1] = Math.min(255, Math.round(l * 0.35 + p[i + 1] * 0.2 + 10));
+    p[i + 2] = Math.min(255, Math.round(l * 0.6 + p[i + 2] * 0.3 + 50));
+  }
+  ctx.putImageData(d, 0, 0);
+  scene.textures.addCanvas(out, c);
+}
+
 /** Phaser のテクスチャを登録する（すでにあれば何もしない）。元の敵の絵のあとに呼ぶ */
 export function registerChapter2Art(scene: Phaser.Scene): void {
   for (const [key, def] of Object.entries(ART)) {
@@ -334,6 +356,11 @@ export function registerChapter2Art(scene: Phaser.Scene): void {
   for (const [src, out] of [['staph', 'hill_staph'], ['aeru', 'hill_aeru']]) {
     makeSunlit(scene, src, out);
     makeSunlit(scene, `${src}_f1`, `${out}_f1`);
+  }
+  // 耳管・上咽頭の敵（v0.5.0）：青みがかった紫に色替え（色は演出）
+  for (const [src, out] of [['pneumo', 'np_pneumo'], ['hflu', 'np_hflu'], ['morax', 'np_morax'], ['staph', 'np_staph'], ['effusion', 'et_mucus']]) {
+    makeMucosal(scene, src, out);
+    makeMucosal(scene, `${src}_f1`, `${out}_f1`);
   }
   makeInflamed(scene, 'pneumo', 'me_pneumo');
   makeInflamed(scene, 'hflu', 'me_hflu');

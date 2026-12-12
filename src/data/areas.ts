@@ -18,7 +18,7 @@ export interface Area {
   y1: number;
 }
 
-/** 上から順に、行0〜349をすきまなく区切る */
+/** 上から順に、行0〜399をすきまなく区切る */
 export const AREAS: Area[] = [
   { id: 'gate', name: '鼓膜の間', en: 'Tympanic membrane', y0: 0, y1: 9 },
   { id: 'canal3', name: '外耳道3（骨部の奥）', en: 'Bony part (deep)', y0: 10, y1: 49 },
@@ -42,6 +42,10 @@ export const AREAS: Area[] = [
   { id: 'hill_slope', name: '耳珠の丘・斜面', en: 'Tragus hill (slope)', y0: 312, y1: 329 },
   { id: 'hill_base', name: '耳珠の丘・ふもと', en: 'Tragus hill (foot)', y0: 330, y1: 343 },
   { id: 'hill_view', name: '丘の見晴らし台', en: 'Hill lookout', y0: 344, y1: 349 },
+  // 耳管（v0.5.0：設計レビュー87 TT2）。鼓室の「耳管の口」から（瞬間移動）。骨部 → 軟骨部 → 出口
+  { id: 'tube_bony', name: '耳管・骨部', en: 'Eustachian tube (bony part)', y0: 350, y1: 369 },
+  { id: 'tube_cart', name: '耳管・軟骨部', en: 'Eustachian tube (cartilaginous part)', y0: 370, y1: 389 },
+  { id: 'tube_exit', name: '耳管の出口', en: 'Pharyngeal opening', y0: 390, y1: 399 },
 ];
 
 /** 行が属するエリア（範囲外は端のエリア） */

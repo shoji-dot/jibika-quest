@@ -18,7 +18,7 @@ describe('出現エリア（設計レビュー17 R2）', () => {
   });
 
   it('組の数は外耳道18組（v0.2.0 で鼓膜の門の守り4組をなくした）＋耳垢の洞窟7組（v0.2.10）＋最奥の主1組（v0.2.11）、エリアごとの内訳は設計どおり', () => {
-    expect(m.spawns.length).toBe(54); // v0.4.0：第2章の鼓室に9組。v0.4.3：上鼓室に真珠竜の子3組。v0.4.4：奥の上鼓室に真珠竜の子6組・真珠竜1組。v0.4.5：耳珠の丘に9組
+    expect(m.spawns.length).toBe(61); // v0.4.0：第2章の鼓室に9組。v0.4.3：上鼓室に真珠竜の子3組。v0.4.4：奥の上鼓室に真珠竜の子6組・真珠竜1組。v0.4.5：耳珠の丘に9組
     const count = (zoneId: string) => {
       const zi = SPAWN_ZONES.findIndex((z) => z.id === zoneId);
       const c: Record<string, number> = {};
@@ -41,6 +41,8 @@ describe('出現エリア（設計レビュー17 R2）', () => {
     expect(count('hill_base')).toEqual({ hill_staph: 2, hill_aeru: 1 }); // v0.4.5
     expect(count('hill_slope')).toEqual({ hill_staph: 2, hill_aeru: 2 });
     expect(count('hill_top')).toEqual({ hill_staph: 1, hill_aeru: 1 });
+    expect(count('tube_bony')).toEqual({ np_pneumo: 2, np_hflu: 1 }); // v0.5.0
+    expect(count('tube_cart')).toEqual({ np_morax: 1, et_mucus: 2, np_staph: 1 });
   });
 
   it('再出現までの時間 ＝ 基本時間 × ステージの倍率', () => {

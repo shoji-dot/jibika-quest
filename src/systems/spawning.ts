@@ -2,7 +2,7 @@
 // 再出現までの時間 ＝ 敵ごとの基本時間（エリアで上書き可）× ステージの倍率
 
 /** 再出現の倍率を持つステージ（外耳道の軟骨部・骨部） */
-export type SpawnStage = 'cart' | 'bony' | 'cave' | 'tympanum' | 'tragus';
+export type SpawnStage = 'cart' | 'bony' | 'cave' | 'tympanum' | 'tragus' | 'tube';
 
 export const STAGE_RESPAWN_MUL: Record<SpawnStage, number> = {
   cart: 1.0,
@@ -10,6 +10,7 @@ export const STAGE_RESPAWN_MUL: Record<SpawnStage, number> = {
   cave: 1.0, // 耳垢の洞窟（v0.2.10）
   tympanum: 1.0, // 第2章 鼓室（v0.4.0）
   tragus: 1, // 耳珠の丘（v0.4.5）
+  tube: 1, // 耳管（v0.5.0）
 };
 
 /** 再出現の位置は主人公からこれ以上離す（px） */

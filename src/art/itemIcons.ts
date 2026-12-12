@@ -224,6 +224,14 @@ const ICONS: Record<string, { palette: Record<string, string>; rows: string[] }>
       '............',
     ],
   },
+  // 水筒（v0.5.0）
+  i_water: {
+    palette: { k: '#1c2430', b: '#3a7ab8', l: '#8ac8f0', w: '#ffffff', c: '#7a5a3a' },
+    rows: [
+      '....kkkk....', '....kcck....', '...kkkkkk...', '..kbbbbblk..', '..kbbbbblk..', '..kbwbbblk..',
+      '..kbwbbblk..', '..kbbbbblk..', '..kbbbbblk..', '..kbbbbblk..', '...kkkkkk...', '............',
+    ],
+  },
   i_onigiri_plus: {
     palette: {"k": "#2a2230", "w": "#ffffff", "W": "#e6e2d8", "n": "#1e2a24", "N": "#344a40", "o": "#f08a5a", "y": "#ffe066"},
     rows: [

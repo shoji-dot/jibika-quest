@@ -1,6 +1,6 @@
 // マップ全体の背景を1枚の絵として描く（設計レビュー15 W1・W2）
 // 当たり判定は従来どおりタイル（map.ts）を使い、この絵は見た目だけ。起動時に1回だけ描く。
-import { MAP_H, MAP_W, REGIONS, TILE, T, TYMP, WALKABLE, type MapData } from '../data/map';
+import { MAP_H, MAP_W, REGIONS, TILE, T, TUBE, TYMP, WALKABLE, type MapData } from '../data/map';
 import { COLORS, bonyness, floorColorAt, hexToRgb, mix, wallColorAt, type RGB } from './worldColors';
 
 /** 再現性のある乱数（毎回同じ模様にする） */
@@ -92,6 +92,8 @@ export class WorldPainter {
           this.paintDream(tx, ty, tile);
         } else if (reg === 'tympanum') {
           this.paintTympanum(tx, ty, tile);
+        } else if (reg === 'tube' && tile !== T.VOID) {
+          this.paintTube(tx, ty, tile); // 耳管（v0.5.0）
         } else if (tile === T.VOID) {
           this.rect(x0, y0, TILE, TILE, COLORS.void);
         } else if (WALKABLE.has(tile)) {
@@ -102,6 +104,44 @@ export class WorldPainter {
           this.paintWall(tx, ty, reg);
         }
         // 家・鼓膜などのタイルは透明のまま（下のタイル層がそのまま見える。個別に描く場合は別の処理で上書き）
+      }
+    }
+  }
+
+  /** 耳管（v0.5.0：設計レビュー87 TT2）。骨部は骨の色、軟骨部・出口は湿った粘膜の色（色は演出） */
+  private paintTube(tx: number, ty: number, tile: number): void {
+    const x0 = tx * TILE;
+    const y0 = ty * TILE;
+    const bony = ty < TUBE.cartTop;
+    if (WALKABLE.has(tile)) {
+      const base: RGB = bony ? [206, 192, 164] : [196, 128, 138];
+      for (let y = 0; y < TILE; y++) {
+        for (let x = 0; x < TILE; x++) {
+          const n = this.r();
+          let c = base;
+          if (n < 0.06) c = mix(base, BLACK, 0.1);
+          else if (n < (bony ? 0.08 : 0.14)) c = mix(base, WHITE, bony ? 0.15 : 0.3); // 軟骨部は湿ったつやを多めに
+          this.put(x0 + x, y0 + y, c);
+        }
+      }
+      // 流れの向き（上咽頭の方＝画面の下）を示す、うすい筋（演出）
+      if (!bony && this.r() < 0.25) {
+        const sx = x0 + 3 + Math.floor(this.r() * 10);
+        for (let i = 0; i < 5; i++) this.put(sx, y0 + 4 + i * 2, mix(base, WHITE, 0.22));
+      }
+      return;
+    }
+    const base: RGB = bony ? [128, 110, 84] : [122, 60, 72];
+    const below = this.walk(tx, ty + 1);
+    const above = this.walk(tx, ty - 1);
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        let c = base;
+        if (bony && (y + ((x / 5) | 0)) % 6 === 0) c = mix(base, WHITE, 0.12);
+        if (this.r() < 0.08) c = mix(c, BLACK, 0.15);
+        if (below && y >= TILE - 3) c = mix(base, LIP, 0.3 - (TILE - 1 - y) * 0.08);
+        if (above && y < 2) c = mix(c, BLACK, 0.25);
+        this.put(x0 + x, y0 + y, c);
       }
     }
   }

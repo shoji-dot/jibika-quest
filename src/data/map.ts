@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 350; // v0.4.5：その下（行300〜349）に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
+export const MAP_H = 400; // v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -58,6 +58,9 @@ export const REGIONS: Region[] = [
   { id: 'tympanum', name: '鼓室の広間', en: 'Tympanic cavity', y0: 208, y1: 299, canal: false },
   // v0.4.5：耳珠の丘（行300〜349）。集落の「丘への小道」からの瞬間移動でつなぐ（地図で下に足す位置は演出）
   { id: 'tragus', name: '耳珠の丘', en: 'Tragus hill', y0: 300, y1: 349, canal: false },
+  // v0.5.0：耳管（行350〜399）。鼓室の「耳管の口」からの瞬間移動でつなぐ。床は上咽頭の向き（画面の下）へ流れる
+  // （中耳の分泌物を上咽頭へ運ぶ働き：台帳 MED-ET-02 の演出）。地図で下に足す位置は演出
+  { id: 'tube', name: '耳管', en: 'Eustachian tube', y0: 350, y1: 399, canal: true },
 ];
 
 /** 鼓室の広間（v0.4.0）の形（タイル） */
@@ -132,6 +135,20 @@ export const HILL = {
   chest: { tx: 5, ty: 345 }, // 見晴らし台の箱
   crystal: { tx: 10, ty: 304 }, // 頂上の「耳珠の軟骨」の結晶
 } as const;
+/**
+ * 耳管（v0.5.0：設計レビュー87 TT2・TT3）。地図の上では一番下（行350〜399）に足し、鼓室の「耳管の口」から瞬間移動でつなぐ。
+ * 外側の3分の1は骨、内側の3分の2は線維軟骨（台帳 MED-ET-01）。画面の分け方・長さの比は演出。
+ */
+export const TUBE = {
+  mouth: { tx: 1, ty: 237 }, // 鼓室の左の壁の「耳管の口」
+  tympReturn: { tx: 3, ty: 237 }, // 耳管から鼓室へ戻ったときに立つ場所
+  back: { tx: 10, ty: 350 }, // 耳管の上の端：鼓室へ戻る
+  arrive: { tx: 10, ty: 352 }, // 耳管に着く場所
+  cartTop: 370, // ここから軟骨部
+  exitTop: 390, // ここから出口
+  door: { row: 394, xs: [9, 10] as const }, // 飲み込むと開く扉
+  landing: { tx: 10, ty: 397 }, // 扉の先（v0.5.1 で上咽頭へ）
+} as const;
 /** 皮弁の扉：鼓室に入ったときに立つ場所と、外耳道へ戻る扉 */
 export const TYMP_ARRIVE = { tx: 10, ty: 244 } as const;
 export const TYMP_DOOR = { tx: 10, ty: 246 } as const;
@@ -150,6 +167,11 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   { id: 'hill_base', tx: 12, ty: 340, text: '耳珠の丘のふもと。頂上に、再建に使う軟骨がある' },
   { id: 'hill_hole', tx: 4, ty: 321, text: '茂みの奥に小さな穴。見晴らしのよい所に出られそうだ' },
   { id: 'hill_top', tx: 13, ty: 308, text: '頂上の結晶：耳珠の軟骨。切開線・鋭匙で切り出せる' },
+  // 耳管（v0.5.0）
+  { id: 'tube_back', tx: 12, ty: 353, text: '鼓室へ戻る耳管の口' },
+  { id: 'tube_cart', tx: 12, ty: 371, text: 'ここから壁が柔らかい（軟骨部）。床の流れが上咽頭の方へ運んでくれる' },
+  { id: 'tube_door', tx: 12, ty: 392, text: '耳管の出口の扉。ふだんは閉じている。飲み込む（水筒）か、あくびで開く' },
+  { id: 'tube_landing', tx: 11, ty: 396, text: 'この先、上咽頭（準備中：次の版）' },
   { id: 'aditus', tx: 16, ty: 217, text: '後ろの上の奥に、乳突洞へ続く口（乳突洞口）。この先は第4章' },
   { id: 'tube', tx: 3, ty: 237, text: '耳管の口。上咽頭へ続く（第3章：準備中）' },
   { id: 'jugular', tx: 6, ty: 241, text: '鼓室の床。薄い骨の下には頸静脈球がある。気をつけて歩こう' },
@@ -208,6 +230,9 @@ export const SPAWN_ZONES: SpawnZone[] = [
   { id: 'hill_base', label: '丘のふもと', stage: 'tragus', top: 333, bottom: 340 },
   { id: 'hill_slope', label: '丘の斜面', stage: 'tragus', top: 313, bottom: 328 },
   { id: 'hill_top', label: '丘の頂上', stage: 'tragus', top: 302, bottom: 309 },
+  // 耳管（v0.5.0：設計レビュー87 TT2・TT4）
+  { id: 'tube_bony', label: '耳管・骨部', stage: 'tube', top: 353, bottom: 368 },
+  { id: 'tube_cart', label: '耳管・軟骨部', stage: 'tube', top: 371, bottom: 388 },
 ];
 
 /** 最奥の大耳垢の間（v0.2.11：設計レビュー46 V4）の行の範囲と、主の位置（タイル） */
@@ -421,6 +446,20 @@ export function buildMap(seed = 20261123): MapData {
   // 見晴らし台（行344〜349。分岐の小部屋）
   grass(4, 15, 345, 347);
   grass(9, 11, HILL.viewExit.ty, HILL.viewExit.ty);
+  // 耳管（v0.5.0：設計レビュー87 TT2）。骨部は骨の床、軟骨部・出口は皮膚の床（絵は world.ts で耳管として描く）
+  const tube = (x0: number, x1: number, y0: number, y1: number) => {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) floor(x, y, y < TUBE.cartTop ? T.BONE_FLOOR : T.SKIN_FLOOR);
+  };
+  tube(9, 11, TUBE.back.ty, 351);
+  tube(8, 12, 352, 357);
+  tube(5, 10, 358, 363);
+  tube(7, 11, 364, 369);
+  tube(7, 12, 370, 375);
+  tube(10, 14, 376, 381);
+  tube(6, 11, 382, 389);
+  tube(7, 12, 390, 393);
+  for (const x of TUBE.door.xs) floor(x, TUBE.door.row, T.SKIN_FLOOR); // 扉の通り道（扉は物として上に置く）
+  tube(8, 11, 395, 398);
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -437,7 +476,7 @@ export function buildMap(seed = 20261123): MapData {
       }
       if (near) {
         const r = regionAtRow(y).id;
-        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' ? T.SKIN_WALL : T.BONE_WALL]);
+        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) ? T.SKIN_WALL : T.BONE_WALL]);
       }
     }
   }
@@ -513,6 +552,14 @@ export function buildMap(seed = 20261123): MapData {
     { kind: 'hill_staph', tx: 10, ty: 314, zone: 14 },
     { kind: 'hill_aeru', tx: 6, ty: 306, zone: 15 },
     { kind: 'hill_staph', tx: 14, ty: 305, zone: 15 },
+    // 耳管（v0.5.0：設計レビュー87 TT4）：骨部3組・軟骨部4組
+    { kind: 'np_pneumo', tx: 10, ty: 355, zone: 16 },
+    { kind: 'np_hflu', tx: 7, ty: 360, zone: 16 },
+    { kind: 'np_pneumo', tx: 9, ty: 366, zone: 16 },
+    { kind: 'np_morax', tx: 9, ty: 373, zone: 17 },
+    { kind: 'et_mucus', tx: 12, ty: 378, zone: 17 },
+    { kind: 'np_staph', tx: 8, ty: 384, zone: 17 },
+    { kind: 'et_mucus', tx: 9, ty: 387, zone: 17 },
   ];
 
   return {

@@ -60,7 +60,13 @@ export type EnemyKind =
   | 'pearlking'
   // 耳珠の丘（v0.4.5：設計レビュー84 SS2）
   | 'hill_staph'
-  | 'hill_aeru';
+  | 'hill_aeru'
+  // 耳管（v0.5.0：設計レビュー87 TT4）
+  | 'np_pneumo'
+  | 'np_hflu'
+  | 'np_morax'
+  | 'np_staph'
+  | 'et_mucus';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -177,6 +183,34 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     hp: 80, atk: 13, def: 3, evade: 0.1, speed: 52, wander: 26, sight: 95, exp: 32, group: 2, respawnSec: 25, money: 10, mat: { id: 'm_slime', chance: 0.3 },
     weak: { blade: 1.0, suction: 1.2 }, medicalIds: ['MED-OE-01'], art: 48,
   },
+  // 耳管（v0.5.0：設計レビュー87 TT4）。アデノイドの病気にかかわる菌として挙げられている菌（台帳 MED-NP-04 の出典 S61）の、上咽頭の色違い。
+  // 強さは真珠竜のころより少し上（仮）。倒すと元の種類として仲間になる
+  np_pneumo: {
+    kind: 'np_pneumo', name: '上咽頭のニューモ', motif: '肺炎球菌', base: 'pneumo',
+    hp: 110, atk: 15, def: 5, evade: 0.05, speed: 46, wander: 18, sight: 95, exp: 40, group: 2, respawnSec: 25, money: 12, mat: { id: 'm_drop', chance: 0.25 },
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-NP-04'], art: 48,
+  },
+  np_hflu: {
+    kind: 'np_hflu', name: '上咽頭のヘモフィ', motif: 'インフルエンザ菌', base: 'hflu',
+    hp: 70, atk: 13, def: 4, evade: 0.1, speed: 52, wander: 22, sight: 95, exp: 30, group: 3, respawnSec: 25, money: 10, mat: { id: 'm_drop', chance: 0.25 },
+    weak: { blade: 1.1, suction: 0.9 }, medicalIds: ['MED-NP-04'], art: 32,
+  },
+  np_morax: {
+    kind: 'np_morax', name: '上咽頭のモラクセ姉妹', motif: 'モラクセラ・カタラーリス', base: 'morax',
+    hp: 95, atk: 15, def: 5, evade: 0.05, speed: 44, wander: 18, sight: 95, exp: 38, group: 2, respawnSec: 25, money: 12, mat: { id: 'm_drop', chance: 0.25 },
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-NP-04'], art: 48,
+  },
+  np_staph: {
+    kind: 'np_staph', name: '上咽頭のスタフィ房', motif: '黄色ブドウ球菌', base: 'staph',
+    hp: 62, atk: 14, def: 4, evade: 0, speed: 40, wander: 16, sight: 90, exp: 30, group: 3, respawnSec: 25, money: 10, mat: { id: 'm_cluster', chance: 0.3 },
+    weak: { blade: 1.2, suction: 0.8 }, medicalIds: ['MED-NP-04'], art: 32,
+  },
+  // 耳管・軟骨部の「しめりの塊」：中耳から上咽頭へ運ばれる分泌物の演出（台帳 MED-ET-02）。分泌物そのものを病気としては説明しない
+  et_mucus: {
+    kind: 'et_mucus', name: 'しめりの塊', motif: '耳管を運ばれる分泌物（演出）', base: 'effusion',
+    hp: 130, atk: 12, def: 7, evade: 0, speed: 20, wander: 10, sight: 80, exp: 42, group: 1, respawnSec: 30, money: 10, mat: { id: 'm_drop', chance: 0.35 },
+    weak: { blade: 0.8, suction: 1.5 }, medicalIds: ['MED-ET-02'], art: 48,
+  },
   // 奥の上鼓室の中盤ボス（v0.4.4：設計レビュー82 RR2）。数値は systems/pearlDragon.ts の DRAGON にまとめている（仮）
   pearlking: {
     kind: 'pearlking', name: DRAGON.name, motif: '真珠腫',
@@ -199,12 +233,14 @@ export interface ItemDef {
   fullHeal?: boolean;
   price?: number; // 医療材料室での値段（研究費）
   pet?: 'snack' | 'bell' | 'book'; // 仲間に使う道具（v0.2.14）
-  special?: 'respec' | 'key'; // 特別な道具（v0.3.0：振り直し。v0.4.0：大切な物＝使わずに持っているだけ）
+  special?: 'respec' | 'key' | 'water'; // 特別な道具（v0.3.0：振り直し。v0.4.0：大切な物＝使わずに持っているだけ。v0.5.0：水筒）
 }
 
 export const ITEMS: Record<string, ItemDef> = {
   i_onigiri: { id: 'i_onigiri', name: '当直のおにぎり', desc: 'HPを30回復する。当直室の定番', heal: 30, price: 15 },
   i_onigiri_plus: { id: 'i_onigiri_plus', name: '当直のおにぎり（上）', desc: 'HPを全回復する。具だくさん（薬剤部の調合師と交換）', fullHeal: true },
+  // v0.5.0（設計レビュー87 TT3）：飲み込むと耳管の出口の扉が開く（演出）。HPは戻らない
+  i_water: { id: 'i_water', name: '水筒', desc: '「ごくん」と飲み込む。耳管の出口の扉の近くで飲むと、扉が少し開く', price: 30, special: 'water' },
   // 仲間の道具（v0.2.14 設計レビュー54）。薬と混同しないよう、薬ではない名前にしている
   i_pet_snack: { id: 'i_pet_snack', name: '仲間のおやつ', desc: '連れている仲間（倒れていない）全員の体力が、最大の半分戻る', price: 40, pet: 'snack' },
   i_pet_bell: { id: 'i_pet_bell', name: '目覚めの鈴', desc: '倒れた仲間1匹を復活させる（体力は全部）。とても高価', price: 600, pet: 'bell' },

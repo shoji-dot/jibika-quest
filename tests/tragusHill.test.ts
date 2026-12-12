@@ -26,8 +26,8 @@ function reach(sx: number, sy: number): Set<string> {
 const has = (r: Set<string>, p: { tx: number; ty: number }) => r.has(`${p.tx},${p.ty}`);
 
 describe('耳珠の丘の地図（SS2）', () => {
-  it('地図は350行。行300〜349 は耳珠の丘（外の光）', () => {
-    expect(MAP_H).toBe(350);
+  it('行300〜349 は耳珠の丘（外の光）。v0.5.0 から、その下に耳管', () => {
+    expect(MAP_H).toBeGreaterThanOrEqual(350);
     expect(regionAtRow(300).id).toBe('tragus');
     expect(regionAtRow(349).id).toBe('tragus');
     expect(darknessAtRow(320)).toBeCloseTo(0.05);
@@ -69,7 +69,7 @@ describe('耳珠の丘の地図（SS2）', () => {
     expect(ENEMIES.hill_staph.base).toBe('staph');
     expect(ENEMIES.hill_aeru.base).toBe('aeru');
     expect(ENEMIES.hill_staph.medicalIds).toEqual(['MED-OE-01']);
-    const hill = m.spawns.filter((s) => s.ty >= 300);
+    const hill = m.spawns.filter((s) => s.ty >= 300 && s.ty < 350);
     expect(hill).toHaveLength(9);
     for (const sp of hill) {
       const z = SPAWN_ZONES[sp.zone];

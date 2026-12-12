@@ -8,7 +8,8 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { DEEP, GATE_RETURN, HILL, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { DEEP, GATE_RETURN, HILL, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { doorOpenSec, shouldYawn, TUBE_DOOR } from '../systems/eustachian';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
 import { BRIDGE_ORDER, bridgeChoices, canCloseFlap, CLEAR_REWARD, isRightPart } from '../systems/reconstruction';
@@ -277,6 +278,10 @@ export class FieldScene extends Phaser.Scene {
   private cartilageWall: Phaser.GameObjects.Rectangle | null = null;
   /** 問いかけ（壁・架け橋・皮弁）を出したあと、その場所から離れるまで次を出さない */
   private askedAt: string | null = null;
+  // 耳管（v0.5.0：設計レビュー87 TT2・TT3）
+  private tubeDoor: { img: Phaser.GameObjects.Graphics; body: Phaser.GameObjects.Rectangle; openUntil: number } | null = null;
+  private tubeIdle = 0;
+  private inputLen = 0;
   private nextHillGi = HILL_GI0;
   private wallHintAt = 0;
   private drillRun: { t: number; tick: number; n: number; fx: number; fy: number; g: Phaser.GameObjects.Graphics } | null = null;
@@ -459,6 +464,7 @@ export class FieldScene extends Phaser.Scene {
     this.setupBoneWalls(); // 上鼓室の門・奥の骨の壁（敵の群れができてから。敵も通さないため：v0.4.3・v0.4.4）
     this.setupDeepAttic(); // 奥の上鼓室：白いはがれ・ご褒美の箱（v0.4.4）
     this.setupHill(); // 耳珠の丘：小道の目印・軟骨の結晶・見晴らし台の箱（v0.4.5）
+    this.setupTube(); // 耳管の出口の扉（v0.5.0）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
     this.zoneCands = SPAWN_ZONES.map((z) => zoneCandidates(this.mapData.tiles, z, isFloor, blocked));
@@ -643,6 +649,7 @@ export class FieldScene extends Phaser.Scene {
     this.updateNotes(dt);
     this.updateLight();
     this.checkProximity();
+    this.updateTube(dt); // 耳管（v0.5.0）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -683,6 +690,7 @@ export class FieldScene extends Phaser.Scene {
     if (k.W.isDown || k.UP.isDown) vy = -1;
     if (k.S.isDown || k.DOWN.isDown) vy = 1;
     const len = Math.hypot(vx, vy);
+    this.inputLen = len; // 立ち止まっているか（耳管の扉のあくび：v0.5.0。床の流れで動いていても、操作していなければ立ち止まり）
     if (len > 1) {
       vx /= len;
       vy /= len;
@@ -2080,6 +2088,148 @@ export class FieldScene extends Phaser.Scene {
     }
   }
 
+  // ---------------- 耳管（v0.5.0：設計レビュー87 TT1〜TT3） ----------------
+
+  /** 耳管の出口の扉（ふだんは閉じている） */
+  private setupTube(): void {
+    const cx = (TUBE.door.xs[0] + 1) * TILE;
+    const cy = TUBE.door.row * TILE + 8;
+    const img = this.add.graphics().setDepth(cy + 8);
+    const body = this.add.rectangle(cx, cy, 2 * TILE, TILE);
+    this.physics.add.existing(body, true);
+    this.physics.add.collider(this.player, body, () => {
+      if (this.time.now < this.hillHintAt) return;
+      this.hillHintAt = this.time.now + 4000;
+      bus.emit('toast', { text: '扉は閉じている。飲み込む（道具の「水筒」）か、近くで立ち止まってあくびをすると開く', kind: 'info' });
+    });
+    this.physics.add.collider(this.enemies, body);
+    this.tubeDoor = { img, body, openUntil: 0 };
+    this.drawTubeDoor(false);
+  }
+
+  /** 扉の絵：閉じているときは柔らかい壁がぴったり合わさり、開くと左右に分かれる（演出） */
+  private drawTubeDoor(open: boolean): void {
+    const d = this.tubeDoor;
+    if (!d) return;
+    const g = d.img;
+    g.clear();
+    const x0 = TUBE.door.xs[0] * TILE;
+    const y0 = TUBE.door.row * TILE;
+    const gap = open ? 12 : 0;
+    g.fillStyle(0x4a1c28, 1);
+    g.fillRect(x0 - gap, y0, TILE, TILE);
+    g.fillRect(x0 + TILE + gap, y0, TILE, TILE);
+    g.fillStyle(0xc87888, 1);
+    g.fillRect(x0 - gap + 1, y0 + 1, TILE - 2, TILE - 3);
+    g.fillRect(x0 + TILE + gap + 1, y0 + 1, TILE - 2, TILE - 3);
+    g.fillStyle(0xf0c0c8, 1);
+    g.fillRect(x0 - gap + 2, y0 + 2, 5, 2);
+    g.fillRect(x0 + TILE + gap + 2, y0 + 2, 5, 2);
+  }
+
+  /** 扉を開ける（秒） */
+  private openTubeDoor(sec: number, why: string): void {
+    const d = this.tubeDoor;
+    if (!d || sec <= 0) return;
+    const was = this.time.now < d.openUntil;
+    d.openUntil = Math.max(d.openUntil, this.time.now + sec * 1000);
+    (d.body.body as Phaser.Physics.Arcade.StaticBody).enable = false;
+    this.drawTubeDoor(true);
+    if (!was) bus.emit('toast', { text: `${why}耳管の出口が開いた！`, kind: 'good' });
+    const e = ear();
+    if (!e.flags.tubeDoorMemo) {
+      e.flags.tubeDoorMemo = true;
+      this.time.delayedCall(400, () =>
+        bus.emit('dialog', {
+          speaker: '医学メモ',
+          lines: [
+            // 台帳 MED-ET-02（等級A）
+            '耳管は、あくび・くしゃみ・飲み込み・バルサルバ法のときに、口蓋の筋肉（口蓋帆挙筋・口蓋帆張筋）の働きで開きます。',
+            '働きは3つ：中耳の圧を上咽頭とそろえる、中耳の分泌物を上咽頭へ運ぶ、中耳を大きな音や病原体などから守る。',
+            '※扉・水筒・開いている秒数は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Eustachian Tube Dysfunction」',
+          ],
+        }),
+      );
+    }
+  }
+
+  /** 水筒を飲む（「ごくん」）。扉が近ければ開く */
+  private drinkWater(): void {
+    addItem('i_water', -1);
+    this.popNumber(this.player.x, this.player.y - 14, 'ごくん', '#bfe6ff');
+    bus.emit('hud');
+    const d = this.tubeDoor;
+    const dist = d ? Phaser.Math.Distance.Between(this.player.x, this.player.y, d.body.x, d.body.y) : Infinity;
+    const sec = doorOpenSec('water', dist);
+    if (sec > 0) this.openTubeDoor(sec, '飲み込んだら、');
+    else bus.emit('toast', { text: 'ごくん。……ここでは何も起きない', kind: 'info' });
+  }
+
+  /** 教授の依頼・耳管の口の行き来・扉（閉まる・あくび）・初めての医学メモ */
+  private updateTube(dt: number): void {
+    const p = this.player;
+    if (!p.active || this.dead) return;
+    const e = ear();
+    // 第2章クリアのあと、集落で教授の依頼（設計レビュー87 TT1）
+    if (this.areaId === 'village' && e.flags.chapter2Clear && !e.flags.tubeOpen) {
+      e.flags.tubeOpen = true;
+      bus.emit('dialog', {
+        speaker: '教授',
+        lines: [
+          '右耳の手術、ご苦労だった。次の仕事だ。',
+          '耳管を下って、上咽頭を見てきてほしい。鼓室の左の壁の「耳管の口」を通れるようにしておいた。',
+          '耳管の出口は、ふだんは閉じている。医療材料室で「水筒」を買っていきなさい。',
+        ],
+      });
+      void this.save(false);
+    }
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    const go = (t: { tx: number; ty: number }, toast?: string) => {
+      this.teleport(t.tx, t.ty);
+      this.cameras.main.flash(200, 230, 200, 220);
+      if (toast) bus.emit('toast', { text: toast, kind: 'info' });
+    };
+    if (e.flags.tubeOpen && near(TUBE.mouth, 10)) return go(TUBE.arrive, '耳管の口から、耳管へ下りる');
+    if (p.y < TUBE.back.ty * TILE) return;
+    if (near(TUBE.back, 9)) return go(TUBE.tympReturn);
+    // 初めて耳管に来たとき（台帳 MED-ET-01）
+    if (!e.flags.tubeMemo && this.areaId === 'tube_bony') {
+      e.flags.tubeMemo = true;
+      this.time.delayedCall(500, () =>
+        bus.emit('dialog', {
+          speaker: '医学メモ',
+          lines: [
+            '耳管は中耳から内側へ走り、上咽頭に開きます。外側の3分の1は骨、内側の3分の2は線維軟骨でできています。',
+            '※画面の分け方・長さの比は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Eustachian Tube Dysfunction」',
+          ],
+        }),
+      );
+    }
+    // 扉：時間が来たら閉まる
+    const d = this.tubeDoor;
+    if (!d) return;
+    if (d.openUntil > 0 && this.time.now >= d.openUntil) {
+      d.openUntil = 0;
+      // 扉の上に主人公がいるときは、離れるまで閉めない（閉じ込めない）
+      if (Math.abs(p.y - d.body.y) < 14 && Math.abs(p.x - d.body.x) < 20) d.openUntil = this.time.now + 300;
+      else {
+        (d.body.body as Phaser.Physics.Arcade.StaticBody).enable = true;
+        this.drawTubeDoor(false);
+      }
+    }
+    // あくび：扉の近くで立ち止まっていると出る
+    const still = this.inputLen < 0.05;
+    const dist = Phaser.Math.Distance.Between(p.x, p.y, d.body.x, d.body.y);
+    if (still && dist <= TUBE_DOOR.yawnRange && this.time.now >= d.openUntil) {
+      this.tubeIdle += dt;
+      if (shouldYawn(this.tubeIdle)) {
+        this.tubeIdle = 0;
+        this.popNumber(p.x, p.y - 14, 'ふあぁ……', '#ffe9a0');
+        this.openTubeDoor(doorOpenSec('yawn', dist), 'あくびをしたら、');
+      }
+    } else this.tubeIdle = 0;
+  }
+
   /** 奥の上鼓室の行き来（骨のすき間・小さな穴）と、ご褒美の箱 */
   private checkDeepAttic(): void {
     const p = this.player;
@@ -2171,6 +2321,10 @@ export class FieldScene extends Phaser.Scene {
     if (this.dead) return;
     // ふつうのおにぎりを先に使い、なければ（上）を使う。メニューからは選んだ道具を使う
     const id = prefer ?? (itemCount('i_onigiri') > 0 ? 'i_onigiri' : 'i_onigiri_plus');
+    if (ITEMS[id]?.special === 'water' && itemCount(id) > 0) {
+      this.drinkWater(); // 水筒（v0.5.0）
+      return;
+    }
     if (itemCount(id) <= 0) {
       bus.emit('toast', { text: 'おにぎりがない……', kind: 'warn' });
       return;
@@ -3383,7 +3537,7 @@ export class FieldScene extends Phaser.Scene {
     if (sg && sg.id !== this.tympSignNear) {
       this.tympSignNear = sg.id;
       // 耳管の口：第2章クリアのあとは「第3章で開く」（v0.4.6）
-      const text = sg.id === 'tube' && e.flags.chapter2Clear ? '耳管の口。上咽頭へ続く（第3章で開く）' : sg.text;
+      const text = sg.id === 'tube' && e.flags.tubeOpen ? '耳管の口。上咽頭へ続く（入れる）' : sg.id === 'tube' && e.flags.chapter2Clear ? '耳管の口。上咽頭へ続く（第3章で開く）' : sg.text;
       bus.emit('toast', { text, kind: sg.id === 'tegmen' ? 'warn' : 'info' });
     } else if (!sg) this.tympSignNear = null;
   }
