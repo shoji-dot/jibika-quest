@@ -2566,7 +2566,12 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private adenoidSummonsAlive(): number {
-    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).group >= ADENO_SUMMON_GI0).length;
+    // 番人が呼んだ菌の組番号は 9810〜19999。それより大きい番号（鼻腔のダニ 20000〜・鼻茸の房 30000〜・上顎洞 40000〜）は数えない
+    // （v0.6.3.1：鼻茸の房の粒が数に入り、番人が菌を呼べなくなっていた。レポート101 §6）
+    return this.aliveEnemies().filter((s) => {
+      const g = (s.getData('st') as EnemyState).group;
+      return g >= ADENO_SUMMON_GI0 && g < NOSE_GI0;
+    }).length;
   }
 
   /** 耳の詰まりの演出を消す */
