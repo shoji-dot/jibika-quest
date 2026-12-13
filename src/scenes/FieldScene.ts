@@ -8,7 +8,7 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { DEEP, GATE_RETURN, HILL, inNoCarveZone, NOSE, NP, OMC, SINUS, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { DEEP, GATE_RETURN, HILL, inNoCarveZone, MAXILLA, NOSE, NP, OMC, SINUS, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { doorOpenSec, shouldYawn, TUBE_DOOR } from '../systems/eustachian';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
@@ -19,6 +19,7 @@ import { registerNoseArt } from '../art/noseArt';
 import { registerPolypArt } from '../art/polypArt';
 import { registerSinusArt } from '../art/sinusArt';
 import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from '../systems/polyp';
+import { coreDamage, FUNGUS, inLiquid, PART2_CLEAR_REWARD, regenCore, shouldSplit, sporeInterval, sporesToRelease, tideAt } from '../systems/fungus';
 import { ALLERGEN_KINDS, isSwollen, NOSE_FX, noseSideAt, noseTierAt, stepSwell } from '../systems/nose';
 import { ADENOID, adenoidBodyDamage, adenoidScale, blockAfterLobeBreak, blockAfterLobeHit, canSummonNp, CH3_CLEAR_REWARD, clogLevel, clogSpeedMul, stepBlock } from '../systems/adenoid';
 import { canSummonPearl, carvePlate, DRAGON, freshPlates, pillarStage, plateDamage, platesLeft } from '../systems/pearlDragon';
@@ -104,7 +105,7 @@ function newDragonAi(): DragonAi {
 
 /** 大きな敵（ボス・洞窟の主・幻の主・真珠竜）：押し戻されない・引き寄せられない・仲間にならない */
 function isBigDef(d: EnemyDef | undefined): boolean {
-  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）
+  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core'); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）
 }
 
 /** 出している仲間（設計レビュー41） */
@@ -184,6 +185,8 @@ const HILL_GI0 = 9500; // 耳珠の丘の頂上の守りの敵（再出現しな
 const ADENO_GI0 = 9800; // 番人アデノイドの張り出し（9800・9801）と、呼び出した菌（9810から）。再出現しない（v0.5.1）
 const ADENO_SUMMON_GI0 = 9810;
 const POLYP_GI0 = 30000; // 鼻茸の房（30000〜30004。再出現しない。v0.6.1）
+const FUNGUS_GI0 = 40000; // 真菌の塊（40000）とかけら（40001〜40003）。上顎洞に入ったときに出す。再出現しない（v0.6.3）
+const FUNGUS_SPORE_GI0 = 40100; // 真菌の塊がまいた胞子（40100から。再出現しない）
 const NOSE_GI0 = 20000; // 鼻腔：ダニのかけらが分かれた小さい方（再出現しない。v0.6.0）
 const NP_SUMMON_KINDS: EnemyKind[] = ['np_pneumo', 'np_hflu', 'np_morax', 'np_staph'];
 /** 伝音の架け橋の台（v0.4.6）：橋のたもと（鼓索神経の上の行）の右 */
@@ -320,6 +323,11 @@ export class FieldScene extends Phaser.Scene {
   private sporeClouds: { x: number; y: number; t: number; g: Phaser.GameObjects.Graphics }[] = [];
   private frontalChestImg: Phaser.GameObjects.Image | null = null;
   private sinusHintAt = 0;
+  private noCarveRings: Phaser.GameObjects.Graphics[] = []; // 蝶形骨洞にいるときだけ見せる（v0.6.3）
+  // 上顎洞（v0.6.3）：液の満ち引き・胞子・かけら
+  private fungusFx = { tideT: 0, sporeT: FUNGUS.sporeEvery as number, split: false, mouthT: 0 };
+  private nextFungusSporeGi = FUNGUS_SPORE_GI0;
+  private maxLiquid: Phaser.GameObjects.Graphics | null = null;
   private inputLen = 0;
   private nextHillGi = HILL_GI0;
   private wallHintAt = 0;
@@ -533,7 +541,7 @@ export class FieldScene extends Phaser.Scene {
       (_p, en) => this.onTouchEnemy(en as Sprite),
       (_p, en) => {
         const d = ((en as Sprite).getData('st') as EnemyState | undefined)?.def;
-        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp); // 真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
+        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core'); // 真菌の塊（v0.6.3）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
       },
     );
 
@@ -701,6 +709,7 @@ export class FieldScene extends Phaser.Scene {
     this.updateTube(dt); // 耳管（v0.5.0）
     this.updateNose(dt); // 鼻腔：鼻甲介の腫れ（v0.6.0）
     this.updateSinus(dt); // 副鼻腔：胞子の雲（v0.6.2）
+    this.updateMaxilla(dt); // 上顎洞：液の満ち引き・真菌の塊（v0.6.3）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -965,7 +974,16 @@ export class FieldScene extends Phaser.Scene {
         bus.emit('toast', { text: '房が残っていると、根元には効かない！ 先に房を取り除こう（房は吸引に弱い）', kind: 'warn' });
       }
     }
+    // 真菌の塊：かけらが残っている間は殻にこもって効かない（v0.6.3）
+    if (st.def.fungus === 'core') {
+      amount = coreDamage(amount, this.shardsAlive());
+      if (amount === 0 && !ear().flags.fungusShellHint) {
+        ear().flags.fungusShellHint = true;
+        bus.emit('toast', { text: '殻にこもって効かない！ 先に、液の中を動くかけらを倒そう（本体はその間に戻っていく）', kind: 'warn' });
+      }
+    }
     st.hp -= amount;
+    if (st.def.fungus === 'core' && shouldSplit(st.hp, st.def.hp, this.fungusFx.split)) this.splitFungus(s);
     // ボスは数字を当たった場所（主人公に近い縁）に出す
     const nx = isBoss ? (s.x + this.player.x) / 2 : s.x;
     const ny = isBoss ? Math.max(s.y + 10, this.player.y - 18) : big ? s.y - 18 : s.y - 8 - this.lift(s);
@@ -3195,9 +3213,10 @@ export class FieldScene extends Phaser.Scene {
     ig.fillStyle(0xf07080, 0.9).fillEllipse(ica.x, ica.y - 4, 5, 34);
     this.tweens.add({ targets: ig, alpha: 0.6, duration: 450, yoyo: true, repeat: -1 });
     // 削る処置が使えない範囲のうっすらした輪
-    for (const z of SINUS.noCarve) this.add.graphics().setDepth(2).lineStyle(1, z.id === 'optic' ? 0xe8d070 : 0xf07080, 0.35).strokeCircle(z.x, z.y, z.r);
-    // 閉じた扉：上顎洞（v0.6.3 で開く）・下垂体（脳神経外科の予告）
-    this.add.image(...at(SINUS.maxDoor), 'nsg_door').setTint(0xf0c8b8).setDepth(SINUS.maxDoor.ty * TILE + 8);
+    for (const z of SINUS.noCarve) this.noCarveRings.push(this.add.graphics().setDepth(2).lineStyle(1, z.id === 'optic' ? 0xe8d070 : 0xf07080, 0.35).strokeCircle(z.x, z.y, z.r).setVisible(false));
+    // 上顎洞への扉（v0.6.3 で開いた：少し透ける）・下垂体への閉じた扉（脳神経外科の予告）
+    this.add.image(...at(SINUS.maxDoor), 'nsg_door').setTint(0xf0c8b8).setAlpha(0.55).setDepth(SINUS.maxDoor.ty * TILE + 8);
+    this.maxLiquid = this.add.graphics().setDepth(2); // 上顎洞の液（毎フレーム描き直す）
     this.add.image(...at(SINUS.pituitaryDoor), 'nsg_door').setDepth(SINUS.pituitaryDoor.ty * TILE + 8);
     this.frontalChestImg = this.add.image(...at(SINUS.frontalChest), e.flags.frontalChest ? 'nook_chest1' : 'nook_chest0').setDepth(SINUS.frontalChest.ty * TILE + 8);
   }
@@ -3225,6 +3244,7 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private updateSinus(dt: number): void {
+    for (const r of this.noCarveRings) r.setVisible(this.areaId === 'sphenoid');
     for (const c of [...this.sporeClouds]) {
       c.t -= dt;
       if (c.t <= 0) {
@@ -3278,6 +3298,13 @@ export class FieldScene extends Phaser.Scene {
       return;
     }
     if (near(SINUS.sphenoBack, 9)) return go(SINUS.sphenoReturn, '篩骨洞の迷路へ戻った');
+    // 上顎洞の扉 ⇔ 出口の段（v0.6.3）
+    if (near(SINUS.maxDoor, 9)) {
+      go(MAXILLA.arrive, e.flags.fungusDefeated ? '上顎洞へ' : '上顎洞へ。底に液がたまっている……');
+      memoOnce('maxMemo', () => this.maxMemo());
+      return;
+    }
+    if (near(MAXILLA.back, 9)) return go(MAXILLA.hubReturn, '分かれ道へ戻った');
     if (this.areaId === 'ethmoid') memoOnce('ethmoidMemo', () => this.ethmoidMemo());
     if (!e.flags.frontalChest && near(SINUS.frontalChest, 20)) {
       e.flags.frontalChest = true;
@@ -3337,6 +3364,162 @@ export class FieldScene extends Phaser.Scene {
       lines: [
         '副鼻腔の真菌の塊（fungal ball）は、粘膜の外で真菌の菌糸が密に固まったものです。いちばん多いのは上顎洞（約94%）で、原因はアスペルギルス属が多く、免疫が正常な人に起こることが多いとされます。',
         '※敵の姿・胞子の雲は演出です。このゲームは医師の監修を受けていません。出典：Medicina 2019「Invasive and Non-Invasive Fungal Rhinosinusitis」、J Clin Imaging Sci 2016「Sinonasal Fungal Infections and Complications」',
+      ],
+    });
+  }
+
+  // ---------------- 上顎洞とボス「真菌の塊」（v0.6.3：設計レビュー100） ----------------
+
+  private fungusCore(): Sprite | null {
+    return this.aliveEnemies().find((s) => (s.getData('st') as EnemyState).def.fungus === 'core') ?? null;
+  }
+
+  private shardsAlive(): number {
+    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).def.fungus === 'shard').length;
+  }
+
+  private fungusSporesAlive(): number {
+    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).group >= FUNGUS_SPORE_GI0).length;
+  }
+
+  /** 満ち引き・胞子の時間・分かれたかどうかを最初に戻す（真菌の塊を出すとき・倒れて戻ったとき） */
+  private resetFungusFx(): void {
+    this.fungusFx = { tideT: 0, sporeT: FUNGUS.sporeEvery, split: false, mouthT: 0 };
+  }
+
+  /** 上顎洞：液を描く・液の中で遅くなる・真菌の塊を出す・満ち引き・胞子・本体が戻る */
+  private updateMaxilla(dt: number): void {
+    const g = this.maxLiquid;
+    if (this.areaId !== 'maxillary') {
+      g?.clear();
+      return;
+    }
+    const e = ear();
+    const fx = this.fungusFx;
+    // 真菌の塊は、部屋に入ったときに出す（地図の配置には入れない：ほかの場所の乱数の並びを変えないため）
+    if (!this.dead && !e.flags.fungusDefeated && !this.fungusCore()) {
+      this.resetFungusFx();
+      this.spawnGroup(FUNGUS_GI0, { kind: 'fungus', tx: MAXILLA.core.tx, ty: MAXILLA.core.ty, zone: -1 }, 1);
+      if (!e.flags.fungusSeen) {
+        e.flags.fungusSeen = true;
+        this.time.delayedCall(300, () => bus.emit('toast', { text: '液の底に、毛羽立った大きな塊……真菌の塊だ！', kind: 'warn' }));
+      }
+    }
+    const core = this.fungusCore();
+    // 液の満ち引き（倒したあとは低いまま）
+    let tide = { phase: 'low' as string, row: FUNGUS.lowRow as number };
+    if (core && !this.dead) {
+      fx.tideT += dt;
+      tide = tideAt(fx.tideT);
+    }
+    if (g) {
+      g.clear();
+      const y0 = tide.row * TILE;
+      const y1 = (MAXILLA.roomBottom + 1) * TILE;
+      g.fillStyle(0x6a9ab0, 0.42).fillRect(TILE, y0, 18 * TILE, y1 - y0);
+      const warn = tide.phase === 'warn' && Math.floor(fx.tideT * 8) % 2 === 0;
+      g.lineStyle(2, warn ? 0xfff0a0 : 0xd8f0ff, warn ? 0.95 : 0.7).lineBetween(TILE, y0, 19 * TILE, y0);
+    }
+    if (!this.dead && inLiquid(this.player.y + 4, tide.row, TILE)) {
+      this.slowUntil = Math.max(this.slowUntil, this.time.now + 120);
+      this.slowMul = FUNGUS.slowMul;
+    }
+    if (!core || this.dead) return;
+    const st = core.getData('st') as EnemyState;
+    const n = this.shardsAlive();
+    // かけらが残っている間、本体が戻る
+    if (fx.split) st.hp = regenCore(st.hp, st.def.hp, dt, n);
+    // 胞子をまく（口を開く）
+    fx.sporeT -= dt;
+    if (fx.sporeT <= 0) {
+      fx.sporeT = sporeInterval(fx.split, n);
+      const k = sporesToRelease(this.fungusSporesAlive());
+      for (let i = 0; i < k; i++) {
+        const x = core.x + (i === 0 ? -22 : 22);
+        const y = core.y - 26;
+        this.spawnGroup(this.nextFungusSporeGi++, { kind: 'spore', tx: Math.floor(x / TILE), ty: Math.floor(y / TILE), zone: -1 }, 1);
+        this.puff(x, y, 0xd8e8b0);
+      }
+      if (k > 0) {
+        core.setTexture('fungus_f1');
+        fx.mouthT = 0.6;
+      }
+    }
+    if (fx.mouthT > 0) {
+      fx.mouthT -= dt;
+      if (fx.mouthT <= 0) core.setTexture('fungus');
+    }
+  }
+
+  /** 体力が半分になったとき：3つのかけらに分かれ、本体は殻にこもる */
+  private splitFungus(core: Sprite): void {
+    this.fungusFx.split = true;
+    for (let i = 0; i < FUNGUS.shards; i++) {
+      const [dx, dy] = FUNGUS.shardSlots[i];
+      const x = core.x + dx;
+      const y = core.y + dy;
+      this.spawnGroup(FUNGUS_GI0 + 1 + i, { kind: 'fungus_shard', tx: Math.floor(x / TILE), ty: Math.floor(y / TILE), zone: -1 }, 1);
+      this.puff(x, y, 0xc8d4a8);
+    }
+    core.setTint(0x9aa48a);
+    this.time.delayedCall(400, () => core.active && core.clearTint());
+    this.cameras.main.shake(220, 0.005);
+    bus.emit('toast', { text: '塊が3つのかけらに分かれた！ 本体は殻にこもった', kind: 'warn' });
+  }
+
+  /** 真菌の塊を倒したとき：かけら・胞子が消え、液が引く → 第2部クリア */
+  private defeatFungus(st: EnemyState): void {
+    for (const c of this.aliveEnemies()) {
+      if ((c.getData('st') as EnemyState).group >= FUNGUS_GI0) {
+        this.tweens.killTweensOf(c);
+        this.puff(c.x, c.y, 0xffffff);
+        c.destroy();
+      }
+    }
+    this.groupSpawn.delete(st.group);
+    this.groupsDead.delete(st.group);
+    ear().flags.fungusDefeated = true;
+    this.cameras.main.shake(300, 0.006);
+    this.time.delayedCall(900, () => this.clearPart2());
+  }
+
+  /** 第2部クリア：称号・ご褒美、教授の話、医学メモ（台帳のまま。治療は書かない） */
+  private clearPart2(): void {
+    const e = ear();
+    if (e.flags.part2Clear) return;
+    e.flags.part2Clear = true;
+    this.cameras.main.flash(600, 240, 248, 232);
+    const titles = store.data!.series.titles;
+    if (!titles.includes(PART2_CLEAR_REWARD.title)) titles.push(PART2_CLEAR_REWARD.title);
+    e.money += PART2_CLEAR_REWARD.money;
+    bus.emit('questExp', { amount: PART2_CLEAR_REWARD.exp });
+    bus.emit('dialog', { speaker: 'ヒビキ', lines: ['塊がほどけて、底の液に沈んでいった。上顎洞が、しんと静かになった。'] });
+    bus.emit('dialog', {
+      speaker: '教授（伝声管）',
+      lines: ['見事だ。鼻腔から副鼻腔のいちばん奥まで、よく歩き通した。', '第2部はここまでだ。次の部の準備ができたら、また伝えよう。'],
+    });
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-RHI-05（等級A）
+        '副鼻腔の真菌の塊（fungal ball）は、粘膜の外で真菌の菌糸が密に固まったものです。いちばん多いのは上顎洞（約94%）で、免疫が正常な人に起こることが多いとされます。',
+        '※液の満ち引き・胞子・かけらに分かれる仕掛けは演出で、実際の育ち方や治療を表すものではありません。このゲームは医師の監修を受けていません。出典：Medicina 2019「Invasive and Non-Invasive Fungal Rhinosinusitis」、J Clin Imaging Sci 2016「Sinonasal Fungal Infections and Complications」',
+      ],
+      onClose: () => {
+        bus.emit('toast', { text: `第2部 鼻 クリア！ 称号「${PART2_CLEAR_REWARD.title}」・研究費${PART2_CLEAR_REWARD.money}`, kind: 'good' });
+        bus.emit('hud');
+        void this.save(false);
+      },
+    });
+  }
+
+  /** 上顎洞に初めて入ったとき（台帳 MED-SIN-04） */
+  private maxMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '上顎洞は上顎骨の中のピラミッド形の空洞で、副鼻腔でいちばん大きい（大人で約15 mL）。天井は眼窩の床、床は奥歯の根に近く、出口が内側の壁の高い所にあるため、液がたまりやすいとされます。',
+        '※部屋の形・液の満ち引き・液の中で遅くなるのは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Nose Paranasal Sinuses」「Sinus Function and Development」',
       ],
     });
   }
@@ -3486,9 +3669,13 @@ export class FieldScene extends Phaser.Scene {
       const x = sp.tx * TILE + 8 + o.dx;
       const y = sp.ty * TILE + 8 + o.dy;
       const s = this.enemies.create(x, y, bigPlug ? 'plug0' : def.kind) as Sprite;
-      if (!bigPlug && def.guard !== 'body') this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
+      if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core') this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
       const b = s.body as Body;
-      if (def.polyp === 'root') {
+      if (def.fungus === 'core') {
+        // 真菌の塊（64×64。v0.6.3）：当たり判定は塊の下の方（絵より小さい）。動かない
+        b.setSize(48, 34).setOffset(8, 20);
+        b.setImmovable(true);
+      } else if (def.polyp === 'root') {
         // 鼻茸の房の根元（48×48。v0.6.1）：動かない
         b.setSize(40, 28).setOffset(4, 4);
         b.setImmovable(true);
@@ -3544,8 +3731,8 @@ export class FieldScene extends Phaser.Scene {
       // ぷるぷる動く（洞窟の主はゆっくり、小さく）
       this.tweens.add({
         targets: s,
-        scaleY: bigPlug || def.midBoss ? 0.97 : 0.88,
-        scaleX: bigPlug || def.midBoss ? 1.02 : 1.08,
+        scaleY: bigPlug || def.midBoss || def.fungus === 'core' ? 0.97 : 0.88,
+        scaleX: bigPlug || def.midBoss || def.fungus === 'core' ? 1.02 : 1.08,
         yoyo: true,
         repeat: -1,
         duration: bigPlug || def.midBoss ? 1400 : 380 + Math.random() * 200,
@@ -3598,6 +3785,11 @@ export class FieldScene extends Phaser.Scene {
       if (st.def.guard) {
         b.setVelocity(0, 0);
         if (st.def.guard === 'body') this.updateAdenoid(s, dt);
+        continue;
+      }
+      // 真菌の塊の本体は動かない（v0.6.3：設計レビュー100。かけらはふつうの敵と同じに動く）
+      if (st.def.fungus === 'core') {
+        b.setVelocity(0, 0);
         continue;
       }
       // 鼻茸の房も動かない（v0.6.1：設計レビュー96）
@@ -3847,6 +4039,19 @@ export class FieldScene extends Phaser.Scene {
       this.breakLobe(s, st);
       return;
     }
+    // 真菌の塊のかけらは崩れるだけ（経験値・研究費・落とし物はない：v0.6.3）
+    if (st.def.fungus === 'shard') {
+      for (let k = 0; k < 3; k++) this.puff(s.x + (Math.random() - 0.5) * 12, s.y + (Math.random() - 0.5) * 12, 0xc8d4a8);
+      this.tweens.killTweensOf(s);
+      s.disableBody(true, true);
+      s.destroy();
+      if (this.shardsAlive() === 0) {
+        const c = this.fungusCore();
+        if (c) this.puff(c.x, c.y - 10, 0xeef4d8);
+        bus.emit('toast', { text: 'かけらが全部くずれた！ 本体が殻から出てきた。胞子をまく間が短くなる', kind: 'good' });
+      }
+      return;
+    }
     // 鼻茸の房の粒は取れるだけ（経験値・研究費・落とし物はない。根元が生きていれば、また伸びる：v0.6.1）
     if (st.def.polyp === 'grape') {
       for (let k = 0; k < 2; k++) this.puff(s.x + (Math.random() - 0.5) * 10, s.y + (Math.random() - 0.5) * 10, 0xf0e0d0);
@@ -3920,6 +4125,7 @@ export class FieldScene extends Phaser.Scene {
     // 番人アデノイド：第3章クリア（v0.5.1：設計レビュー87 TT5・TT7）
     if (st.def.guard === 'body') this.defeatAdenoid(st);
     if (st.def.polyp === 'root') this.defeatPolyp(st); // 第4章クリア（v0.6.1）
+    if (st.def.fungus === 'core') this.defeatFungus(st); // 第2部クリア（v0.6.3）
     // ダニのかけらは、倒すと小さな2つに分かれる（v0.6.0。演出）
     if (st.def.kind === 'mite') this.splitMite(s.x, s.y);
     if (st.def.kind === 'spore') this.sporeCloud(s.x, s.y); // カビの胞子は倒すと胞子の雲を残す（v0.6.2）
@@ -3953,6 +4159,7 @@ export class FieldScene extends Phaser.Scene {
       if (ENEMIES[sp.kind].midBoss) continue; // 真珠竜は戻らない（v0.4.4）
       if (ENEMIES[sp.kind].guard) continue; // 番人アデノイドは戻らない（v0.5.1）
       if (ENEMIES[sp.kind].polyp) continue; // 鼻茸の房も（v0.6.1）
+      if (ENEMIES[sp.kind].fungus) continue; // 真菌の塊も（v0.6.3。ふだんは組の一覧にない）
       if (ENEMIES[sp.kind].miniBoss) {
         // 洞窟の主は決まった場所に戻る。主人公が部屋にいる間・近くにいる間は待つ（v0.2.11）
         const x = PLUG_TILE.tx * TILE + 8;
@@ -4041,6 +4248,7 @@ export class FieldScene extends Phaser.Scene {
     this.clearPolypFx(); // 鼻茸のしずく・ぬれた所（v0.6.1）
     for (const c of this.sporeClouds) c.g.destroy(); // 胞子の雲（v0.6.2）
     this.sporeClouds = [];
+    this.resetFungusFx(); // 上顎洞：真菌の塊は次に入ったとき最初から（v0.6.3）
     e.sp = derived().maxSp;
     this.healAllPets(); // 集落に戻ると仲間の体力も戻る（v0.2.13）
     this.resetBoss();
@@ -4316,6 +4524,14 @@ export class FieldScene extends Phaser.Scene {
       if (db) {
         const dst = db.getData('st') as EnemyState;
         bus.emit('boss', { show: true, name: dst.def.name, hp: dst.hp, max: dst.def.hp, noGauge: true });
+        return;
+      }
+      // 上顎洞にいる間は、真菌の塊の体力と、残りのかけらを出す（v0.6.3）
+      const fc = this.areaId === 'maxillary' ? this.fungusCore() : null;
+      if (fc) {
+        const fst = fc.getData('st') as EnemyState;
+        const n = this.shardsAlive();
+        bus.emit('boss', { show: true, name: n > 0 ? `${FUNGUS.name}（かけら ${n}/${FUNGUS.shards}）` : FUNGUS.name, hp: fst.hp, max: fst.def.hp, noGauge: true });
         return;
       }
       // 共通の出口の前にいる間は、鼻茸の房の根元の体力と、残りの房を出す（v0.6.1）
@@ -4746,7 +4962,9 @@ export class FieldScene extends Phaser.Scene {
             ? '耳管の口。上咽頭へ続く（第3章で開く）'
             : sg.id === 'np_gate_nose' && e.flags.adenoidDefeated
               ? '前の門：鼻の奥（後鼻孔）へ。この先は 第2部 鼻 ── 扉は開いている'
-              : sg.text;
+              : sg.id === 'sin_max' && e.flags.part2Clear
+                ? '上顎洞への扉。第2部 鼻 クリア ── 次の部は準備中'
+                : sg.text;
       bus.emit('toast', { text, kind: sg.id === 'tegmen' ? 'warn' : 'info' });
     } else if (!sg) this.tympSignNear = null;
   }

@@ -7,6 +7,7 @@ import { BULGE } from '../systems/boss';
 import { DRAGON } from '../systems/pearlDragon';
 import { ADENOID } from '../systems/adenoid';
 import { POLYP } from '../systems/polyp';
+import { FUNGUS } from '../systems/fungus';
 import { PLUG } from '../systems/plug';
 
 export interface WeaponDef {
@@ -81,7 +82,10 @@ export type EnemyKind =
   | 'polyp_root'
   | 'polyp'
   // 副鼻腔（v0.6.2：設計レビュー98）
-  | 'spore';
+  | 'spore'
+  // 上顎洞のボス（v0.6.3：設計レビュー100）
+  | 'fungus'
+  | 'fungus_shard';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -106,6 +110,7 @@ export interface EnemyDef {
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
   midBoss?: boolean; // 奥の上鼓室の中盤ボス「真珠竜」（v0.4.4：設計レビュー82 RR2。動く・押し戻されない・殻の板）
+  fungus?: 'core' | 'shard'; // 上顎洞のボス「真菌の塊」の本体とかけら（v0.6.3：設計レビュー100。本体は動かない・押し戻されない）
   polyp?: 'root' | 'grape'; // 第4章のボス「鼻茸の房」の根元と房（v0.6.1：設計レビュー96。動かない・押し戻されない）
   guard?: 'body' | 'lobe'; // 第3章のボス「番人アデノイド」の本体と左右の張り出し（v0.5.1：設計レビュー87 TT5。動かない・押し戻されない）
   base?: EnemyKind; // 元の種類（第2章の強い仲間など。仲間になるときはこの種類になる：v0.4.0）
@@ -285,6 +290,18 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'polyp', name: '房', motif: '鼻茸（垂れ下がった粒）',
     hp: POLYP.grapeHp, atk: POLYP.grapeAtk, def: POLYP.grapeDef, evade: 0, speed: 0, wander: 0, sight: 0, exp: 0, group: 1, respawnSec: 0, money: 0,
     weak: { blade: 0.4, suction: 2.0 }, medicalIds: ['MED-RHI-04'], size: 30, polyp: 'grape',
+  },
+  // 上顎洞のボス「真菌の塊」（v0.6.3：設計レビュー100）。数値は systems/fungus.ts の FUNGUS にまとめている（仮）。
+  // 刃物・吸引とも普通（鼻茸とちがい、持ち替えより動き方で戦う）
+  fungus: {
+    kind: 'fungus', name: FUNGUS.name, motif: '副鼻腔の真菌の塊（fungal ball）',
+    hp: FUNGUS.hp, atk: FUNGUS.atk, def: FUNGUS.def, evade: 0, speed: 0, wander: 0, sight: 0, exp: FUNGUS.exp, group: 1, respawnSec: 0, money: FUNGUS.money,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-RHI-05', 'MED-SIN-04'], size: 64, art: 64, fungus: 'core',
+  },
+  fungus_shard: {
+    kind: 'fungus_shard', name: 'かけら', motif: '真菌の塊（分かれたかけら）',
+    hp: FUNGUS.shardHp, atk: FUNGUS.shardAtk, def: FUNGUS.shardDef, evade: 0, speed: 0, wander: FUNGUS.shardSpeed, sight: 0, exp: 0, group: 1, respawnSec: 0, money: 0,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-RHI-05'], size: 30, art: 32, fungus: 'shard',
   },
   // 中ボス（鼓膜の門）。数値は systems/boss.ts の BULGE にまとめている（設計レビュー21）
   bulge: {

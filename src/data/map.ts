@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 576; // v0.6.2：その下（行520〜575）に副鼻腔（設計レビュー98）。v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
+export const MAP_H = 600; // v0.6.3：その下（行576〜599）に上顎洞（設計レビュー100）。v0.6.2：その下（行520〜575）に副鼻腔（設計レビュー98）。v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -72,6 +72,8 @@ export const REGIONS: Region[] = [
   { id: 'sinus', name: '篩骨洞', en: 'Ethmoid sinus', y0: 520, y1: 549, canal: false },
   { id: 'frontal', name: '前頭洞', en: 'Frontal sinus', y0: 550, y1: 561, canal: true, flow: 12 },
   { id: 'sphenoid', name: '蝶形骨洞', en: 'Sphenoid sinus', y0: 562, y1: 575, canal: false },
+  // v0.6.3：上顎洞（行576〜599）。分かれ道の扉から入る大きな部屋。ボス「真菌の塊」（設計レビュー100）。床は流れない
+  { id: 'maxillary', name: '上顎洞', en: 'Maxillary sinus', y0: 576, y1: 599, canal: false },
 ];
 
 /** 鼓室の広間（v0.4.0）の形（タイル） */
@@ -249,7 +251,7 @@ export const SINUS = {
   hubArrive: { tx: 10, ty: 525 }, // 共通の出口の前から来たときに立つ場所
   hubBack: { tx: 10, ty: 521 }, // 共通の出口の前へ戻る
   omcArrive: { tx: 10, ty: 507 }, // 共通の出口の前に戻ったときに立つ場所
-  maxDoor: { tx: 4, ty: 524 }, // 上顎洞への扉（v0.6.3 で開く）
+  maxDoor: { tx: 4, ty: 524 }, // 上顎洞への扉（v0.6.3 で開いた）
   // 篩骨洞の迷路（行530〜549）：部屋の列（x）と段（y）
   mazeTop: 530,
   cellCols: [[1, 4], [6, 9], [11, 14], [16, 18]] as readonly (readonly [number, number])[],
@@ -284,6 +286,22 @@ export const SINUS = {
     { id: 'optic', x: 5.5 * 16, y: 563.5 * 16, r: 52 },
     { id: 'ica', x: 16.5 * 16, y: 568 * 16, r: 52 },
   ],
+} as const;
+
+/**
+ * 上顎洞（v0.6.3：設計レビュー100）。分かれ道の扉から入る大きな部屋。上の右寄りの「出口の段」に着く
+ * （出口が内側の壁の高い所にある：MED-SIN-04 の演出）。下半分は液のたまり（満ち引きは systems/fungus.ts）。
+ * 部屋の形・液・奥歯の根の先の飾りは演出。
+ */
+export const MAXILLA = {
+  top: 576,
+  roomTop: 579,
+  roomBottom: 597,
+  arrive: { tx: 15, ty: 580 }, // 分かれ道から来たときに立つ場所
+  back: { tx: 15, ty: 578 }, // 分かれ道へ戻る
+  hubReturn: { tx: 6, ty: 526 }, // 分かれ道に戻ったときに立つ場所
+  core: { tx: 10, ty: 592 }, // 真菌の塊の位置
+  roots: [3, 7, 12, 16] as readonly number[], // 底の端にのぞく奥歯の根の先（x。行は roomBottom）
 } as const;
 
 /** 削る処置が使えない場所か（蝶形骨洞の壁のふくらみの近く：MED-SIN-07 の演出） */
@@ -339,7 +357,7 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   // 副鼻腔（v0.6.2）
   { id: 'sin_hub', tx: 13, ty: 526, text: '篩骨漏斗の分かれ道。上顎洞・前篩骨洞・前頭洞の流れが集まる' },
   { id: 'sin_back', tx: 8, ty: 522, text: 'この先、共通の出口の前へ戻る' },
-  { id: 'sin_max', tx: 5, ty: 525, text: '上顎洞への扉：いちばん大きな洞（次の版で開く）' },
+  { id: 'sin_max', tx: 5, ty: 525, text: '上顎洞への扉：いちばん大きな洞。出口は高い所にある' },
   { id: 'sin_maze', tx: 12, ty: 527, text: 'この先、篩骨洞の迷路。小さな部屋が続く' },
   { id: 'sin_paper', tx: 1, ty: 537, text: '左の壁は、眼窩との境の薄い骨の板。ここは削らない' },
   { id: 'sin_frontal', tx: 3, ty: 532, text: '上へ：前頭洞への細い道' },
@@ -349,6 +367,9 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   { id: 'sp_optic', tx: 7, ty: 565, text: '壁のふくらみ：視神経。近くでは削る処置を使わない' },
   { id: 'sp_ica', tx: 14, ty: 568, text: '壁のふくらみ：内頸動脈。近くでは削る処置を使わない' },
   { id: 'sp_back', tx: 8, ty: 573, text: 'この先、篩骨洞の迷路へ戻る' },
+  // 上顎洞（v0.6.3）
+  { id: 'mx_back', tx: 13, ty: 579, text: 'この先、分かれ道へ戻る（上顎洞の出口は、内側の壁の高い所）' },
+  { id: 'mx_roof', tx: 4, ty: 579, text: '天井の上は眼窩の床。底は奥歯の根に近い' },
   { id: 'nose_red_L', tx: 8, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_red_R', tx: 11, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_nostril_L', tx: 6, ty: 442, text: '鼻の穴。外の光が見える' },
@@ -692,6 +713,11 @@ export function buildMap(seed = 20261123): MapData {
   // 蝶形骨洞
   np(3, 16, 564, 573);
   np(10, 10, 574, 574);
+  // 上顎洞（v0.6.3：設計レビュー100）。分かれ道の扉のくぼみ、大きな部屋、底の端の奥歯の根の先（通れない小さな突起）
+  floor(SINUS.maxDoor.tx, SINUS.maxDoor.ty, T.SKIN_FLOOR);
+  np(1, 18, MAXILLA.roomTop, MAXILLA.roomBottom);
+  floor(MAXILLA.back.tx, MAXILLA.back.ty, T.SKIN_FLOOR);
+  for (const x of MAXILLA.roots) tiles[MAXILLA.roomBottom][x] = T.VOID;
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -708,7 +734,7 @@ export function buildMap(seed = 20261123): MapData {
       }
       if (near) {
         const r = regionAtRow(y).id;
-        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' || r === 'omc' || r === 'sinus' || r === 'frontal' || r === 'sphenoid' ? T.SKIN_WALL : T.BONE_WALL]);
+        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' || r === 'omc' || r === 'sinus' || r === 'frontal' || r === 'sphenoid' || r === 'maxillary' ? T.SKIN_WALL : T.BONE_WALL]);
       }
     }
   }

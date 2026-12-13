@@ -58,7 +58,7 @@ describe('副鼻腔の地図', () => {
     const sp = reach(SINUS.sphenoArrive.tx, SINUS.sphenoArrive.ty);
     expect(sp.has(`${SINUS.sphenoBack.tx},${SINUS.sphenoBack.ty}`)).toBe(true);
     expect(m.tiles[SINUS.pituitaryDoor.ty][SINUS.pituitaryDoor.tx]).toBe(T.SKIN_WALL);
-    expect(m.tiles[SINUS.maxDoor.ty][SINUS.maxDoor.tx]).toBe(T.SKIN_WALL);
+    expect(m.tiles[SINUS.maxDoor.ty][SINUS.maxDoor.tx]).toBe(T.SKIN_FLOOR); // v0.6.3：上顎洞への扉は開いた（v0.6.2 は壁）
   });
 
   it('着く場所は出口から離れている', () => {

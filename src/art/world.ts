@@ -96,7 +96,7 @@ export class WorldPainter {
           this.paintTube(tx, ty, tile); // 耳管（v0.5.0）
         } else if (reg === 'nasopharynx' && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile); // 上咽頭（v0.5.1）
-        } else if ((reg === 'sinus' || reg === 'frontal' || reg === 'sphenoid') && tile !== T.VOID) {
+        } else if ((reg === 'sinus' || reg === 'frontal' || reg === 'sphenoid' || reg === 'maxillary') && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile, [206, 158, 146], [132, 104, 92]); // 副鼻腔（v0.6.2）：薄い粘膜と骨の壁の色（演出）
         } else if ((reg === 'nose' || reg === 'omc') && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile, [214, 142, 140], [150, 74, 82]); // 鼻腔（v0.6.0）：上咽頭より少し明るい粘膜（演出）
