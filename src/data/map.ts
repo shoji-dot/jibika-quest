@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 600; // v0.6.3：その下（行576〜599）に上顎洞（設計レビュー100）。v0.6.2：その下（行520〜575）に副鼻腔（設計レビュー98）。v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
+export const MAP_H = 660; // v0.7.0：その下（行600〜659）に中咽頭（設計レビュー103）。v0.6.3：その下（行576〜599）に上顎洞（設計レビュー100）。v0.6.2：その下（行520〜575）に副鼻腔（設計レビュー98）。v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -74,6 +74,10 @@ export const REGIONS: Region[] = [
   { id: 'sphenoid', name: '蝶形骨洞', en: 'Sphenoid sinus', y0: 562, y1: 575, canal: false },
   // v0.6.3：上顎洞（行576〜599）。分かれ道の扉から入る大きな部屋。ボス「真菌の塊」（設計レビュー100）。床は流れない
   { id: 'maxillary', name: '上顎洞', en: 'Maxillary sinus', y0: 576, y1: 599, canal: false },
+  // v0.7.0：第3部 第6章 中咽頭（設計レビュー103）。広場の下の門から入る。口峡の広間と、左右の扁桃の森。床は流れない
+  { id: 'oro', name: '中咽頭', en: 'Oropharynx', y0: 600, y1: 619, canal: false },
+  { id: 'tonsil_l', name: '左の扁桃の森', en: 'Palatine tonsil (left)', y0: 620, y1: 639, canal: false },
+  { id: 'tonsil_r', name: '右の扁桃の森', en: 'Palatine tonsil (right)', y0: 640, y1: 659, canal: false },
 ];
 
 /** 鼓室の広間（v0.4.0）の形（タイル） */
@@ -304,6 +308,81 @@ export const MAXILLA = {
   roots: [3, 7, 12, 16] as readonly number[], // 底の端にのぞく奥歯の根の先（x。行は roomBottom）
 } as const;
 
+/**
+ * 第3部 第6章 中咽頭（v0.7.0：設計レビュー103）。上咽頭の広場の「下の門」から入る（第2部クリアのあと）。
+ * 口峡の広間の左右に、2本の柱（口蓋弓：MED-TON-02）にはさまれた扁桃の森の入口がある。
+ * 森の壁ぞいの陰窩の穴から「白い粒」（扁桃結石：MED-TON-03）が出てくる。右の森の奥は「刺さった骨」（MED-FB-01）がふさぐ。
+ * 地図の形・森・穴の数は演出。左右の森を上下に並べるのは、上から見た地図に収めるため（演出）。
+ */
+export const THROAT = {
+  top: 600,
+  plazaGate: { tx: 10, ty: 428 }, // 広場の下の門のそば（第2部クリアのあと、ここで「進む？」）
+  plazaReturn: { tx: 12, ty: 426 }, // 広場に戻ったときに立つ場所
+  arrive: { tx: 10, ty: 602 }, // 口峡の広間に着いたときに立つ場所
+  back: { tx: 10, ty: 600 }, // 広間の上：広場へ戻る
+  hubTop: 601,
+  hubBottom: 617,
+  doorL: { tx: 2, ty: 608 }, // 左の扁桃の森の入口（柱のあいだ）
+  doorR: { tx: 17, ty: 608 }, // 右の扁桃の森の入口
+  pillars: [
+    [3, 606],
+    [3, 610],
+    [16, 606],
+    [16, 610],
+  ] as readonly (readonly [number, number])[], // 口蓋弓の柱（通れない）
+  hubFromL: { tx: 5, ty: 608 }, // 左の森から戻ったときに立つ場所
+  hubFromR: { tx: 14, ty: 608 },
+  hypoDoor: { tx: 10, ty: 618 }, // 下咽頭への扉（閉じている：v0.7.2 で開く）
+  // 左の扁桃の森（行620〜639）
+  left: {
+    top: 621,
+    bottom: 638,
+    back: { tx: 10, ty: 620 },
+    arrive: { tx: 10, ty: 622 },
+    lumps: [
+      [4, 625],
+      [9, 628],
+      [14, 624],
+      [6, 632],
+      [12, 633],
+      [15, 629],
+    ] as readonly (readonly [number, number])[], // リンパの小さな塊（2×2。通れない。演出）
+    crypts: [
+      [1, 626],
+      [18, 623],
+      [1, 634],
+      [18, 632],
+      [17, 638],
+    ] as readonly (readonly [number, number])[], // 陰窩の穴（白い粒が出てくる）
+    chest: { tx: 3, ty: 637 },
+  },
+  // 右の扁桃の森（行640〜659）。奥（行652）の切れ目に刺さった骨
+  right: {
+    top: 641,
+    bottom: 651,
+    back: { tx: 10, ty: 640 },
+    arrive: { tx: 10, ty: 642 },
+    lumps: [
+      [4, 645],
+      [13, 644],
+      [8, 648],
+      [15, 648],
+    ] as readonly (readonly [number, number])[],
+    crypts: [
+      [1, 643],
+      [18, 646],
+      [1, 649],
+      [18, 642],
+      [2, 651],
+    ] as readonly (readonly [number, number])[],
+    boneRow: 652, // 骨のある切れ目の行（x9〜11だけ床）
+    bone: { tx: 10, ty: 652 }, // 刺さった骨
+    innerTop: 653,
+    innerBottom: 657,
+    backDoor: { tx: 10, ty: 658 }, // 扁桃の裏への扉（閉じている：v0.7.1 で開く）
+  },
+} as const;
+
 /** 削る処置が使えない場所か（蝶形骨洞の壁のふくらみの近く：MED-SIN-07 の演出） */
 export function inNoCarveZone(x: number, y: number): string | null {
   for (const z of SINUS.noCarve) if (Math.hypot(x - z.x, y - z.y) <= z.r) return z.id;
@@ -370,6 +449,15 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   // 上顎洞（v0.6.3）
   { id: 'mx_back', tx: 13, ty: 579, text: 'この先、分かれ道へ戻る（上顎洞の出口は、内側の壁の高い所）' },
   { id: 'mx_roof', tx: 4, ty: 579, text: '天井の上は眼窩の床。底は奥歯の根に近い' },
+  // 中咽頭（v0.7.0：設計レビュー103）
+  { id: 'or_back', tx: 12, ty: 601, text: 'この先、上咽頭の広場へ戻る' },
+  { id: 'or_left', tx: 5, ty: 606, text: '左の扁桃の森：2本の柱（口蓋弓）のあいだに口蓋扁桃がある' },
+  { id: 'or_right', tx: 14, ty: 606, text: '右の扁桃の森：奥に何かが刺さっているらしい' },
+  { id: 'or_hypo', tx: 12, ty: 617, text: '下の扉：下咽頭・喉頭へ（まだ開かない）' },
+  { id: 'or_spine', tx: 15, ty: 616, text: '後ろの壁の向こうは頸椎（首の骨）── 整形外科の領域' },
+  { id: 'tl_back', tx: 12, ty: 621, text: 'この先、口峡の広間へ戻る' },
+  { id: 'tr_back', tx: 12, ty: 641, text: 'この先、口峡の広間へ戻る' },
+  { id: 'tr_door', tx: 12, ty: 657, text: '扁桃の裏への扉：奥から嫌な熱気がする（まだ開かない）' },
   { id: 'nose_red_L', tx: 8, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_red_R', tx: 11, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_nostril_L', tx: 6, ty: 442, text: '鼻の穴。外の光が見える' },
@@ -448,6 +536,9 @@ export const SPAWN_ZONES: SpawnZone[] = [
   { id: 'ethmoid', label: '篩骨洞の迷路', stage: 'sinus', top: 531, bottom: 548 },
   { id: 'frontal', label: '前頭洞', stage: 'sinus', top: 551, bottom: 557 },
   { id: 'sphenoid', label: '蝶形骨洞', stage: 'sinus', top: 564, bottom: 571 },
+  // 中咽頭（v0.7.0：設計レビュー103）。左右の扁桃の森（白い粒は配置ではなく、陰窩の穴から出す）
+  { id: 'tonsil_l', label: '左の扁桃の森', stage: 'throat', top: 621, bottom: 638 },
+  { id: 'tonsil_r', label: '右の扁桃の森', stage: 'throat', top: 641, bottom: 651 },
 ];
 
 /** 最奥の大耳垢の間（v0.2.11：設計レビュー46 V4）の行の範囲と、主の位置（タイル） */
@@ -718,6 +809,20 @@ export function buildMap(seed = 20261123): MapData {
   np(1, 18, MAXILLA.roomTop, MAXILLA.roomBottom);
   floor(MAXILLA.back.tx, MAXILLA.back.ty, T.SKIN_FLOOR);
   for (const x of MAXILLA.roots) tiles[MAXILLA.roomBottom][x] = T.VOID;
+  // 中咽頭（v0.7.0：設計レビュー103）。口峡の広間・柱・左右の扁桃の森・リンパの塊・骨の切れ目
+  np(3, 16, THROAT.hubTop, THROAT.hubBottom);
+  for (const t of [THROAT.back, THROAT.doorL, THROAT.doorR, THROAT.hypoDoor]) floor(t.tx, t.ty, T.SKIN_FLOOR);
+  // 左右の入口のくぼみは2行の高さにする（1行だと、主人公の当たり判定の下の端が下の壁にふれて入れないことがあった：レポート104）
+  for (const t of [THROAT.doorL, THROAT.doorR]) floor(t.tx, t.ty + 1, T.SKIN_FLOOR);
+  for (const [x, y] of THROAT.pillars) tiles[y][x] = T.VOID;
+  for (const f of [THROAT.left, THROAT.right]) {
+    np(1, 18, f.top, f.bottom);
+    floor(f.back.tx, f.back.ty, T.SKIN_FLOOR);
+    for (const [x, y] of f.lumps) for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) tiles[y + dy][x + dx] = T.VOID;
+  }
+  np(9, 11, THROAT.right.boneRow, THROAT.right.boneRow);
+  np(1, 18, THROAT.right.innerTop, THROAT.right.innerBottom);
+  floor(THROAT.right.backDoor.tx, THROAT.right.backDoor.ty, T.SKIN_FLOOR);
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -734,7 +839,7 @@ export function buildMap(seed = 20261123): MapData {
       }
       if (near) {
         const r = regionAtRow(y).id;
-        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' || r === 'omc' || r === 'sinus' || r === 'frontal' || r === 'sphenoid' || r === 'maxillary' ? T.SKIN_WALL : T.BONE_WALL]);
+        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' || r === 'omc' || r === 'sinus' || r === 'frontal' || r === 'sphenoid' || r === 'maxillary' || r === 'oro' || r === 'tonsil_l' || r === 'tonsil_r' ? T.SKIN_WALL : T.BONE_WALL]);
       }
     }
   }
@@ -850,6 +955,11 @@ export function buildMap(seed = 20261123): MapData {
     { kind: 'np_pneumo', tx: 13, ty: 552, zone: 26 },
     { kind: 'spore', tx: 6, ty: 568, zone: 27 },
     { kind: 'np_staph', tx: 13, ty: 570, zone: 27 },
+    // 中咽頭（v0.7.0：設計レビュー103）：左右の扁桃の森に鎖の球菌を2組ずつ（白い粒は陰窩の穴から、刺さった骨は森に入ったときに出す）
+    { kind: 'chain', tx: 4, ty: 629, zone: 28 },
+    { kind: 'chain', tx: 15, ty: 636, zone: 28 },
+    { kind: 'chain', tx: 4, ty: 649, zone: 29 },
+    { kind: 'chain', tx: 12, ty: 647, zone: 29 },
   ];
 
   return {

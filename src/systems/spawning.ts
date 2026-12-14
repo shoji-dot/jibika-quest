@@ -2,7 +2,7 @@
 // 再出現までの時間 ＝ 敵ごとの基本時間（エリアで上書き可）× ステージの倍率
 
 /** 再出現の倍率を持つステージ（外耳道の軟骨部・骨部） */
-export type SpawnStage = 'cart' | 'bony' | 'cave' | 'tympanum' | 'tragus' | 'tube' | 'nasopharynx' | 'nose' | 'sinus';
+export type SpawnStage = 'cart' | 'bony' | 'cave' | 'tympanum' | 'tragus' | 'tube' | 'nasopharynx' | 'nose' | 'sinus' | 'throat';
 
 export const STAGE_RESPAWN_MUL: Record<SpawnStage, number> = {
   cart: 1.0,
@@ -14,6 +14,7 @@ export const STAGE_RESPAWN_MUL: Record<SpawnStage, number> = {
   nasopharynx: 1, // 上咽頭（v0.5.1）
   nose: 1, // 鼻腔（v0.6.0）
   sinus: 1, // 副鼻腔（v0.6.2）
+  throat: 1, // 中咽頭（v0.7.0）
 };
 
 /** 再出現の位置は主人公からこれ以上離す（px） */

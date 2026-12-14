@@ -8,7 +8,7 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { DEEP, GATE_RETURN, HILL, inNoCarveZone, MAXILLA, NOSE, NP, OMC, SINUS, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { DEEP, GATE_RETURN, HILL, inNoCarveZone, MAXILLA, NOSE, NP, OMC, SINUS, THROAT, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { doorOpenSec, shouldYawn, TUBE_DOOR } from '../systems/eustachian';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
@@ -18,6 +18,7 @@ import { registerNasopharynxArt } from '../art/nasopharynxArt';
 import { registerNoseArt } from '../art/noseArt';
 import { registerPolypArt } from '../art/polypArt';
 import { registerSinusArt } from '../art/sinusArt';
+import { registerThroatArt } from '../art/throatArt';
 import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from '../systems/polyp';
 import { coreDamage, FUNGUS, inLiquid, PART2_CLEAR_REWARD, regenCore, shouldSplit, sporeInterval, sporesToRelease, tideAt } from '../systems/fungus';
 import { ALLERGEN_KINDS, isSwollen, NOSE_FX, noseSideAt, noseTierAt, stepSwell } from '../systems/nose';
@@ -105,7 +106,7 @@ function newDragonAi(): DragonAi {
 
 /** 大きな敵（ボス・洞窟の主・幻の主・真珠竜）：押し戻されない・引き寄せられない・仲間にならない */
 function isBigDef(d: EnemyDef | undefined): boolean {
-  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core'); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）
+  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）
 }
 
 /** 出している仲間（設計レビュー41） */
@@ -186,7 +187,9 @@ const ADENO_GI0 = 9800; // 番人アデノイドの張り出し（9800・9801）
 const ADENO_SUMMON_GI0 = 9810;
 const POLYP_GI0 = 30000; // 鼻茸の房（30000〜30004。再出現しない。v0.6.1）
 const FUNGUS_GI0 = 40000; // 真菌の塊（40000）とかけら（40001〜40003）。上顎洞に入ったときに出す。再出現しない（v0.6.3）
-const FUNGUS_SPORE_GI0 = 40100; // 真菌の塊がまいた胞子（40100から。再出現しない）
+const FUNGUS_SPORE_GI0 = 40100; // 真菌の塊がまいた胞子（40100〜49999。再出現しない）
+const THROAT_GI0 = 50000; // 中咽頭：陰窩の穴から出た白い粒・分かれた短い鎖（50000〜59999。再出現しない。v0.7.0）
+const FISHBONE_GI = 60000; // 中咽頭の中ボス「刺さった骨」（右の森に入ったときに出す。v0.7.0）
 const NOSE_GI0 = 20000; // 鼻腔：ダニのかけらが分かれた小さい方（再出現しない。v0.6.0）
 const NP_SUMMON_KINDS: EnemyKind[] = ['np_pneumo', 'np_hflu', 'np_morax', 'np_staph'];
 /** 伝音の架け橋の台（v0.4.6）：橋のたもと（鼓索神経の上の行）の右 */
@@ -327,6 +330,11 @@ export class FieldScene extends Phaser.Scene {
   // 上顎洞（v0.6.3）：液の満ち引き・胞子・かけら
   private fungusFx = { tideT: 0, sporeT: FUNGUS.sporeEvery as number, split: false, mouthT: 0 };
   private nextFungusSporeGi = FUNGUS_SPORE_GI0;
+  // 中咽頭（v0.7.0）：陰窩の穴ごとの待ち時間・出した白い粒の組、刺さった骨の揺れ
+  private nextThroatGi = THROAT_GI0;
+  private cryptT = new Map<string, number>();
+  private cryptGrains = new Map<string, number[]>();
+  private boneFx = { t: 4, ring: null as Phaser.GameObjects.Graphics | null };
   private maxLiquid: Phaser.GameObjects.Graphics | null = null;
   private inputLen = 0;
   private nextHillGi = HILL_GI0;
@@ -369,6 +377,7 @@ export class FieldScene extends Phaser.Scene {
     registerNoseArt(this); // 鼻腔の敵の絵（v0.6.0）
     registerPolypArt(this); // 鼻茸の房の絵（v0.6.1）
     registerSinusArt(this); // 副鼻腔の敵の絵（v0.6.2）
+    registerThroatArt(this); // 中咽頭の敵の絵（v0.7.0）
     registerHillArt(this); // 耳珠の丘の絵（v0.4.5）
     this.mapData = buildMap();
     store.dreamFloor = 0; // 夢の中で終わっていても、読み込んだら起きている
@@ -519,6 +528,7 @@ export class FieldScene extends Phaser.Scene {
     this.setupNasopharynx(); // 上咽頭：箱・予告の門・詰所・耳の詰まりの演出（v0.5.1）
     this.setupNose(); // 鼻腔：腫れる鼻甲介・涙の泉・赤い網・扉（v0.6.0）
     this.setupSinus(); // 副鼻腔：崩せる仕切り・紙の板・壁のふくらみ・扉・箱（v0.6.2）
+    this.setupThroat(); // 中咽頭：陰窩の穴・扉・箱（v0.7.0）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
     this.zoneCands = SPAWN_ZONES.map((z) => zoneCandidates(this.mapData.tiles, z, isFloor, blocked));
@@ -541,7 +551,7 @@ export class FieldScene extends Phaser.Scene {
       (_p, en) => this.onTouchEnemy(en as Sprite),
       (_p, en) => {
         const d = ((en as Sprite).getData('st') as EnemyState | undefined)?.def;
-        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core'); // 真菌の塊（v0.6.3）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
+        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
       },
     );
 
@@ -710,6 +720,7 @@ export class FieldScene extends Phaser.Scene {
     this.updateNose(dt); // 鼻腔：鼻甲介の腫れ（v0.6.0）
     this.updateSinus(dt); // 副鼻腔：胞子の雲（v0.6.2）
     this.updateMaxilla(dt); // 上顎洞：液の満ち引き・真菌の塊（v0.6.3）
+    this.updateThroat(dt); // 中咽頭：陰窩の穴・刺さった骨（v0.7.0）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -3373,6 +3384,237 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
+  // ---------------- 第3部 第6章 中咽頭（v0.7.0：設計レビュー103） ----------------
+
+  private leftChestImg: Phaser.GameObjects.Image | null = null;
+
+  /** 陰窩の穴・扉・箱の見た目 */
+  private setupThroat(): void {
+    const e = ear();
+    const at = (t: { tx: number; ty: number }) => [t.tx * TILE + 8, t.ty * TILE + 8] as const;
+    // 陰窩の穴（壁ぎわの暗いくぼみ。演出）
+    for (const f of [THROAT.left, THROAT.right]) {
+      for (const [x, y] of f.crypts) {
+        const g = this.add.graphics().setDepth(2);
+        g.fillStyle(0x3a1018, 0.85).fillEllipse(x * TILE + 8, y * TILE + 9, 13, 9);
+        g.fillStyle(0xe8e0c8, 0.5).fillCircle(x * TILE + 6, y * TILE + 9, 1.5);
+      }
+    }
+    // 扉：森の入口（開いている：少し透ける）・下咽頭への扉と扁桃の裏への扉（閉じている）
+    for (const d of [THROAT.doorL, THROAT.doorR]) this.add.image(...at(d), 'nsg_door').setTint(0xf0a0a0).setAlpha(0.55).setDepth(d.ty * TILE + 8);
+    for (const d of [THROAT.hypoDoor, THROAT.right.backDoor]) this.add.image(...at(d), 'nsg_door').setTint(0xe08888).setDepth(d.ty * TILE + 8);
+    this.leftChestImg = this.add.image(...at(THROAT.left.chest), e.flags.tonsilChest ? 'nook_chest1' : 'nook_chest0').setDepth(THROAT.left.chest.ty * TILE + 8);
+    if (e.flags.part2Clear) this.openThroatGate();
+    this.boneFx.ring = this.add.graphics().setDepth(3);
+  }
+
+  /** 広場の下の門が開いた見た目にする */
+  private openThroatGate(): void {
+    const i = NP.gates.findIndex((g) => g.id === 'throat');
+    this.npGateImgs[i]?.setAlpha(0.35);
+  }
+
+  private resetThroatFx(): void {
+    this.cryptT.clear();
+    this.cryptGrains.clear();
+    this.boneFx.t = 4;
+    this.boneFx.ring?.clear();
+  }
+
+  private boneSprite(): Sprite | null {
+    return this.aliveEnemies().find((s) => !!(s.getData('st') as EnemyState).def.fishbone) ?? null;
+  }
+
+  private memoOnceThroat(flag: string, fn: () => void): void {
+    const e = ear();
+    if (e.flags[flag]) return;
+    e.flags[flag] = true;
+    this.time.delayedCall(500, fn);
+  }
+
+  /** 広場の下の門・広間・左右の森の行き来、箱、初めての医学メモ */
+  private checkThroat(): void {
+    const p = this.player;
+    if (!p.active || this.dead) return;
+    const e = ear();
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    const go = (t: { tx: number; ty: number }, toast?: string) => {
+      this.teleport(t.tx, t.ty);
+      this.cameras.main.flash(200, 250, 220, 220);
+      if (toast) bus.emit('toast', { text: toast, kind: 'info' });
+    };
+    // 広場の下の門：第2部クリアのあと
+    if (this.areaId === 'np_plaza') {
+      if (this.askedAt === 'throatGate' && !near(THROAT.plazaGate, 28)) this.askedAt = null;
+      if (e.flags.part2Clear && near(THROAT.plazaGate, 14)) {
+        this.openThroatGate();
+        this.ask('throatGate', 'のどの下（中咽頭）へ進む？ ── 第3部 咽喉', ['はい', 'まだ'], (i) => {
+          if (i !== 0) return;
+          go(THROAT.arrive, '下の門をくぐって、中咽頭へ');
+          this.memoOnceThroat('pharynxMemo', () => this.pharynxMemo());
+        });
+      }
+      return;
+    }
+    if (p.y < THROAT.top * TILE) return;
+    if (near(THROAT.back, 9)) return go(THROAT.plazaReturn, '上咽頭の広場へ戻った');
+    if (near(THROAT.doorL, 9)) {
+      go(THROAT.left.arrive, '左の扁桃の森へ');
+      this.memoOnceThroat('tonsilMemo', () => this.tonsilMemo());
+      return;
+    }
+    if (near(THROAT.doorR, 9)) {
+      go(THROAT.right.arrive, e.flags.boneDefeated ? '右の扁桃の森へ' : '右の扁桃の森へ。奥に何かが光っている……');
+      this.memoOnceThroat('tonsilMemo', () => this.tonsilMemo());
+      return;
+    }
+    if (near(THROAT.left.back, 9)) return go(THROAT.hubFromL, '口峡の広間へ戻った');
+    if (near(THROAT.right.back, 9)) return go(THROAT.hubFromR, '口峡の広間へ戻った');
+    if (!e.flags.tonsilChest && near(THROAT.left.chest, 20)) {
+      e.flags.tonsilChest = true;
+      this.leftChestImg?.setTexture('nook_chest1');
+      const cx = THROAT.left.chest.tx * TILE + 8;
+      const cy = THROAT.left.chest.ty * TILE;
+      for (let i = 0; i < 4; i++) this.gainMaterial('m_drop', cx + (i - 1.5) * 10, cy + 14);
+      e.money += 1200;
+      this.popNumber(cx, cy - 6, '研究費+1200', '#ffd76a');
+      bus.emit('toast', { text: '左の扁桃の森の箱を開けた！ しずく×4・研究費1200', kind: 'good' });
+      bus.emit('hud');
+      void this.save(false);
+    }
+  }
+
+  /** 陰窩の穴から白い粒を出す・刺さった骨を出す・骨の揺れ */
+  private updateThroat(dt: number): void {
+    const forest = this.areaId === 'tonsil_l' ? THROAT.left : this.areaId === 'tonsil_r' ? THROAT.right : null;
+    if (!forest || this.dead) {
+      this.boneFx.ring?.clear();
+      return;
+    }
+    const e = ear();
+    const alive = new Set(this.aliveEnemies().map((x) => (x.getData('st') as EnemyState).group));
+    // 陰窩の穴：近づくと白い粒が出てくる（1つの穴から同時に2つまで。出したあと4秒待つ）
+    for (const [x, y] of forest.crypts) {
+      const key = `${x},${y}`;
+      const left = (this.cryptT.get(key) ?? 0) - dt;
+      this.cryptT.set(key, left);
+      const mine = (this.cryptGrains.get(key) ?? []).filter((g) => alive.has(g));
+      this.cryptGrains.set(key, mine);
+      if (left > 0 || mine.length >= 2) continue;
+      if (Phaser.Math.Distance.Between(this.player.x, this.player.y, x * TILE + 8, y * TILE + 8) > 90) continue;
+      const gi = this.nextThroatGi++;
+      this.spawnGroup(gi, { kind: 'grain', tx: x, ty: y, zone: -1 }, 1);
+      mine.push(gi);
+      this.cryptT.set(key, 4);
+      this.puff(x * TILE + 8, y * TILE + 8, 0xf0ead0);
+      this.memoOnceThroat('grainMemo', () => this.grainMemo());
+    }
+    if (forest !== THROAT.right) return;
+    // 刺さった骨：右の森に入ったときに出す（地図の配置には入れない）
+    if (!e.flags.boneDefeated && !this.boneSprite()) {
+      this.spawnGroup(FISHBONE_GI, { kind: 'fishbone', tx: THROAT.right.bone.tx, ty: THROAT.right.bone.ty, zone: -1 }, 1);
+      this.boneFx.t = 4;
+    }
+    const bone = this.boneSprite();
+    const ring = this.boneFx.ring;
+    ring?.clear();
+    if (!bone) return;
+    // 4秒ごとに大きく揺れて、まわり（半径40px）を打つ。前触れ0.8秒の赤い輪
+    this.boneFx.t -= dt;
+    const R = 40;
+    if (this.boneFx.t <= 0.8 && ring) {
+      const k = 1 - Math.max(0, this.boneFx.t) / 0.8;
+      ring.lineStyle(2, 0xff5040, 0.5 + 0.4 * k).strokeCircle(bone.x, bone.y + 6, R);
+      ring.fillStyle(0xff5040, 0.12 * k).fillCircle(bone.x, bone.y + 6, R);
+    }
+    if (this.boneFx.t <= 0) {
+      this.boneFx.t = 4;
+      this.cameras.main.shake(120, 0.004);
+      this.puff(bone.x, bone.y, 0xfff0d8);
+      if (Phaser.Math.Distance.Between(this.player.x, this.player.y, bone.x, bone.y + 6) <= R + 6) {
+        const st = bone.getData('st') as EnemyState;
+        this.hurtPlayer(contactDamage(st.def.atk, derived().res));
+      }
+    }
+  }
+
+  /** 白い粒を倒したあとの、においの雲（入ると遅くなる。胞子の雲と同じ仕組み。演出） */
+  private smellCloud(x: number, y: number): void {
+    const g = this.add.graphics().setDepth(y + 10);
+    g.fillStyle(0xc8c890, 0.3).fillCircle(x, y, 22);
+    g.fillStyle(0xe8e8b8, 0.3).fillCircle(x + 5, y - 5, 10);
+    this.sporeClouds.push({ x, y, t: 3, g });
+  }
+
+  /** 鎖の球菌が、2つの短い鎖に分かれる（演出） */
+  private splitChain(x: number, y: number): void {
+    for (const dx of [-12, 12]) {
+      const gi = this.nextThroatGi++;
+      this.spawnGroup(gi, { kind: 'chain_s', tx: Math.floor((x + dx) / TILE), ty: Math.floor(y / TILE), zone: -1 }, 1);
+      const m = this.aliveEnemies().find((q) => (q.getData('st') as EnemyState).group === gi);
+      if (m) m.setPosition(x + dx, y);
+    }
+  }
+
+  /** 刺さった骨を倒したとき */
+  private defeatBone(): void {
+    ear().flags.boneDefeated = true;
+    this.boneFx.ring?.clear();
+    this.cameras.main.shake(260, 0.006);
+    bus.emit('toast', { text: '刺さった骨が抜け落ちた！ 奥へ進める', kind: 'good' });
+    this.time.delayedCall(700, () => this.boneMemo());
+  }
+
+  private pharynxMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '咽頭は首の中央の、漏斗の形の通り道です。上から上咽頭（後鼻孔の後ろ）・中咽頭（口の奥の後ろ）・下咽頭（喉頭の入口の後ろ）に分かれ、下の端は第6頸椎の高さで、後ろは食道、前は喉頭につながります。食べ物の通り道と空気の通り道を兼ねています。',
+        '※地図の形・広さは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Pharynx」',
+      ],
+    });
+  }
+
+  private tonsilMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '口蓋扁桃・咽頭扁桃（アデノイド）・舌扁桃・耳管扁桃は、のどの入口を輪のように囲むリンパの組織で、ワルダイエル輪と呼ばれます。吸いこんだり飲みこんだりした病原体に最初に応える、守りの最前線です。口蓋扁桃は、のどの奥の左右の、前と後ろの2本の柱（口蓋弓）の間のくぼみにあります。',
+        '※森・柱の形・左右の森を上下に並べたのは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Tonsils」',
+      ],
+    });
+  }
+
+  private grainMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '扁桃結石（tonsillolith）は、扁桃の陰窩（くぼみ）にできる、白っぽく、においのある塊です。細菌と、はがれた細胞などのかすがたまってできます。多くは症状がありませんが、口臭・耳の痛み・何かがつかえた感じの原因になることがあります。',
+        '※動く・攻撃する・においの雲で遅くなるのは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Tonsils」',
+      ],
+    });
+  }
+
+  private chainMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '急性扁桃炎の原因はウイルスが70〜95%で、細菌では化膿レンサ球菌（A群レンサ球菌）が多く、大人の5〜15%、子ども（とくに5〜15歳）の15〜30%とされます。レンサ球菌は、球がつながった鎖のように並んで見える菌です。',
+        '※鎖が2つに分かれるのは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Tonsillitis」',
+      ],
+    });
+  }
+
+  private boneMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        'のどの異物でいちばん多いのは魚の骨です。刺さる場所は口蓋扁桃がいちばん多く、舌の付け根・喉頭蓋谷・梨状陥凹などにも刺さります。',
+        '※骨が揺れて打つのは演出です。取り方は書きません。このゲームは医師の監修を受けていません。出典：Shishido ほか（PLoS ONE 2021）、日本気管食道科学会会報 72(1)',
+      ],
+    });
+  }
+
   // ---------------- 上顎洞とボス「真菌の塊」（v0.6.3：設計レビュー100） ----------------
 
   private fungusCore(): Sprite | null {
@@ -3384,7 +3626,11 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private fungusSporesAlive(): number {
-    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).group >= FUNGUS_SPORE_GI0).length;
+    // 40100〜49999 だけ数える（v0.7.0：中咽頭の白い粒 50000〜 が数に入らないように）
+    return this.aliveEnemies().filter((s) => {
+      const g = (s.getData('st') as EnemyState).group;
+      return g >= FUNGUS_SPORE_GI0 && g < THROAT_GI0;
+    }).length;
   }
 
   /** 満ち引き・胞子の時間・分かれたかどうかを最初に戻す（真菌の塊を出すとき・倒れて戻ったとき） */
@@ -3475,7 +3721,8 @@ export class FieldScene extends Phaser.Scene {
   /** 真菌の塊を倒したとき：かけら・胞子が消え、液が引く → 第2部クリア */
   private defeatFungus(st: EnemyState): void {
     for (const c of this.aliveEnemies()) {
-      if ((c.getData('st') as EnemyState).group >= FUNGUS_GI0) {
+      const cg = (c.getData('st') as EnemyState).group;
+      if (cg >= FUNGUS_GI0 && cg < THROAT_GI0) {
         this.tweens.killTweensOf(c);
         this.puff(c.x, c.y, 0xffffff);
         c.destroy();
@@ -3676,7 +3923,11 @@ export class FieldScene extends Phaser.Scene {
       const s = this.enemies.create(x, y, bigPlug ? 'plug0' : def.kind) as Sprite;
       if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core') this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
       const b = s.body as Body;
-      if (def.fungus === 'core') {
+      if (def.fishbone) {
+        // 刺さった骨（64×64。v0.7.0）：骨のある切れ目（3タイル）をふさぐ。動かない
+        b.setSize(50, 34).setOffset(7, 18);
+        b.setImmovable(true);
+      } else if (def.fungus === 'core') {
         // 真菌の塊（64×64。v0.6.3）：当たり判定は塊の下の方（絵より小さい）。動かない
         b.setSize(48, 34).setOffset(8, 20);
         b.setImmovable(true);
@@ -3792,8 +4043,8 @@ export class FieldScene extends Phaser.Scene {
         if (st.def.guard === 'body') this.updateAdenoid(s, dt);
         continue;
       }
-      // 真菌の塊の本体は動かない（v0.6.3：設計レビュー100。かけらはふつうの敵と同じに動く）
-      if (st.def.fungus === 'core') {
+      // 真菌の塊の本体・刺さった骨は動かない（v0.6.3・v0.7.0。かけらはふつうの敵と同じに動く）
+      if (st.def.fungus === 'core' || st.def.fishbone) {
         b.setVelocity(0, 0);
         continue;
       }
@@ -4134,6 +4385,10 @@ export class FieldScene extends Phaser.Scene {
     // ダニのかけらは、倒すと小さな2つに分かれる（v0.6.0。演出）
     if (st.def.kind === 'mite') this.splitMite(s.x, s.y);
     if (st.def.kind === 'spore') this.sporeCloud(s.x, s.y); // カビの胞子は倒すと胞子の雲を残す（v0.6.2）
+    if (st.def.kind === 'grain') this.smellCloud(s.x, s.y); // 白い粒は倒すと、においの雲（v0.7.0）
+    if (st.def.kind === 'chain') this.splitChain(s.x, s.y); // 鎖の球菌は2つの短い鎖に分かれる（v0.7.0）
+    if (st.def.kind === 'chain' || st.def.kind === 'chain_s') this.memoOnceThroat('chainMemo', () => this.chainMemo());
+    if (st.def.fishbone) this.defeatBone(); // 刺さった骨（v0.7.0）
     if (st.def.kind === 'rhino' && !ear().flags.rhinoMemo) {
       ear().flags.rhinoMemo = true;
       this.time.delayedCall(400, () => this.rhinoMemo());
@@ -4254,6 +4509,7 @@ export class FieldScene extends Phaser.Scene {
     for (const c of this.sporeClouds) c.g.destroy(); // 胞子の雲（v0.6.2）
     this.sporeClouds = [];
     this.resetFungusFx(); // 上顎洞：真菌の塊は次に入ったとき最初から（v0.6.3）
+    this.resetThroatFx(); // 中咽頭：陰窩の穴の待ち時間・骨の揺れ（v0.7.0）
     e.sp = derived().maxSp;
     this.healAllPets(); // 集落に戻ると仲間の体力も戻る（v0.2.13）
     this.resetBoss();
@@ -4529,6 +4785,13 @@ export class FieldScene extends Phaser.Scene {
       if (db) {
         const dst = db.getData('st') as EnemyState;
         bus.emit('boss', { show: true, name: dst.def.name, hp: dst.hp, max: dst.def.hp, noGauge: true });
+        return;
+      }
+      // 右の扁桃の森にいる間は、刺さった骨の体力を出す（v0.7.0）
+      const fb = this.areaId === 'tonsil_r' ? this.boneSprite() : null;
+      if (fb) {
+        const bst = fb.getData('st') as EnemyState;
+        bus.emit('boss', { show: true, name: bst.def.name, hp: bst.hp, max: bst.def.hp, noGauge: true });
         return;
       }
       // 上顎洞にいる間は、真菌の塊の体力と、残りのかけらを出す（v0.6.3）
@@ -5181,6 +5444,7 @@ export class FieldScene extends Phaser.Scene {
     this.checkNasopharynx(); // 上咽頭（v0.5.1）
     this.checkNose(); // 鼻腔（v0.6.0）
     this.checkSinus(); // 副鼻腔（v0.6.2）
+    this.checkThroat(); // 中咽頭（v0.7.0）
     const dProf = Phaser.Math.Distance.Between(p.x, p.y, this.professor.x, this.professor.y);
     if (dProf < 22 && !this.nearProfessor) {
       this.nearProfessor = true;

@@ -85,7 +85,12 @@ export type EnemyKind =
   | 'spore'
   // 上顎洞のボス（v0.6.3：設計レビュー100）
   | 'fungus'
-  | 'fungus_shard';
+  | 'fungus_shard'
+  // 第3部 第6章 中咽頭（v0.7.0：設計レビュー103）
+  | 'grain'
+  | 'chain'
+  | 'chain_s'
+  | 'fishbone';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -110,6 +115,7 @@ export interface EnemyDef {
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
   midBoss?: boolean; // 奥の上鼓室の中盤ボス「真珠竜」（v0.4.4：設計レビュー82 RR2。動く・押し戻されない・殻の板）
+  fishbone?: boolean; // 中咽頭の中ボス「刺さった骨」（v0.7.0：設計レビュー103。動かない・押し戻されない）
   fungus?: 'core' | 'shard'; // 上顎洞のボス「真菌の塊」の本体とかけら（v0.6.3：設計レビュー100。本体は動かない・押し戻されない）
   polyp?: 'root' | 'grape'; // 第4章のボス「鼻茸の房」の根元と房（v0.6.1：設計レビュー96。動かない・押し戻されない）
   guard?: 'body' | 'lobe'; // 第3章のボス「番人アデノイド」の本体と左右の張り出し（v0.5.1：設計レビュー87 TT5。動かない・押し戻されない）
@@ -290,6 +296,30 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'polyp', name: '房', motif: '鼻茸（垂れ下がった粒）',
     hp: POLYP.grapeHp, atk: POLYP.grapeAtk, def: POLYP.grapeDef, evade: 0, speed: 0, wander: 0, sight: 0, exp: 0, group: 1, respawnSec: 0, money: 0,
     weak: { blade: 0.4, suction: 2.0 }, medicalIds: ['MED-RHI-04'], size: 30, polyp: 'grape',
+  },
+  // 第3部 第6章 中咽頭（v0.7.0：設計レビュー103）。数値はすべて仮
+  // 白い粒：扁桃結石。陰窩の穴から出てくる（配置には入れない・再出現しない）。倒すと、においの雲
+  grain: {
+    kind: 'grain', name: '白い粒', motif: '扁桃結石（tonsillolith）',
+    hp: 400, atk: 26, def: 8, evade: 0, speed: 24, wander: 10, sight: 140, exp: 30, group: 1, respawnSec: 0, money: 6, mat: { id: 'm_drop', chance: 0.1 },
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-TON-03'], art: 32,
+  },
+  // 鎖の球菌：化膿レンサ球菌。倒すと2つの短い鎖に分かれる（分かれるのは演出）
+  chain: {
+    kind: 'chain', name: '鎖の球菌', motif: '化膿レンサ球菌（A群レンサ球菌）',
+    hp: 1400, atk: 32, def: 12, evade: 0.05, speed: 40, wander: 24, sight: 110, exp: 160, group: 1, respawnSec: 30, money: 30, mat: { id: 'm_drop', chance: 0.3 },
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-TON-04'], size: 40, art: 48,
+  },
+  chain_s: {
+    kind: 'chain_s', name: '短い鎖', motif: '化膿レンサ球菌。倒すと分かれた短い方',
+    hp: 600, atk: 24, def: 8, evade: 0.05, speed: 52, wander: 24, sight: 120, exp: 40, group: 1, respawnSec: 0, money: 8,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-TON-04'], art: 32,
+  },
+  // 中ボス「刺さった骨」：魚の骨の異物。器具の得意・不得意は付けない（器具で取る＝治療の説明にならないように）
+  fishbone: {
+    kind: 'fishbone', name: '刺さった骨', motif: 'のどに刺さった魚の骨（異物）',
+    hp: 24000, atk: 40, def: 18, evade: 0, speed: 0, wander: 0, sight: 0, exp: 1500, group: 1, respawnSec: 0, money: 500,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-FB-01'], size: 64, fishbone: true,
   },
   // 上顎洞のボス「真菌の塊」（v0.6.3：設計レビュー100）。数値は systems/fungus.ts の FUNGUS にまとめている（仮）。
   // 刃物・吸引とも普通（鼻茸とちがい、持ち替えより動き方で戦う）

@@ -98,6 +98,8 @@ export class WorldPainter {
           this.paintNasopharynx(tx, ty, tile); // 上咽頭（v0.5.1）
         } else if ((reg === 'sinus' || reg === 'frontal' || reg === 'sphenoid' || reg === 'maxillary') && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile, [206, 158, 146], [132, 104, 92]); // 副鼻腔（v0.6.2）：薄い粘膜と骨の壁の色（演出）
+        } else if ((reg === 'oro' || reg === 'tonsil_l' || reg === 'tonsil_r') && tile !== T.VOID) {
+          this.paintNasopharynx(tx, ty, tile, [224, 128, 128], [150, 66, 76]); // 中咽頭（v0.7.0）：赤みの強い粘膜（演出）
         } else if ((reg === 'nose' || reg === 'omc') && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile, [214, 142, 140], [150, 74, 82]); // 鼻腔（v0.6.0）：上咽頭より少し明るい粘膜（演出）
         } else if (tile === T.VOID) {
