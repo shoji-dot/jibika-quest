@@ -8,7 +8,7 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { DEEP, GATE_RETURN, HILL, inNoCarveZone, MAXILLA, NOSE, NP, OMC, SINUS, THROAT, TONSIL_BACK, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { DEEP, GATE_RETURN, HILL, inNoCarveZone, LARYNX, MAXILLA, NOSE, NP, OMC, SINUS, THROAT, TONSIL_BACK, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { doorOpenSec, shouldYawn, TUBE_DOOR } from '../systems/eustachian';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
@@ -21,6 +21,7 @@ import { registerSinusArt } from '../art/sinusArt';
 import { registerThroatArt } from '../art/throatArt';
 import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from '../systems/polyp';
 import { ABSCESS, abscessWaveHits, canSummonChain, CH6_CLEAR_REWARD, inHotFloor, isHot, waveRadius } from '../systems/abscess';
+import { glottisPhase, pushToward, SWALLOW, swallowPhase } from '../systems/larynx';
 import { coreDamage, FUNGUS, inLiquid, PART2_CLEAR_REWARD, regenCore, shouldSplit, sporeInterval, sporesToRelease, tideAt } from '../systems/fungus';
 import { ALLERGEN_KINDS, isSwollen, NOSE_FX, noseSideAt, noseTierAt, stepSwell } from '../systems/nose';
 import { ADENOID, adenoidBodyDamage, adenoidScale, blockAfterLobeBreak, blockAfterLobeHit, canSummonNp, CH3_CLEAR_REWARD, clogLevel, clogSpeedMul, stepBlock } from '../systems/adenoid';
@@ -341,6 +342,14 @@ export class FieldScene extends Phaser.Scene {
   // 扁桃の裏（v0.7.1）：ふくらむ波・呼ぶ・熱い床
   private abscessFx = { waveT: ABSCESS.waveEvery as number, waveAge: -1, hit: false, summonT: ABSCESS.summonEvery as number, hotT: 0 };
   private nextAbscessGi = ABSCESS_SUMMON_GI0;
+  // 下咽頭・喉頭（v0.7.2）：飲みこみの波・声門の扉、床が押す速さ
+  private larynxFx = { swallowT: 0, glottisT: 0, lastSwallow: 'idle' as string, lastGlottis: 'open' as string };
+  private pushVX = 0;
+  private pushVY = 0;
+  private epiZone: Phaser.GameObjects.Zone | null = null;
+  private glottisZone: Phaser.GameObjects.Zone | null = null;
+  private larynxG: Phaser.GameObjects.Graphics | null = null;
+  private larynxChestImgs: Phaser.GameObjects.Image[] = [];
   private abscessG: Phaser.GameObjects.Graphics | null = null;
   private maxLiquid: Phaser.GameObjects.Graphics | null = null;
   private inputLen = 0;
@@ -536,6 +545,7 @@ export class FieldScene extends Phaser.Scene {
     this.setupNose(); // 鼻腔：腫れる鼻甲介・涙の泉・赤い網・扉（v0.6.0）
     this.setupSinus(); // 副鼻腔：崩せる仕切り・紙の板・壁のふくらみ・扉・箱（v0.6.2）
     this.setupThroat(); // 中咽頭：陰窩の穴・扉・箱（v0.7.0）
+    this.setupLarynx(); // 下咽頭・喉頭：喉頭蓋の扉・声門の扉・箱（v0.7.2）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
     this.zoneCands = SPAWN_ZONES.map((z) => zoneCandidates(this.mapData.tiles, z, isFloor, blocked));
@@ -729,6 +739,7 @@ export class FieldScene extends Phaser.Scene {
     this.updateMaxilla(dt); // 上顎洞：液の満ち引き・真菌の塊（v0.6.3）
     this.updateThroat(dt); // 中咽頭：陰窩の穴・刺さった骨（v0.7.0）
     this.updateAbscess(dt); // 扁桃の裏：膿の袋（v0.7.1）
+    this.updateLarynx(dt); // 下咽頭・喉頭：飲みこみの波・声門の扉（v0.7.2）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -786,7 +797,7 @@ export class FieldScene extends Phaser.Scene {
     const atEdge = nearAreaEdge(this.player.y, TILE, AREA_EDGE_CALM_PX);
     const here = regionAtRow(Math.floor(this.player.y / TILE));
     const flow = here.canal && !fighting && !atEdge ? (here.flow ?? CONVEYOR_SPEED) : 0; // 鼻腔は弱め（v0.6.0）
-    body.setVelocity(vx * speed, vy * speed + flow);
+    body.setVelocity(vx * speed + this.pushVX, vy * speed + flow + this.pushVY); // 押す速さ：飲みこみの波（v0.7.2）
     this.updatePopTrail(this.game.loop.delta / 1000, moving); // 開業医の紙吹雪（v0.3.0）
 
     if (moving) {
@@ -3396,6 +3407,7 @@ export class FieldScene extends Phaser.Scene {
 
   private leftChestImg: Phaser.GameObjects.Image | null = null;
   private tonsilBackDoorImg: Phaser.GameObjects.Image | null = null;
+  private hypoDoorImg: Phaser.GameObjects.Image | null = null; // 口峡の広間の下の扉（v0.7.2）
 
   /** 陰窩の穴・扉・箱の見た目 */
   private setupThroat(): void {
@@ -3411,7 +3423,8 @@ export class FieldScene extends Phaser.Scene {
     }
     // 扉：森の入口（開いている：少し透ける）・下咽頭への扉と扁桃の裏への扉（閉じている）
     for (const d of [THROAT.doorL, THROAT.doorR]) this.add.image(...at(d), 'nsg_door').setTint(0xf0a0a0).setAlpha(0.55).setDepth(d.ty * TILE + 8);
-    this.add.image(...at(THROAT.hypoDoor), 'nsg_door').setTint(0xe08888).setDepth(THROAT.hypoDoor.ty * TILE + 8);
+    this.hypoDoorImg = this.add.image(...at(THROAT.hypoDoor), 'nsg_door').setTint(0xe08888).setDepth(THROAT.hypoDoor.ty * TILE + 8);
+    if (e.flags.ch6Clear) this.hypoDoorImg.setAlpha(0.55); // 第6章クリアで開く（v0.7.2）
     // 扁桃の裏への扉：刺さった骨を倒すと開く（少し透ける：v0.7.1）
     this.tonsilBackDoorImg = this.add.image(...at(THROAT.right.backDoor), 'nsg_door').setTint(0xe08888).setDepth(THROAT.right.backDoor.ty * TILE + 8);
     if (e.flags.boneDefeated) this.tonsilBackDoorImg.setAlpha(0.55);
@@ -3478,6 +3491,11 @@ export class FieldScene extends Phaser.Scene {
     if (near(THROAT.doorR, 9)) {
       go(THROAT.right.arrive, e.flags.boneDefeated ? '右の扁桃の森へ' : '右の扁桃の森へ。奥に何かが光っている……');
       this.memoOnceThroat('tonsilMemo', () => this.tonsilMemo());
+      return;
+    }
+    // 口峡の広間の下の扉 → 下咽頭の広間（v0.7.2：第6章クリアで開く）
+    if (e.flags.ch6Clear && near(THROAT.hypoDoor, 9)) {
+      go(LARYNX.hall.arrive, '下の扉をくぐって、下咽頭へ');
       return;
     }
     // 扁桃の裏への扉 ⇔ 部屋（v0.7.1：刺さった骨を倒すと開く）
@@ -3633,6 +3651,229 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
+  // ---------------- 第7章 下咽頭・喉頭（v0.7.2：設計レビュー107） ----------------
+
+  /** 喉頭蓋の扉・声門の扉（見えない壁）・食道の口・箱の見た目 */
+  private setupLarynx(): void {
+    const e = ear();
+    const at = (t: { tx: number; ty: number }) => [t.tx * TILE + 8, t.ty * TILE + 8] as const;
+    const h = LARYNX.hall;
+    const v = LARYNX.vest;
+    const mkZone = (x0: number, x1: number, row: number) => {
+      const w = (x1 - x0 + 1) * TILE;
+      const z = this.add.zone(x0 * TILE + w / 2, row * TILE + 8, w, TILE);
+      this.physics.add.existing(z, true);
+      (z.body as Phaser.Physics.Arcade.StaticBody).enable = false;
+      this.physics.add.collider(this.player, z);
+      return z;
+    };
+    this.epiZone = mkZone(9, 11, h.door.ty);
+    this.glottisZone = mkZone(v.glottisX0, v.glottisX1, v.glottisRow);
+    this.larynxG = this.add.graphics().setDepth(3);
+    // 食道の口（梨状陥凹の奥。暗い穴：演出）
+    for (const pk of LARYNX.pockets) {
+      const g = this.add.graphics().setDepth(2);
+      g.fillStyle(0x200608, 0.9).fillEllipse(pk.mouth.tx * TILE + 8, pk.mouth.ty * TILE + 9, 14, 10);
+      g.lineStyle(1, 0x8a3040, 0.8).strokeEllipse(pk.mouth.tx * TILE + 8, pk.mouth.ty * TILE + 9, 14, 10);
+    }
+    this.larynxChestImgs = LARYNX.pockets.map((pk) =>
+      this.add.image(...at(pk.chest), e.flags[`pyrChest${pk.side}`] ? 'nook_chest1' : 'nook_chest0').setDepth(pk.chest.ty * TILE + 8),
+    );
+    this.larynxChestImgs.push(this.add.image(...at(v.chest), e.flags.subglotChest ? 'nook_chest1' : 'nook_chest0').setDepth(v.chest.ty * TILE + 8));
+  }
+
+  /** 見えない壁を、主人公が重なっていないときだけ立てる（閉じ込めない） */
+  private setZoneSolid(z: Phaser.GameObjects.Zone | null, solid: boolean): boolean {
+    if (!z) return false;
+    const body = z.body as Phaser.Physics.Arcade.StaticBody;
+    if (solid && !body.enable) {
+      const pb = this.player.body as Body;
+      const zx = z.x - z.width / 2;
+      const zy = z.y - z.height / 2;
+      if (pb.right > zx && pb.left < zx + z.width && pb.bottom > zy && pb.top < zy + z.height) return true; // 重なっている
+    }
+    body.enable = solid;
+    return false;
+  }
+
+  /** 飲みこみの波（広間）・声門の扉（前庭）・扉の行き来・箱・医学メモ */
+  private updateLarynx(dt: number): void {
+    this.pushVX = 0;
+    this.pushVY = 0;
+    const g = this.larynxG;
+    g?.clear();
+    const inHall = this.areaId === 'hypo_hall';
+    const inVest = this.areaId === 'larynx_vest';
+    if (!this.player.active || this.dead || (!inHall && !inVest)) return;
+    const e = ear();
+    const p = this.player;
+    const fx = this.larynxFx;
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    const go = (t: { tx: number; ty: number }, toast?: string) => {
+      this.teleport(t.tx, t.ty);
+      this.cameras.main.flash(200, 250, 220, 220);
+      if (toast) bus.emit('toast', { text: toast, kind: 'info' });
+    };
+    const h = LARYNX.hall;
+    const v = LARYNX.vest;
+    if (inHall) {
+      fx.swallowT += dt;
+      const ph = swallowPhase(fx.swallowT);
+      const dx = h.door.tx * TILE + 8;
+      const dy = h.door.ty * TILE + 8;
+      if (ph === 'warn' && fx.lastSwallow !== 'warn') {
+        this.popNumber(dx, dy - 20, 'ごくん……', '#ffe0a0');
+        if (!e.flags.swallowMemo) {
+          e.flags.swallowMemo = true;
+          bus.emit('toast', { text: '飲みこみの波が来る！ 喉頭蓋の扉が閉じ、床が食道の口へ流れる', kind: 'warn' });
+          this.time.delayedCall(2600, () => this.swallowMemo());
+        }
+      }
+      fx.lastSwallow = ph;
+      // 喉頭蓋の扉：波の間は閉じる
+      this.setZoneSolid(this.epiZone, ph === 'active');
+      if (g) {
+        const closed = ph === 'active';
+        g.fillStyle(closed ? 0xe8a0a0 : 0xd07880, closed ? 0.95 : 0.55).fillRoundedRect(9 * TILE - 2, h.door.ty * TILE + (closed ? 1 : 10), 3 * TILE + 4, closed ? 14 : 5, 4);
+        if (ph === 'warn') g.lineStyle(2, 0xffe060, 0.8).strokeRoundedRect(9 * TILE - 2, h.door.ty * TILE + 1, 3 * TILE + 4, 14, 4);
+      }
+      if (ph === 'active') {
+        // 床が近い方の食道の口へ流れる
+        const pk = LARYNX.pockets.reduce((a, b) =>
+          Math.hypot(p.x - (a.mouth.tx * TILE + 8), p.y - (a.mouth.ty * TILE + 8)) <= Math.hypot(p.x - (b.mouth.tx * TILE + 8), p.y - (b.mouth.ty * TILE + 8)) ? a : b,
+        );
+        const mx = pk.mouth.tx * TILE + 8;
+        const my = pk.mouth.ty * TILE + 8;
+        // 広間にいるときは、まずくぼみの入口（披裂喉頭蓋ひだの上の端）へ、くぼみの中では食道の口へ押す
+        // （まっすぐ食道の口へ押すと、ひだの壁に押しつけられたままになった：レポート108）
+        const ptx = Math.floor(p.x / TILE);
+        const inPocket = pk.side === 'L' ? ptx <= pk.x1 : ptx >= pk.x0;
+        const ex = (pk.side === 'L' ? pk.x1 : pk.x0) * TILE + 8; // くぼみの入口の1マス内側（入口で止まらないように）
+        const ey = (h.foldTop - 1) * TILE + 4;
+        const pv = inPocket ? pushToward(p.x, p.y, mx, my, SWALLOW.push) : pushToward(p.x, p.y, ex, ey, SWALLOW.push);
+        this.pushVX = pv.vx;
+        this.pushVY = pv.vy;
+        if (g) for (const q of LARYNX.pockets) g.lineStyle(2, 0xffe0a0, 0.5).strokeCircle(q.mouth.tx * TILE + 8, q.mouth.ty * TILE + 9, 9 + (fx.swallowT * 20) % 8);
+        if (Math.hypot(p.x - mx, p.y - my) < SWALLOW.mouthR) {
+          go(h.arrive, '飲みこまれそうになった！ 広間の上まで押し戻された');
+          return;
+        }
+      }
+      // 梨状陥凹に初めて入ったとき
+      const tx = Math.floor(p.x / TILE);
+      if ((tx <= 2 || tx >= 17) && !e.flags.pyrMemo) {
+        e.flags.pyrMemo = true;
+        this.time.delayedCall(300, () => this.pyriformMemo());
+      }
+      // 箱（梨状陥凹の奥）
+      LARYNX.pockets.forEach((pk, i) => {
+        const f = `pyrChest${pk.side}`;
+        if (!e.flags[f] && near(pk.chest, 18)) {
+          e.flags[f] = true;
+          this.larynxChestImgs[i]?.setTexture('nook_chest1');
+          const cx = pk.chest.tx * TILE + 8;
+          const cy = pk.chest.ty * TILE;
+          for (let k = 0; k < 3; k++) this.gainMaterial('m_drop', cx + (k - 1) * 10, cy + 14);
+          e.money += 1500;
+          this.popNumber(cx, cy - 6, '研究費+1500', '#ffd76a');
+          bus.emit('toast', { text: `梨状陥凹（${pk.side === 'L' ? '左' : '右'}）の箱を開けた！ しずく×3・研究費1500`, kind: 'good' });
+          bus.emit('hud');
+          void this.save(false);
+        }
+      });
+      // 戻る・喉頭蓋の扉（波の間は通れない）
+      if (near(h.back, 9)) return go(LARYNX.hubReturn, '口峡の広間へ戻った');
+      if (ph !== 'active' && near(h.door, 10)) {
+        go(v.arrive, '喉頭蓋の扉をくぐって、喉頭へ');
+        if (!e.flags.vestMemo) {
+          e.flags.vestMemo = true;
+          this.time.delayedCall(500, () => this.vestibuleMemo());
+        }
+        return;
+      }
+      return;
+    }
+    // 喉頭の前庭：声門の扉
+    fx.glottisT += dt;
+    const gp = glottisPhase(fx.glottisT);
+    const overlapped = this.setZoneSolid(this.glottisZone, gp === 'closed');
+    if (gp === 'closed' && overlapped) {
+      // 声帯のあいだにいるときに閉じた：上へ戻す
+      this.teleport(v.pushBack.tx, v.pushBack.ty);
+      bus.emit('toast', { text: '声門が閉じて、押し戻された', kind: 'info' });
+      this.setZoneSolid(this.glottisZone, true);
+    }
+    if (gp === 'closed' && fx.lastGlottis !== 'closed' && !e.flags.glottisMemo) {
+      e.flags.glottisMemo = true;
+      this.time.delayedCall(400, () => this.glottisMemo());
+    }
+    fx.lastGlottis = gp;
+    if (g) {
+      // 声帯（白い2本の帯）：開くと左右に離れ、閉じると真ん中で合わさる
+      const y = v.glottisRow * TILE + 8;
+      const x0 = v.glottisX0 * TILE;
+      const x1 = (v.glottisX1 + 1) * TILE;
+      const mid = (x0 + x1) / 2;
+      const gap = gp === 'open' ? 26 : gp === 'warn' ? 12 : 0;
+      g.fillStyle(0xf4ece4, 1).fillRoundedRect(x0 - 6, y - 5, mid - gap / 2 - x0 + 6, 10, 4);
+      g.fillStyle(0xf4ece4, 1).fillRoundedRect(mid + gap / 2, y - 5, x1 + 6 - mid - gap / 2, 10, 4);
+      if (gp === 'warn') g.lineStyle(2, 0xffe060, 0.8).strokeRect(x0 - 6, y - 7, x1 - x0 + 12, 14);
+    }
+    if (!e.flags.subglotChest && near(v.chest, 18)) {
+      e.flags.subglotChest = true;
+      this.larynxChestImgs[2]?.setTexture('nook_chest1');
+      const cx = v.chest.tx * TILE + 8;
+      const cy = v.chest.ty * TILE;
+      for (let k = 0; k < 5; k++) this.gainMaterial('m_drop', cx + (k - 2) * 10, cy + 14);
+      e.money += 2500;
+      this.popNumber(cx, cy - 6, '研究費+2500', '#ffd76a');
+      bus.emit('toast', { text: '声門の下の箱を開けた！ しずく×5・研究費2500', kind: 'good' });
+      bus.emit('hud');
+      void this.save(false);
+    }
+    if (near(v.back, 9)) return go(h.fromVest, '下咽頭の広間へ戻った');
+  }
+
+  private swallowMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '飲みこむとき、食べ物は後ろの食道へ送られます。喉頭は上へ動き、喉頭蓋が後ろへ倒れて喉頭の入口をふさぎ、声帯も閉じます。上食道括約筋がゆるんで、食べ物が食道へ入ります。',
+        '※波の間隔・床の流れ・食道の口の位置は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Laryngopharynx」「Larynx」',
+      ],
+    });
+  }
+
+  private pyriformMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '下咽頭は喉頭蓋より下の部分で、下は上食道括約筋までです。梨状陥凹は、喉頭の入口の両わきにある洋なしの形のくぼみで、内側に披裂喉頭蓋ひだがあります。',
+        '※くぼみの広さ・箱は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Laryngopharynx」',
+      ],
+    });
+  }
+
+  private vestibuleMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '喉頭は、肺を誤嚥から守る・声帯を震わせて声を出す・咳の反射を助ける、などの働きをもちます。声門上（喉頭蓋・仮声帯まで）・声門（声帯）・声門下（輪状軟骨の下の端まで）に分かれます。',
+        '※部屋の形・仮声帯のふくらみは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck: Cervical, Respiratory, Larynx, and Cricoarytenoid」',
+      ],
+    });
+  }
+
+  private glottisMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '息をするときは声帯が開いて（外転）通り道が広がり、声を出すときは声帯が閉じます（内転）。',
+        '※開け閉めの間隔は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck: Cervical, Respiratory, Larynx, and Cricoarytenoid」',
+      ],
+    });
+  }
+
   // ---------------- 扁桃の裏とボス「膿の袋」（v0.7.1：設計レビュー105） ----------------
 
   private abscessSprite(): Sprite | null {
@@ -3750,6 +3991,7 @@ export class FieldScene extends Phaser.Scene {
     const e = ear();
     if (e.flags.ch6Clear) return;
     e.flags.ch6Clear = true;
+    this.hypoDoorImg?.setAlpha(0.55); // 下咽頭への扉が開く（v0.7.2）
     this.cameras.main.flash(600, 250, 236, 228);
     const titles = store.data!.series.titles;
     if (!titles.includes(CH6_CLEAR_REWARD.title)) titles.push(CH6_CLEAR_REWARD.title);
@@ -4676,6 +4918,9 @@ export class FieldScene extends Phaser.Scene {
     this.resetFungusFx(); // 上顎洞：真菌の塊は次に入ったとき最初から（v0.6.3）
     this.resetThroatFx(); // 中咽頭：陰窩の穴の待ち時間・骨の揺れ（v0.7.0）
     this.resetAbscessFx(); // 扁桃の裏：膿の袋は次に入ったとき最初から（v0.7.1）
+    this.larynxFx = { swallowT: 0, glottisT: 0, lastSwallow: 'idle', lastGlottis: 'open' }; // 下咽頭・喉頭（v0.7.2）
+    this.pushVX = 0;
+    this.pushVY = 0;
     e.sp = derived().maxSp;
     this.healAllPets(); // 集落に戻ると仲間の体力も戻る（v0.2.13）
     this.resetBoss();
@@ -5410,7 +5655,7 @@ export class FieldScene extends Phaser.Scene {
                     ? '扁桃の裏への扉：もう熱気はしない'
                     : '扁桃の裏への扉：奥から嫌な熱気がする'
                   : sg.id === 'or_hypo' && e.flags.ch6Clear
-                    ? '下の扉：下咽頭・喉頭へ（次の版で開く）'
+                    ? '下の扉：下咽頭・喉頭へ（第7章）'
                     : sg.text;
       bus.emit('toast', { text, kind: sg.id === 'tegmen' ? 'warn' : 'info' });
     } else if (!sg) this.tympSignNear = null;

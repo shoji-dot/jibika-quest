@@ -87,7 +87,7 @@ describe('中咽頭の地図', () => {
 
   it('鎖の球菌の配置は森の中で、出現に必要な床の広さがある', () => {
     const chains = m.spawns.filter((s) => s.kind === 'chain');
-    expect(chains.length).toBe(4);
+    expect(chains.length).toBe(7); // v0.7.2：下咽頭・喉頭の3組を足した
     const { halfW, halfH } = footprint(ENEMIES.chain.size);
     for (const c of chains) {
       const z = SPAWN_ZONES[c.zone];
