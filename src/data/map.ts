@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 660; // v0.7.0：その下（行600〜659）に中咽頭（設計レビュー103）。v0.6.3：その下（行576〜599）に上顎洞（設計レビュー100）。v0.6.2：その下（行520〜575）に副鼻腔（設計レビュー98）。v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
+export const MAP_H = 680; // v0.7.1：その下（行660〜679）に扁桃の裏（設計レビュー105）。v0.7.0：その下（行600〜659）に中咽頭（設計レビュー103）。v0.6.3：その下（行576〜599）に上顎洞（設計レビュー100）。v0.6.2：その下（行520〜575）に副鼻腔（設計レビュー98）。v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -78,6 +78,8 @@ export const REGIONS: Region[] = [
   { id: 'oro', name: '中咽頭', en: 'Oropharynx', y0: 600, y1: 619, canal: false },
   { id: 'tonsil_l', name: '左の扁桃の森', en: 'Palatine tonsil (left)', y0: 620, y1: 639, canal: false },
   { id: 'tonsil_r', name: '右の扁桃の森', en: 'Palatine tonsil (right)', y0: 640, y1: 659, canal: false },
+  // v0.7.1：扁桃の裏（行660〜679）。右の森の奥の扉から入る部屋。ボス「膿の袋」（設計レビュー105）
+  { id: 'tonsil_back', name: '扁桃の裏', en: 'Peritonsillar space', y0: 660, y1: 679, canal: false },
 ];
 
 /** 鼓室の広間（v0.4.0）の形（タイル） */
@@ -383,6 +385,22 @@ export const THROAT = {
   },
 } as const;
 
+/**
+ * 扁桃の裏（v0.7.1：設計レビュー105）。右の扁桃の森の奥の扉（刺さった骨を倒すと開く）から入る部屋。
+ * ボス「膿の袋」（扁桃周囲膿瘍：MED-TON-05）。部屋の形・壁の色は演出。
+ */
+export const TONSIL_BACK = {
+  top: 660,
+  roomTop: 661,
+  roomBottom: 677,
+  x0: 2,
+  x1: 17,
+  arrive: { tx: 10, ty: 662 }, // 右の森から来たときに立つ場所
+  back: { tx: 10, ty: 660 }, // 右の森へ戻る
+  forestReturn: { tx: 10, ty: 656 }, // 右の森（骨の奥）に戻ったときに立つ場所
+  core: { tx: 10, ty: 670 }, // 膿の袋の位置
+} as const;
+
 /** 削る処置が使えない場所か（蝶形骨洞の壁のふくらみの近く：MED-SIN-07 の演出） */
 export function inNoCarveZone(x: number, y: number): string | null {
   for (const z of SINUS.noCarve) if (Math.hypot(x - z.x, y - z.y) <= z.r) return z.id;
@@ -457,7 +475,9 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   { id: 'or_spine', tx: 15, ty: 616, text: '後ろの壁の向こうは頸椎（首の骨）── 整形外科の領域' },
   { id: 'tl_back', tx: 12, ty: 621, text: 'この先、口峡の広間へ戻る' },
   { id: 'tr_back', tx: 12, ty: 641, text: 'この先、口峡の広間へ戻る' },
-  { id: 'tr_door', tx: 12, ty: 657, text: '扁桃の裏への扉：奥から嫌な熱気がする（まだ開かない）' },
+  { id: 'tr_door', tx: 12, ty: 657, text: '扁桃の裏への扉：奥から嫌な熱気がする（骨が道をふさいでいる）' },
+  // 扁桃の裏（v0.7.1）
+  { id: 'tb_back', tx: 12, ty: 661, text: 'この先、右の扁桃の森へ戻る' },
   { id: 'nose_red_L', tx: 8, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_red_R', tx: 11, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_nostril_L', tx: 6, ty: 442, text: '鼻の穴。外の光が見える' },
@@ -823,6 +843,9 @@ export function buildMap(seed = 20261123): MapData {
   np(9, 11, THROAT.right.boneRow, THROAT.right.boneRow);
   np(1, 18, THROAT.right.innerTop, THROAT.right.innerBottom);
   floor(THROAT.right.backDoor.tx, THROAT.right.backDoor.ty, T.SKIN_FLOOR);
+  // 扁桃の裏（v0.7.1：設計レビュー105）
+  np(TONSIL_BACK.x0, TONSIL_BACK.x1, TONSIL_BACK.roomTop, TONSIL_BACK.roomBottom);
+  floor(TONSIL_BACK.back.tx, TONSIL_BACK.back.ty, T.SKIN_FLOOR);
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -839,7 +862,7 @@ export function buildMap(seed = 20261123): MapData {
       }
       if (near) {
         const r = regionAtRow(y).id;
-        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' || r === 'omc' || r === 'sinus' || r === 'frontal' || r === 'sphenoid' || r === 'maxillary' || r === 'oro' || r === 'tonsil_l' || r === 'tonsil_r' ? T.SKIN_WALL : T.BONE_WALL]);
+        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' || r === 'omc' || r === 'sinus' || r === 'frontal' || r === 'sphenoid' || r === 'maxillary' || r === 'oro' || r === 'tonsil_l' || r === 'tonsil_r' || r === 'tonsil_back' ? T.SKIN_WALL : T.BONE_WALL]);
       }
     }
   }

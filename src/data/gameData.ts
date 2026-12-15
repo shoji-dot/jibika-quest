@@ -8,6 +8,7 @@ import { DRAGON } from '../systems/pearlDragon';
 import { ADENOID } from '../systems/adenoid';
 import { POLYP } from '../systems/polyp';
 import { FUNGUS } from '../systems/fungus';
+import { ABSCESS } from '../systems/abscess';
 import { PLUG } from '../systems/plug';
 
 export interface WeaponDef {
@@ -90,7 +91,9 @@ export type EnemyKind =
   | 'grain'
   | 'chain'
   | 'chain_s'
-  | 'fishbone';
+  | 'fishbone'
+  // 扁桃の裏のボス（v0.7.1：設計レビュー105）
+  | 'abscess';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -115,6 +118,7 @@ export interface EnemyDef {
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
   midBoss?: boolean; // 奥の上鼓室の中盤ボス「真珠竜」（v0.4.4：設計レビュー82 RR2。動く・押し戻されない・殻の板）
+  abscess?: boolean; // 扁桃の裏のボス「膿の袋」（v0.7.1：設計レビュー105。動かない・押し戻されない）
   fishbone?: boolean; // 中咽頭の中ボス「刺さった骨」（v0.7.0：設計レビュー103。動かない・押し戻されない）
   fungus?: 'core' | 'shard'; // 上顎洞のボス「真菌の塊」の本体とかけら（v0.6.3：設計レビュー100。本体は動かない・押し戻されない）
   polyp?: 'root' | 'grape'; // 第4章のボス「鼻茸の房」の根元と房（v0.6.1：設計レビュー96。動かない・押し戻されない）
@@ -320,6 +324,13 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'fishbone', name: '刺さった骨', motif: 'のどに刺さった魚の骨（異物）',
     hp: 24000, atk: 40, def: 18, evade: 0, speed: 0, wander: 0, sight: 0, exp: 1500, group: 1, respawnSec: 0, money: 500,
     weak: { blade: 1, suction: 1 }, medicalIds: ['MED-FB-01'], size: 64, fishbone: true,
+  },
+  // 扁桃の裏のボス「膿の袋」（v0.7.1：設計レビュー105）。数値は systems/abscess.ts の ABSCESS にまとめている（仮）。
+  // 器具の得意・不得意は付けない（切って膿を出す＝治療に見える仕掛けは作らない）
+  abscess: {
+    kind: 'abscess', name: ABSCESS.name, motif: '扁桃周囲膿瘍（peritonsillar abscess）',
+    hp: ABSCESS.hp, atk: ABSCESS.atk, def: ABSCESS.def, evade: 0, speed: 0, wander: 0, sight: 0, exp: ABSCESS.exp, group: 1, respawnSec: 0, money: ABSCESS.money,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-TON-05'], size: 64, abscess: true,
   },
   // 上顎洞のボス「真菌の塊」（v0.6.3：設計レビュー100）。数値は systems/fungus.ts の FUNGUS にまとめている（仮）。
   // 刃物・吸引とも普通（鼻茸とちがい、持ち替えより動き方で戦う）
