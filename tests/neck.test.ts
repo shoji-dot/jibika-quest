@@ -75,7 +75,7 @@ describe('副咽頭間隙・耳下腺の地図', () => {
 
   it('小さな唾石の配置は第4部の出現エリアの中で、出現に必要な床の広さがある', () => {
     const ps = m.spawns.filter((s) => s.kind === 'pebble');
-    expect(ps.length).toBe(5);
+    expect(ps.length).toBe(8); // v0.8.1：顎下腺に3組足した
     const { halfW, halfH } = footprint(ENEMIES.pebble.size);
     for (const c of ps) {
       const z = SPAWN_ZONES[c.zone];

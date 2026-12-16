@@ -10,6 +10,7 @@ import { POLYP } from '../systems/polyp';
 import { FUNGUS } from '../systems/fungus';
 import { ABSCESS } from '../systems/abscess';
 import { NODULES } from '../systems/nodules';
+import { STONE } from '../systems/sialolith';
 import { PLUG } from '../systems/plug';
 
 export interface WeaponDef {
@@ -98,7 +99,9 @@ export type EnemyKind =
   // 声帯のボス（v0.7.3：設計レビュー109）
   | 'nodule'
   // 第4部 頭頸部（v0.8.0：設計レビュー111）
-  | 'pebble';
+  | 'pebble'
+  // 第8章のボス（v0.8.1：設計レビュー117）
+  | 'sialolith';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -123,6 +126,7 @@ export interface EnemyDef {
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
   midBoss?: boolean; // 奥の上鼓室の中盤ボス「真珠竜」（v0.4.4：設計レビュー82 RR2。動く・押し戻されない・殻の板）
+  sialolith?: boolean; // 第8章のボス「唾石」（v0.8.1：設計レビュー117。動かない・押し戻されない。層がはがれる）
   nodule?: boolean; // 声帯のボス「向かい合う二つのこぶ」（v0.7.3：設計レビュー109。動かない・押し戻されない。左右に1つずつ）
   abscess?: boolean; // 扁桃の裏のボス「膿の袋」（v0.7.1：設計レビュー105。動かない・押し戻されない）
   fishbone?: boolean; // 中咽頭の中ボス「刺さった骨」（v0.7.0：設計レビュー103。動かない・押し戻されない）
@@ -336,6 +340,13 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'pebble', name: '小さな唾石', motif: '唾石（sialolith）',
     hp: 2400, atk: 36, def: 22, evade: 0, speed: 30, wander: 20, sight: 110, exp: 260, group: 1, respawnSec: 30, money: 50, mat: { id: 'm_drop', chance: 0.3 },
     weak: { blade: 1, suction: 1 }, medicalIds: ['MED-SIA-01'], art: 32,
+  },
+  // 第8章のボス「唾石」（v0.8.1：設計レビュー117）。数値は systems/sialolith.ts の STONE にまとめている（仮）。
+  // 器具の得意・不得意は付けない（砕く・取り出す＝治療に見える仕掛けは作らない）
+  sialolith: {
+    kind: 'sialolith', name: STONE.name, motif: '唾石症（sialolithiasis）',
+    hp: STONE.hp, atk: STONE.atk, def: STONE.def, evade: 0, speed: 0, wander: 0, sight: 0, exp: STONE.exp, group: 1, respawnSec: 0, money: STONE.money,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-SIA-02', 'MED-SIA-03'], size: 48, sialolith: true,
   },
   // 声帯のボス「向かい合う二つのこぶ」（v0.7.3：設計レビュー109）。1つぶんの数値。systems/nodules.ts の NODULES にまとめている（仮）。
   // 器具の得意・不得意は付けない

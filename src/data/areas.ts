@@ -18,7 +18,7 @@ export interface Area {
   y1: number;
 }
 
-/** 上から順に、行0〜779をすきまなく区切る */
+/** 上から順に、行0〜839をすきまなく区切る */
 export const AREAS: Area[] = [
   { id: 'gate', name: '鼓膜の間', en: 'Tympanic membrane', y0: 0, y1: 9 },
   { id: 'canal3', name: '外耳道3（骨部の奥）', en: 'Bony part (deep)', y0: 10, y1: 49 },
@@ -75,6 +75,9 @@ export const AREAS: Area[] = [
   // 第4部 第8章 唾液腺（v0.8.0：設計レビュー111）
   { id: 'pps_room', name: '副咽頭間隙', en: 'Parapharyngeal space', y0: 740, y1: 759 },
   { id: 'parotid_room', name: '耳下腺', en: 'Parotid gland', y0: 760, y1: 779 },
+  // 第8章の後半（v0.8.1：設計レビュー117）
+  { id: 'smg_room', name: '顎下腺', en: 'Submandibular gland', y0: 780, y1: 799 },
+  { id: 'duct_room', name: 'ワルトン管', en: "Wharton's duct", y0: 800, y1: 839 },
 ];
 
 /** 行が属するエリア（範囲外は端のエリア） */

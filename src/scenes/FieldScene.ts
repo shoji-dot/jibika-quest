@@ -25,6 +25,7 @@ import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from 
 import { ABSCESS, abscessWaveHits, canSummonChain, CH6_CLEAR_REWARD, inHotFloor, isHot, waveRadius } from '../systems/abscess';
 import { glottisPhase, pushToward, SWALLOW, swallowPhase } from '../systems/larynx';
 import { inPellet, NODULES, onVoiceLine, PART3_CLEAR_REWARD, reviveHp, shouldRevive } from '../systems/nodules';
+import { CH8_CLEAR_REWARD, inStonePellet, laneEvery, MEAL, mealPhase, onStoneLane, peeledLayers, STONE, stoneTexture } from '../systems/sialolith';
 import { coreDamage, FUNGUS, inLiquid, PART2_CLEAR_REWARD, regenCore, shouldSplit, sporeInterval, sporesToRelease, tideAt } from '../systems/fungus';
 import { ALLERGEN_KINDS, isSwollen, NOSE_FX, noseSideAt, noseTierAt, stepSwell } from '../systems/nose';
 import { ADENOID, adenoidBodyDamage, adenoidScale, blockAfterLobeBreak, blockAfterLobeHit, canSummonNp, CH3_CLEAR_REWARD, clogLevel, clogSpeedMul, stepBlock } from '../systems/adenoid';
@@ -112,7 +113,7 @@ function newDragonAi(): DragonAi {
 
 /** 大きな敵（ボス・洞窟の主・幻の主・真珠竜）：押し戻されない・引き寄せられない・仲間にならない */
 function isBigDef(d: EnemyDef | undefined): boolean {
-  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
+  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
 }
 
 /** 出している仲間（設計レビュー41） */
@@ -200,6 +201,8 @@ const ABSCESS_GI = 61000; // 扁桃の裏のボス「膿の袋」（部屋に入
 const ABSCESS_SUMMON_GI0 = 61100; // 膿の袋が呼んだ鎖の球菌（61100〜61999。再出現しない）
 const NODULE_GI_L = 62000; // 声帯のボス：左のこぶ（部屋に入ったときに出す。v0.7.3）
 const NODULE_GI_R = 62001; // 声帯のボス：右のこぶ
+const STONE_GI = 63000; // 第8章のボス「唾石」（管に入ったときに出す。v0.8.1）
+const STONE_SHARD_GI0 = 63100; // 唾石の層がはがれたときに飛び出したかけら（63100〜63999。再出現しない）
 const NOSE_GI0 = 20000; // 鼻腔：ダニのかけらが分かれた小さい方（再出現しない。v0.6.0）
 const NP_SUMMON_KINDS: EnemyKind[] = ['np_pneumo', 'np_hflu', 'np_morax', 'np_staph'];
 /** 伝音の架け橋の台（v0.4.6）：橋のたもと（鼓索神経の上の行）の右 */
@@ -363,6 +366,10 @@ export class FieldScene extends Phaser.Scene {
   // 声帯の間（v0.7.3）：声の線・向かい合う（片方を倒した時刻）
   private noduleFx = { beamT: NODULES.beamEvery as number, flash: 0, deadAt: { L: -1, R: -1 } as Record<'L' | 'R', number>, pelletT: NODULES.pelletEvery as number, pellets: [] as { x: number; y: number; t: number }[] };
   private noduleG: Phaser.GameObjects.Graphics | null = null;
+  // ワルトン管：食事の合図・唾石（v0.8.1：設計レビュー117）
+  private ductFx = { mealT: 0, lastMeal: 'idle' as string, laneT: STONE.laneEvery[0] as number, laneFlash: 0, pelletT: STONE.pelletEvery as number, pellets: [] as { x: number; y: number; t: number }[], peeled: -1, engaged: false };
+  private ductG: Phaser.GameObjects.Graphics | null = null;
+  private nextStoneShardGi = STONE_SHARD_GI0;
   private abscessG: Phaser.GameObjects.Graphics | null = null;
   private maxLiquid: Phaser.GameObjects.Graphics | null = null;
   private inputLen = 0;
@@ -587,7 +594,7 @@ export class FieldScene extends Phaser.Scene {
       (_p, en) => this.onTouchEnemy(en as Sprite),
       (_p, en) => {
         const d = ((en as Sprite).getData('st') as EnemyState | undefined)?.def;
-        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
+        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
       },
     );
 
@@ -761,6 +768,7 @@ export class FieldScene extends Phaser.Scene {
     this.updateLarynx(dt); // 下咽頭・喉頭：飲みこみの波・声門の扉（v0.7.2）
     this.updateFolds(dt); // 声帯の間：向かい合う二つのこぶ（v0.7.3）
     this.checkNeck(); // 頭頸部：扉の行き来・箱・医学メモ（v0.8.0）
+    this.updateDuct(dt); // ワルトン管：食事の合図・唾石（v0.8.1）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -1605,7 +1613,7 @@ export class FieldScene extends Phaser.Scene {
       if (z) {
         if (this.time.now >= this.sinusHintAt) {
           this.sinusHintAt = this.time.now + 2500;
-          const what = z === 'optic' ? '視神経のふくらみ' : z === 'facial' ? '顔面神経' : '内頸動脈のふくらみ'; // 顔面神経（v0.8.0）
+          const what = z === 'optic' ? '視神経のふくらみ' : z === 'facial' ? '顔面神経' : z === 'lingual' ? '舌神経' : '内頸動脈のふくらみ'; // 顔面神経（v0.8.0）・舌神経（v0.8.1）
         bus.emit('toast', { text: `すぐそばに${what}。ここでは削る処置を使わない`, kind: 'warn' });
         }
         return;
@@ -3694,6 +3702,15 @@ export class FieldScene extends Phaser.Scene {
       g.lineStyle(2, 0xf0d060, 0.9).lineBetween(cx + 6, y * TILE, cx + 6 + dx * 26, y * TILE - 10);
     }
     this.parotidChestImg = this.add.image(...at(pa.chest), e.flags.parotidChest ? 'nook_chest1' : 'nook_chest0').setDepth(pa.chest.ty * TILE + 8);
+    // 顎舌骨筋（赤い筋の帯：演出。MED-SMG-03）と舌神経（床の黄色い線：演出。MED-SMG-02）（v0.8.1）
+    const sm = NECK.smg;
+    const mg = this.add.graphics().setDepth(sm.myloRow0 * TILE - 1);
+    mg.fillStyle(0xb05050, 0.9).fillRoundedRect(TILE + 2, sm.myloRow0 * TILE + 3, sm.myloX1 * TILE - 4, 2 * TILE - 6, 5);
+    for (let x = 2; x <= sm.myloX1; x += 2) mg.lineStyle(1, 0xe08080, 0.7).lineBetween(x * TILE, sm.myloRow0 * TILE + 6, x * TILE + 10, (sm.myloRow1 + 1) * TILE - 6);
+    const nv = NECK.duct.nerve;
+    const ng = this.add.graphics().setDepth(1);
+    ng.lineStyle(5, 0xc8a020, 0.9).lineBetween(nv.x0 * TILE, nv.y0 * TILE, (nv.x1 + 1) * TILE, (nv.y1 + 1) * TILE);
+    ng.lineStyle(2, 0xf0d060, 1).lineBetween(nv.x0 * TILE, nv.y0 * TILE, (nv.x1 + 1) * TILE, (nv.y1 + 1) * TILE);
   }
 
   /** 扁桃の裏の外への扉・副咽頭間隙・耳下腺の行き来、箱、初めての医学メモ */
@@ -3725,6 +3742,12 @@ export class FieldScene extends Phaser.Scene {
     }
     if (this.areaId === 'parotid_room') {
       if (near(NECK.parotid.back, 9)) return go(NECK.pps.fromParotid, '副咽頭間隙へ戻った');
+      // 下のしっぽの扉：顎下腺へ（v0.8.1）
+      if (near(NECK.parotid.down, 10) || near({ tx: NECK.parotid.down.tx, ty: NECK.parotid.down.ty + 1 }, 10)) {
+        go(NECK.smg.arrive, '顎下腺へ');
+        this.memoOnceThroat('smgMemo', () => this.smgMemo());
+        return;
+      }
       const c = NECK.parotid.chest;
       if (!e.flags.parotidChest && near(c, 18)) {
         e.flags.parotidChest = true;
@@ -3738,6 +3761,20 @@ export class FieldScene extends Phaser.Scene {
         bus.emit('hud');
         void this.save(false);
       }
+      return;
+    }
+    // 顎下腺・ワルトン管（v0.8.1：設計レビュー117）
+    if (this.areaId === 'smg_room') {
+      if (near(NECK.smg.back, 9)) return go(NECK.parotid.fromSmg, '耳下腺へ戻った');
+      if (near(NECK.smg.ductDoor, 10) || near({ tx: NECK.smg.ductDoor.tx, ty: NECK.smg.ductDoor.ty + 1 }, 10)) {
+        go(NECK.duct.arrive, e.flags.ch8Clear ? 'ワルトン管へ' : 'ワルトン管へ。上の方から、ごろりと重い音がする……');
+        this.memoOnceThroat('ductMemo', () => this.ductMemo());
+      }
+      return;
+    }
+    if (this.areaId === 'duct_room') {
+      if (near(NECK.duct.back, 9)) return go(NECK.smg.fromDuct, '顎下腺の深葉へ戻った');
+      if (e.flags.ch8Clear && near(NECK.duct.exit, 10)) return go(THROAT.arrive, '舌下小丘から口の中へ出た ── 口峡の広間へ');
     }
   }
 
@@ -3767,6 +3804,221 @@ export class FieldScene extends Phaser.Scene {
       lines: [
         '唾石症は、大唾液腺の管に石ができる良性の病気で、唾液腺の腫れの原因でいちばん多いとされます。約85%が顎下腺、約15%が耳下腺にできます。30〜60歳・男性に多く、食事のたびに腫れて痛むのがよくある症状です。',
         '※石が動く・攻撃するのは演出です。治療は書きません。このゲームは医師の監修を受けていません。出典：StatPearls「Sialolithiasis」',
+      ],
+    });
+  }
+
+  // ---------------- 顎下腺・ワルトン管とボス「唾石」（v0.8.1：設計レビュー117） ----------------
+
+  private stoneSprite(): Sprite | undefined {
+    return this.aliveEnemies().find((s) => !!(s.getData('st') as EnemyState).def.sialolith);
+  }
+
+  /** かけら（層がはがれたときに飛び出した小さな唾石）の数 */
+  private stoneShardsAlive(): number {
+    return this.aliveEnemies().filter((s) => {
+      const g = (s.getData('st') as EnemyState).group;
+      return g >= STONE_SHARD_GI0 && g < STONE_SHARD_GI0 + 900;
+    }).length;
+  }
+
+  private resetDuctFx(): void {
+    this.ductFx = { mealT: 0, lastMeal: 'idle', laneT: STONE.laneEvery[0], laneFlash: 0, pelletT: STONE.pelletEvery, pellets: [], peeled: -1, engaged: false };
+    this.ductG?.clear();
+  }
+
+  /** ワルトン管：食事の合図・唾石を出す・石の筋・石の粒・層がはがれる */
+  private updateDuct(dt: number): void {
+    if (this.areaId !== 'duct_room' || this.dead || !this.player.active) {
+      this.ductG?.clear();
+      return;
+    }
+    const e = ear();
+    const p = this.player;
+    const du = NECK.duct;
+    const fx = this.ductFx;
+    if (!this.ductG) this.ductG = this.add.graphics().setDepth(3);
+    const g = this.ductG;
+    g.clear();
+    const done = !!(e.flags.ch8Clear || e.flags.stoneDefeated);
+    // 唾石：管に入ったときに出す（地図の配置には入れない）
+    let st = this.stoneSprite();
+    if (!done && !st) {
+      this.spawnGroup(STONE_GI, { kind: 'sialolith', tx: du.stone.tx, ty: du.stone.ty, zone: -1 }, 1);
+      st = this.stoneSprite();
+      fx.peeled = -1;
+    }
+    const cx = du.stone.tx * TILE + 8;
+    const cy = du.stone.ty * TILE + 8;
+    // 食事の合図（ボスを倒すまで）：唾液がどっと流れて、管の上（石の方）へ押す。くぼみの中なら押されない
+    if (!done) {
+      fx.mealT += dt;
+      const ph = mealPhase(fx.mealT);
+      if (ph === 'warn' && fx.lastMeal !== 'warn') {
+        this.popNumber(p.x, p.y - 22, 'いただきます……', '#ffe0a0');
+        if (!e.flags.mealMemo) {
+          e.flags.mealMemo = true;
+          bus.emit('toast', { text: '食事の合図！ 唾液が押し寄せる。くぼみに入れば押されない', kind: 'warn' });
+          this.time.delayedCall(2600, () => this.mealMemo());
+        }
+      }
+      fx.lastMeal = ph;
+      const tx = Math.floor(p.x / TILE);
+      const ty = Math.floor((p.y + 4) / TILE);
+      const inPocket = du.pockets.some((q) => tx >= q.x0 && tx <= q.x1 && ty >= q.y0 && ty <= q.y1);
+      if (ph === 'warn') for (const q of du.pockets) g.lineStyle(2, 0xffe060, 0.7).strokeRect(q.x0 * TILE, q.y0 * TILE, (q.x1 - q.x0 + 1) * TILE, (q.y1 - q.y0 + 1) * TILE);
+      if (ph === 'active') {
+        // 流れの絵（管の中の筋）
+        const off = (fx.mealT * 60) % 24;
+        for (let y = du.tubeBottom * TILE - off; y > du.arenaTop * TILE; y -= 24) {
+          g.lineStyle(2, 0xfff4e0, 0.35).lineBetween(du.tubeX0 * TILE + 10, y, du.tubeX0 * TILE + 10, y - 8).lineBetween(du.tubeX1 * TILE + 6, y + 6, du.tubeX1 * TILE + 6, y - 2);
+        }
+        if (!inPocket) {
+          if (ty > du.arenaBottom) {
+            this.pushVX = 0;
+            this.pushVY = -MEAL.push;
+          } else {
+            const pv = pushToward(p.x, p.y, cx, cy, MEAL.push);
+            this.pushVX = pv.vx;
+            this.pushVY = pv.vy;
+          }
+        }
+      }
+    }
+    if (!st || done) return;
+    const sst = st.getData('st') as EnemyState;
+    // 層がはがれる（体力が 75%・50%・25% を切るたび）
+    const peeled = peeledLayers(sst.hp);
+    if (fx.peeled < 0) fx.peeled = peeled;
+    if (peeled > fx.peeled) {
+      fx.peeled = peeled;
+      st.setTexture(stoneTexture(peeled));
+      this.cameras.main.shake(200, 0.006);
+      for (let k = 0; k < 8; k++) this.puff(cx + (this.fxRand() - 0.5) * 40, cy + (this.fxRand() - 0.5) * 30, 0xe8dcb0);
+      bus.emit('toast', { text: peeled >= STONE.layers ? '最後の層がはがれた！ 核が見えた' : `外の層がはがれた！（${peeled}/${STONE.layers}）`, kind: 'warn' });
+      const room = STONE.shardsMax - this.stoneShardsAlive();
+      for (let k = 0; k < Math.min(STONE.shardsPerPeel, room); k++) {
+        const sx = cx + (k % 2 === 0 ? -40 : 40);
+        this.spawnGroup(this.nextStoneShardGi++, { kind: 'pebble', tx: Math.floor(sx / TILE), ty: du.stone.ty + 2, zone: -1 }, 1);
+      }
+      fx.laneT = Math.min(fx.laneT, laneEvery(peeled));
+    } else if (st.texture.key !== stoneTexture(peeled)) st.setTexture(stoneTexture(peeled));
+    // 石の前（上の広い所）に入ったら戦いが始まる
+    if (!fx.engaged && p.y < (du.arenaBottom + 1) * TILE) {
+      fx.engaged = true;
+      if (!e.flags.stoneSeen) {
+        e.flags.stoneSeen = true;
+        bus.emit('toast', { text: '管の出口に、大きな唾石が詰まっている……！', kind: 'warn' });
+      }
+    }
+    if (!fx.engaged) return;
+    // 石の筋：石から管の下へ縦の帯
+    const laneY0 = cy + 16;
+    fx.laneT -= dt;
+    if (fx.laneT <= STONE.laneWindup && fx.laneT > 0) {
+      const on = Math.floor(fx.laneT * 8) % 2 === 0;
+      g.lineStyle(2, 0xfff0a0, on ? 0.9 : 0.35).strokeRect(cx - STONE.laneHalf, laneY0, STONE.laneHalf * 2, (du.tubeBottom + 1) * TILE - laneY0);
+    }
+    if (fx.laneT <= 0) {
+      fx.laneT = laneEvery(fx.peeled);
+      fx.laneFlash = 0.3;
+      this.cameras.main.shake(120, 0.004);
+      if (onStoneLane(p.x, p.y, cx, laneY0)) this.hurtPlayer(contactDamage(STONE.laneAtk, derived().res));
+    }
+    if (fx.laneFlash > 0) {
+      fx.laneFlash -= dt;
+      g.fillStyle(0xfff4c0, 0.5).fillRect(cx - STONE.laneHalf, laneY0, STONE.laneHalf * 2, (du.tubeBottom + 1) * TILE - laneY0);
+    }
+    // 石の粒：外の層が1枚でもはがれたら、主人公の足元に前触れの輪
+    if (fx.peeled >= 1) {
+      fx.pelletT -= dt;
+      if (fx.pelletT <= 0) {
+        fx.pelletT = STONE.pelletEvery;
+        fx.pellets.push({ x: p.x, y: p.y + 4, t: STONE.pelletWindup });
+      }
+    }
+    for (const q of fx.pellets) {
+      q.t -= dt;
+      const k = 1 - Math.max(0, q.t) / STONE.pelletWindup;
+      g.lineStyle(2, 0xd8c890, 0.4 + 0.5 * k).strokeCircle(q.x, q.y, STONE.pelletR);
+      g.fillStyle(0xd8c890, 0.1 + 0.2 * k).fillCircle(q.x, q.y, STONE.pelletR * k);
+      if (q.t <= 0) {
+        this.puff(q.x, q.y, 0xf0e8d0);
+        if (inStonePellet(p.x, p.y + 4, q.x, q.y)) this.hurtPlayer(contactDamage(STONE.pelletAtk, derived().res));
+      }
+    }
+    fx.pellets = fx.pellets.filter((q) => q.t > 0);
+  }
+
+  /** 唾石を倒したとき */
+  private stoneDown(): void {
+    const e = ear();
+    e.flags.stoneDefeated = true;
+    this.ductFx.pellets = [];
+    this.ductG?.clear();
+    this.pushVX = 0;
+    this.pushVY = 0;
+    this.cameras.main.shake(300, 0.006);
+    this.time.delayedCall(900, () => this.clearCh8());
+  }
+
+  /** 第8章クリア：称号・ご褒美、教授の話、医学メモ（台帳のまま。治療は書かない） */
+  private clearCh8(): void {
+    const e = ear();
+    if (e.flags.ch8Clear) return;
+    e.flags.ch8Clear = true;
+    this.cameras.main.flash(600, 252, 244, 236);
+    const titles = store.data!.series.titles;
+    if (!titles.includes(CH8_CLEAR_REWARD.title)) titles.push(CH8_CLEAR_REWARD.title);
+    e.money += CH8_CLEAR_REWARD.money;
+    bus.emit('questExp', { amount: CH8_CLEAR_REWARD.exp });
+    bus.emit('dialog', { speaker: 'ヒビキ', lines: ['唾石の核が砕けて、管の出口が通った。唾液の流れもおさまった。'] });
+    bus.emit('dialog', {
+      speaker: '教授（伝声管）',
+      lines: ['よくやった。耳下腺から顎下腺、管の出口まで、唾液腺をひと回りしたな。', '第8章はここまでだ。舌下小丘から口の中へ出られる。次は首の横 ── 準備ができたら知らせる。'],
+    });
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-SIA-02・SIA-03（等級A）
+        '唾石は、内側の核のまわりに、有機・無機の物質が層になって重なって大きくなります。無機ではハイドロキシアパタイトが多いとされます。',
+        '唾石の約85%は顎下腺にできます。顎下腺の管は口の開口部へ向かって上へのぼるので唾液の流れがよどみ、唾液は粘りがあってよりアルカリ性で、無機の塩が沈みやすいためと説明されています。',
+        '※層がはがれる・石の筋・食事の合図で唾液が押し寄せる仕掛けは演出で、病気の実際の進み方や治療を表すものではありません。このゲームは医師の監修を受けていません。出典：StatPearls「Sialolithiasis」',
+      ],
+      onClose: () => {
+        bus.emit('toast', { text: `第8章 唾液腺 クリア！ 称号「${CH8_CLEAR_REWARD.title}」・研究費${CH8_CLEAR_REWARD.money}`, kind: 'good' });
+        bus.emit('hud');
+        void this.save(false);
+      },
+    });
+  }
+
+  private smgMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '顎下腺は2番目に大きい唾液腺で、下顎の下にあります。顎舌骨筋で浅葉と深葉に分かれ、大きいのは浅葉です。安静時の唾液の約70%をつくります。',
+        '※筋を通れない壁として描くのは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Submandibular Gland」',
+      ],
+    });
+  }
+
+  private ductMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '顎下腺の主な導管・ワルトン管は、長さ約5 cm・太さ約1.5 mmです。顎舌骨筋の後ろの部分を回り、上へのぼりながら内側で舌神経と交わり、口腔底の舌下小丘（舌小帯のそば）に開きます。',
+        '※管の太さ・長さはゲームの大きさに合わせて変えています。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Submandibular Gland」',
+      ],
+    });
+  }
+
+  private mealMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '唾石症では、食事のたびに唾液腺が腫れて痛むのがよくある症状とされます。',
+        '※「食事の合図」で唾液が押し寄せて主人公を押す仕掛けは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Sialolithiasis」',
       ],
     });
   }
@@ -4612,9 +4864,13 @@ export class FieldScene extends Phaser.Scene {
       const y = sp.ty * TILE + 8 + o.dy;
       const s = this.enemies.create(x, y, bigPlug ? 'plug0' : def.kind) as Sprite;
       made.push(s);
-      if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core' && !def.abscess && !def.nodule) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
+      if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core' && !def.abscess && !def.nodule && !def.sialolith) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
       const b = s.body as Body;
-      if (def.nodule) {
+      if (def.sialolith) {
+        // 唾石（48×48。v0.8.1）：動かない
+        b.setSize(34, 28).setOffset(7, 12);
+        b.setImmovable(true);
+      } else if (def.nodule) {
         // こぶ（48×48。v0.7.3）：動かない
         b.setSize(28, 24).setOffset(10, 14);
         b.setImmovable(true);
@@ -4759,7 +5015,7 @@ export class FieldScene extends Phaser.Scene {
         continue;
       }
       // 真菌の塊の本体・刺さった骨は動かない（v0.6.3・v0.7.0。かけらはふつうの敵と同じに動く）
-      if (st.def.fungus === 'core' || st.def.fishbone || st.def.abscess || st.def.nodule) {
+      if (st.def.fungus === 'core' || st.def.fishbone || st.def.abscess || st.def.nodule || st.def.sialolith) {
         b.setVelocity(0, 0);
         continue;
       }
@@ -5106,6 +5362,7 @@ export class FieldScene extends Phaser.Scene {
     if (st.def.fishbone) this.defeatBone(); // 刺さった骨（v0.7.0）
     if (st.def.abscess) this.defeatAbscess(); // 第6章クリア（v0.7.1）
     if (st.def.nodule) this.noduleDown(st.group); // 声帯のこぶ（v0.7.3）
+    if (st.def.sialolith) this.stoneDown(); // 唾石・第8章クリア（v0.8.1）
     if (st.def.kind === 'pebble') this.memoOnceThroat('pebbleMemo', () => this.pebbleMemo()); // 小さな唾石（v0.8.0）
     if (st.def.kind === 'rhino' && !ear().flags.rhinoMemo) {
       ear().flags.rhinoMemo = true;
@@ -5232,6 +5489,7 @@ export class FieldScene extends Phaser.Scene {
     this.larynxFx = { swallowT: 0, glottisT: 0, lastSwallow: 'idle', lastGlottis: 'open' }; // 下咽頭・喉頭（v0.7.2）
     this.noduleFx = { beamT: NODULES.beamEvery, flash: 0, deadAt: { L: -1, R: -1 }, pelletT: NODULES.pelletEvery, pellets: [] }; // 声帯の間（v0.7.3）
     this.noduleG?.clear();
+    this.resetDuctFx(); // ワルトン管（v0.8.1）
     this.pushVX = 0;
     this.pushVY = 0;
     e.sp = derived().maxSp;
@@ -5975,6 +6233,8 @@ export class FieldScene extends Phaser.Scene {
                   ? e.flags.ch6Clear
                     ? '扁桃の裏への扉：もう熱気はしない'
                     : '扁桃の裏への扉：奥から嫌な熱気がする'
+                  : sg.id === 'duct_top' && e.flags.ch8Clear
+                    ? '舌下小丘：管の出口。口の中へ出られる（口峡の広間へ）'
                   : sg.id === 'or_hypo' && e.flags.part3Clear
                     ? '下の扉：第3部 咽喉 クリア ── 第4部 頭頸部へは、扁桃の裏の東の「外への扉」から' // v0.8.0：準備中の文を差し替え
                     : sg.id === 'or_hypo' && e.flags.ch6Clear

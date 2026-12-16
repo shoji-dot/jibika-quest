@@ -104,6 +104,10 @@ export class WorldPainter {
           this.paintNasopharynx(tx, ty, tile, [232, 210, 150], [150, 120, 70]); // 副咽頭間隙（v0.8.0）：脂肪の黄色（演出）
         } else if (reg === 'parotid' && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile, [218, 166, 150], [144, 92, 84]); // 耳下腺（v0.8.0）：腺の色（演出）
+        } else if (reg === 'smg' && tile !== T.VOID) {
+          this.paintNasopharynx(tx, ty, tile, [212, 158, 146], [138, 86, 80]); // 顎下腺（v0.8.1）：腺の色（演出）
+        } else if (reg === 'duct' && tile !== T.VOID) {
+          this.paintNasopharynx(tx, ty, tile, [236, 192, 190], [160, 112, 112]); // ワルトン管（v0.8.1）：管の中の桃色（演出）
         } else if (reg === 'folds' && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile, [232, 178, 170], [156, 100, 100]); // 声帯の間（v0.7.3）：明るめの粘膜（演出）
         } else if (reg === 'larynx' && tile !== T.VOID) {
