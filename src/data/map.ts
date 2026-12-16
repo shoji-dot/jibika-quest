@@ -655,7 +655,7 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   { id: 'nose_nostril_L', tx: 6, ty: 442, text: '鼻の穴。外の光が見える' },
   { id: 'nose_nostril_R', tx: 13, ty: 442, text: '鼻の穴。外の光が見える' },
   { id: 'aditus', tx: 16, ty: 217, text: '後ろの上の奥に、乳突洞へ続く口（乳突洞口）。この先は第4章' },
-  { id: 'tube', tx: 3, ty: 237, text: '耳管の口。上咽頭へ続く（第3章：準備中）' },
+  { id: 'tube', tx: 3, ty: 237, text: '耳管の口。上咽頭へ続く（まだ通れない）' }, // v0.8.1.1：準備中の文を差し替え
   { id: 'jugular', tx: 6, ty: 241, text: '鼓室の床。薄い骨の下には頸静脈球がある。気をつけて歩こう' },
 ];
 

@@ -4166,7 +4166,7 @@ export class FieldScene extends Phaser.Scene {
     bus.emit('dialog', { speaker: 'ヒビキ', lines: ['二つのこぶがしぼんで、声帯の間が静かになった。'] });
     bus.emit('dialog', {
       speaker: '教授（伝声管）',
-      lines: ['見事だ。のどの入口から声帯まで、よく歩き通した。', '第3部はここまでだ。この先は首 ── 頭頸部だ。準備ができたら知らせる。'],
+      lines: ['見事だ。のどの入口から声帯まで、よく歩き通した。', '第3部はここまでだ。この先は首 ── 頭頸部だ。扁桃の裏の東の壁に「外への扉」が開いた。そこから咽頭の外側へ出られる。'],
     });
     bus.emit('dialog', {
       speaker: '医学メモ',
@@ -4536,7 +4536,7 @@ export class FieldScene extends Phaser.Scene {
     bus.emit('dialog', { speaker: 'ヒビキ', lines: ['袋がしぼんで、扁桃の裏の熱気がひいていった。'] });
     bus.emit('dialog', {
       speaker: '教授（伝声管）',
-      lines: ['よくやった。中咽頭はひと区切りだ。', '口峡の広間の下の扉の先は、下咽頭と喉頭だ。準備ができたら知らせる。'],
+      lines: ['よくやった。中咽頭はひと区切りだ。', '口峡の広間の下の扉が開いた。その先は下咽頭と喉頭だ。'],
     });
     bus.emit('dialog', {
       speaker: '医学メモ',
@@ -6228,7 +6228,7 @@ export class FieldScene extends Phaser.Scene {
             : sg.id === 'np_gate_nose' && e.flags.adenoidDefeated
               ? '前の門：鼻の奥（後鼻孔）へ。この先は 第2部 鼻 ── 扉は開いている'
               : sg.id === 'sin_max' && e.flags.part2Clear
-                ? '上顎洞への扉。第2部 鼻 クリア ── 次の部は準備中'
+                ? '上顎洞への扉。第2部 鼻 クリア ── 第3部 咽喉へは、上咽頭の広場の下の門から' // v0.8.1.1：準備中の文を差し替え
                 : sg.id === 'tr_door' && e.flags.boneDefeated
                   ? e.flags.ch6Clear
                     ? '扁桃の裏への扉：もう熱気はしない'
