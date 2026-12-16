@@ -25,6 +25,7 @@ import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from 
 import { ABSCESS, abscessWaveHits, canSummonChain, CH6_CLEAR_REWARD, inHotFloor, isHot, waveRadius } from '../systems/abscess';
 import { glottisPhase, pushToward, SWALLOW, swallowPhase } from '../systems/larynx';
 import { inPellet, NODULES, onVoiceLine, PART3_CLEAR_REWARD, reviveHp, shouldRevive } from '../systems/nodules';
+import { ADULT, ADULT_KINDS, ADULTS, adultsDown, allAdultsDown, type AdultKind, inPool, nextAdultPhase, splitsCrossed } from '../systems/adultDragon';
 import { CYST, cystWaveHits, cystWaveRadius, PARATHYROID_COUNT, PART4_CLEAR_REWARD, shouldShrink, swellHealAmount, swellUp } from '../systems/cyst';
 import { CH8_CLEAR_REWARD, inStonePellet, laneEvery, MEAL, mealPhase, onStoneLane, peeledLayers, STONE, stoneTexture } from '../systems/sialolith';
 import { coreDamage, FUNGUS, inLiquid, PART2_CLEAR_REWARD, regenCore, shouldSplit, sporeInterval, sporesToRelease, tideAt } from '../systems/fungus';
@@ -85,6 +86,7 @@ interface EnemyState {
   areaId?: string; // 出た画面（エリア）。このエリアから出ない・ほかのエリアにいる間は止まって隠れる（v0.4.3.1：設計レビュー79）
   parked?: boolean; // ほかのエリアにいるので止まって隠れている
   plates?: number[]; // 真珠竜の殻の板の耐久（v0.4.4：設計レビュー82 RR2）
+  adult?: { phase: 'walk' | 'windup' | 'charge' | 'rest'; t: number; vx: number; vy: number; poolT: number; poolTick: number; pools: { x: number; y: number; warn: number; t: number }[]; lastHp: number }; // 真珠竜の成竜の動き（v0.9.0）
   rand?: () => number; // 敵ごとの乱数の流れ（R2。v0.8.0.1：設計レビュー113）。無い敵は Math.random
 }
 
@@ -114,7 +116,7 @@ function newDragonAi(): DragonAi {
 
 /** 大きな敵（ボス・洞窟の主・幻の主・真珠竜）：押し戻されない・引き寄せられない・仲間にならない */
 function isBigDef(d: EnemyDef | undefined): boolean {
-  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
+  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
 }
 
 /** 出している仲間（設計レビュー41） */
@@ -206,6 +208,8 @@ const STONE_GI = 63000; // 第8章のボス「唾石」（管に入ったとき�
 const STONE_SHARD_GI0 = 63100; // 唾石の層がはがれたときに飛び出したかけら（63100〜63999。再出現しない）
 const CYST_GI = 65000; // 第9章のボス「側頸嚢胞」（側頸に入ったときに出す。v0.8.2）
 const COLD_GI0 = 65100; // 嚢胞へ向かうかぜの粒（65100〜65999。再出現しない）
+const ADULT_GI: Record<AdultKind, number> = { bone: 66000, split: 66001, shell: 66002 }; // 真珠竜の成竜（部屋に入ったときに出す。v0.9.0）
+const ADULT_CHILD_GI0 = 66100; // 分かれる竜から分かれ出た子（66100〜66999。再出現しない）
 const NOSE_GI0 = 20000; // 鼻腔：ダニのかけらが分かれた小さい方（再出現しない。v0.6.0）
 const NP_SUMMON_KINDS: EnemyKind[] = ['np_pneumo', 'np_hflu', 'np_morax', 'np_staph'];
 /** 伝音の架け橋の台（v0.4.6）：橋のたもと（鼓索神経の上の行）の右 */
@@ -380,6 +384,9 @@ export class FieldScene extends Phaser.Scene {
   private nextColdGi = COLD_GI0;
   private smgEastDoorImg: Phaser.GameObjects.Image | null = null;
   private latChestImg: Phaser.GameObjects.Image | null = null;
+  // 真珠竜の成竜（v0.9.0：設計レビュー124）
+  private adultG: Phaser.GameObjects.Graphics | null = null;
+  private nextAdultChildGi = ADULT_CHILD_GI0;
   private abscessG: Phaser.GameObjects.Graphics | null = null;
   private maxLiquid: Phaser.GameObjects.Graphics | null = null;
   private inputLen = 0;
@@ -582,6 +589,7 @@ export class FieldScene extends Phaser.Scene {
     this.setupThroat(); // 中咽頭：陰窩の穴・扉・箱（v0.7.0）
     this.setupLarynx(); // 下咽頭・喉頭：喉頭蓋の扉・声門の扉・箱（v0.7.2）
     this.setupNeck(); // 頭頸部：外への扉・顔面神経・箱（v0.8.0）
+    if (ear().flags.part4Clear && !ear().flags.omenTold) this.time.delayedCall(2500, () => this.omen()); // すでに第4部をクリアしたセーブ（v0.9.0）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
     this.zoneCands = SPAWN_ZONES.map((z) => zoneCandidates(this.mapData.tiles, z, isFloor, blocked));
@@ -604,7 +612,7 @@ export class FieldScene extends Phaser.Scene {
       (_p, en) => this.onTouchEnemy(en as Sprite),
       (_p, en) => {
         const d = ((en as Sprite).getData('st') as EnemyState | undefined)?.def;
-        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
+        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
       },
     );
 
@@ -781,6 +789,7 @@ export class FieldScene extends Phaser.Scene {
     this.updateDuct(dt); // ワルトン管：食事の合図・唾石（v0.8.1）
     this.updateLat(dt); // 側頸：側頸嚢胞・かぜの粒（v0.8.2）
     this.updateThyroid(); // 甲状腺：副甲状腺を探す（v0.8.2）
+    this.updateAdults(dt); // 真珠竜の成竜（v0.9.0）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -1008,8 +1017,8 @@ export class FieldScene extends Phaser.Scene {
     const st = s.getData('st') as EnemyState;
     const isBoss = !!st.def.boss;
     const big = isBigDef(st.def);
-    if (st.def.midBoss && st.plates) {
-      // 真珠竜の殻の板：残っているうちはダメージ3割（v0.4.4：設計レビュー82 RR2）
+    if ((st.def.midBoss || st.def.adult === 'shell') && st.plates) {
+      // 真珠竜の殻の板（成竜「殻の固い竜」も同じ：v0.9.0）：残っているうちはダメージ3割（v0.4.4：設計レビュー82 RR2）
       const before = amount;
       amount = plateDamage(amount, st.plates);
       if (amount < before && !ear().flags.dragonPlateHint) {
@@ -1918,7 +1927,7 @@ export class FieldScene extends Phaser.Scene {
   private chipPlate(t: Sprite, spell: SpellId): void {
     if (!t.active) return; // 同じ攻撃で先に消えた敵（真珠竜が倒れると子も消える）
     const st = t.getData('st') as EnemyState | undefined;
-    if (!st?.def.midBoss || !st.plates) return;
+    if (!(st?.def.midBoss || st?.def.adult === 'shell') || !st.plates) return;
     const r = carvePlate(st.plates, spell);
     st.plates = r.plates;
     if (!r.broke) return;
@@ -1926,7 +1935,7 @@ export class FieldScene extends Phaser.Scene {
     this.cameras.main.shake(120, 0.004);
     const left = platesLeft(st.plates);
     this.popNumber(t.x, t.y - 30, left > 0 ? '殻の板が割れた！' : '殻の板が全部割れた！', '#ffe9a0');
-    if (left === 0) bus.emit('toast', { text: '真珠竜の殻の板が全部割れた！ どの攻撃でも効く！', kind: 'good' });
+    if (left === 0) bus.emit('toast', { text: `${st.def.name}の殻の板が全部割れた！ どの攻撃でも効く！`, kind: 'good' });
   }
 
   /** 真珠竜の動き：歩いて近づく → 体を低くする（前触れ）→ 突進 → 止まる。時間で、はがれ・柱を削る・子を呼ぶ */
@@ -4096,6 +4105,208 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
+  // ---------------- 予兆と真珠竜の成竜3体（v0.9.0：設計レビュー124） ----------------
+
+  private adultSprite(kind: AdultKind): Sprite | undefined {
+    return this.aliveEnemies().find((s) => (s.getData('st') as EnemyState).def.adult === kind);
+  }
+
+  /** 予兆の知らせ（第4部クリアのあと一度だけ。すでにクリアしたセーブでも次に遊んだときに出る） */
+  private omen(): void {
+    const e = ear();
+    if (!e.flags.part4Clear || e.flags.omenTold) return;
+    e.flags.omenTold = true;
+    this.cameras.main.shake(400, 0.004);
+    bus.emit('dialog', {
+      speaker: '教授（伝声管）',
+      lines: [
+        '……聞こえるか。各地で「響き」が乱れている。',
+        '上顎洞、扁桃の裏、側頸の奥に、大きな気配がある。鼓室の奥で取り逃がした真珠竜の欠片が、それぞれの場所で育ったのかもしれない。',
+        '3つとも鎮めてくれ。真珠の核がそろえば、乱れのもとが見えてくるはずだ。',
+      ],
+      onClose: () => {
+        bus.emit('toast', { text: '予兆：上顎洞・扁桃の裏・側頸の奥に、大きな気配', kind: 'warn' });
+        void this.save(false);
+      },
+    });
+  }
+
+  /** 成竜を、その部屋に入ったときに出す */
+  private updateAdults(dt: number): void {
+    const e = ear();
+    if (!e.flags.omenTold || this.dead || !this.player.active) {
+      this.adultG?.clear();
+      return;
+    }
+    if (!this.adultG) this.adultG = this.add.graphics().setDepth(2);
+    this.adultG.clear();
+    for (const k of ADULT_KINDS) {
+      const a = ADULTS[k];
+      if (e.flags[a.flag] || this.areaId !== a.area) continue;
+      if (!this.adultSprite(k)) {
+        const at = k === 'bone' ? MAXILLA.core : k === 'split' ? TONSIL_BACK.core : NECK.lat.cyst;
+        this.spawnGroup(ADULT_GI[k], { kind: a.enemy as EnemyKind, tx: at.tx, ty: at.ty, zone: -1 }, 1);
+        const f = `${a.flag}Seen`;
+        if (!e.flags[f]) {
+          e.flags[f] = true;
+          this.time.delayedCall(300, () => bus.emit('toast', { text: `育った真珠竜……「${a.name}」だ！`, kind: 'warn' }));
+        }
+      }
+    }
+    void dt;
+  }
+
+  /** 成竜の動き：歩いて近づく → 前触れ → 突進 → 止まる。育ち方ごとの仕掛け */
+  private updateAdult(s: Sprite, st: EnemyState, dt: number): void {
+    const b = s.body as Body;
+    const ai = st.adult!;
+    const p = this.player;
+    if (this.dead) {
+      b.setVelocity(0, 0);
+      return;
+    }
+    const g = this.adultG;
+    const dx = p.x - s.x;
+    const dy = p.y - s.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    ai.t -= dt;
+    if (ai.phase === 'walk') {
+      if (dist > ADULT.keepDist) b.setVelocity((dx / dist) * ADULT.walkSpeed, (dy / dist) * ADULT.walkSpeed);
+      else b.setVelocity(0, 0);
+      if (ai.t <= 0 && dist < ADULT.chargeRange) {
+        ai.phase = 'windup';
+        ai.t = ADULT.windupSec;
+      } else if (ai.t <= 0) ai.t = 0.5;
+    } else if (ai.phase === 'windup') {
+      b.setVelocity(0, 0);
+      s.setTint(Math.floor(ai.t * 10) % 2 === 0 ? 0xffffff : ADULTS[st.def.adult!].tint);
+      ai.vx = dx / dist;
+      ai.vy = dy / dist;
+      if (ai.t <= 0) {
+        const n = nextAdultPhase('windup');
+        ai.phase = n.phase;
+        ai.t = n.t;
+        s.setTint(ADULTS[st.def.adult!].tint);
+      }
+    } else if (ai.phase === 'charge') {
+      b.setVelocity(ai.vx * ADULT.chargeSpeed, ai.vy * ADULT.chargeSpeed);
+      if (ai.t <= 0) {
+        const n = nextAdultPhase('charge');
+        ai.phase = n.phase;
+        ai.t = n.t;
+      }
+    } else {
+      b.setVelocity(0, 0);
+      if (ai.t <= 0) {
+        const n = nextAdultPhase('rest');
+        ai.phase = n.phase;
+        ai.t = n.t;
+      }
+    }
+    s.setFlipX(dx < 0);
+    // 骨を溶かす竜：足元に前触れの輪 → 骨のとけた所
+    if (st.def.adult === 'bone') {
+      ai.poolT -= dt;
+      if (ai.poolT <= 0) {
+        ai.poolT = ADULT.poolEvery;
+        if (ai.pools.length < ADULT.poolMax) ai.pools.push({ x: p.x, y: p.y + 4, warn: ADULT.poolWarn, t: ADULT.poolSec });
+      }
+      for (const q of ai.pools) {
+        if (q.warn > 0) {
+          q.warn -= dt;
+          g?.lineStyle(2, 0xe8d8b0, 0.8).strokeCircle(q.x, q.y, ADULT.poolR);
+          continue;
+        }
+        q.t -= dt;
+        g?.fillStyle(0xc8b890, 0.45).fillCircle(q.x, q.y, ADULT.poolR);
+        g?.lineStyle(1, 0xfff0d0, 0.6).strokeCircle(q.x, q.y, ADULT.poolR);
+        if (inPool(p.x, p.y + 4, q.x, q.y) && ai.poolTick <= 0) {
+          ai.poolTick = ADULT.poolTick;
+          this.hurtPlayer(contactDamage(ADULT.poolDmg, derived().res));
+        }
+      }
+      ai.poolTick -= dt;
+      ai.pools = ai.pools.filter((q) => q.warn > 0 || q.t > 0);
+    }
+    // 分かれる竜：体力が 2/3・1/3 を切るたびに真珠竜の子を出す
+    if (st.def.adult === 'split') {
+      const n = splitsCrossed(ai.lastHp, st.hp);
+      for (let k = 0; k < n * ADULT.splitCount; k++) {
+        const sx = s.x + (k % 2 === 0 ? -36 : 36);
+        this.spawnGroup(this.nextAdultChildGi++, { kind: 'pearl', tx: Math.floor(sx / TILE), ty: Math.floor(s.y / TILE), zone: -1 }, 1);
+      }
+      if (n > 0) {
+        this.cameras.main.shake(200, 0.006);
+        bus.emit('toast', { text: '分かれる竜の体から、小さな竜が分かれ出た！', kind: 'warn' });
+      }
+    }
+    ai.lastHp = st.hp;
+    // 殻の固い竜：殻の板の絵（残っている枚数だけ）
+    if (st.def.adult === 'shell' && st.plates && g) {
+      const off: [number, number][] = [[-10, 8], [10, 8], [0, 20]];
+      st.plates.forEach((hp, i) => {
+        if (hp <= 0) return;
+        g.fillStyle(0xe8f4ff, 0.9).fillRoundedRect(s.x + off[i][0] - 6, s.y + off[i][1] - 4, 12, 8, 2);
+        g.lineStyle(1, 0x6080a0, 1).strokeRoundedRect(s.x + off[i][0] - 6, s.y + off[i][1] - 4, 12, 8, 2);
+      });
+    }
+  }
+
+  /** 成竜を倒したとき：医学メモ。3体そろったら教授の話 */
+  private adultDown(kind: AdultKind): void {
+    const e = ear();
+    const a = ADULTS[kind];
+    e.flags[a.flag] = true;
+    this.adultG?.clear();
+    // 分かれ出た子は、竜を倒すと消える
+    for (const c of this.aliveEnemies()) {
+      const gi = (c.getData('st') as EnemyState).group;
+      if (gi >= ADULT_CHILD_GI0 && gi < ADULT_CHILD_GI0 + 900) {
+        this.puff(c.x, c.y, 0xffffff);
+        c.destroy();
+      }
+    }
+    this.cameras.main.shake(300, 0.006);
+    const n = adultsDown(e.flags);
+    const memo: Record<AdultKind, string> = {
+      // 台帳 MED-CHO-02・05・01（等級A）
+      bone: '真珠腫は、圧迫による骨の吸収と、炎症の物質を介した骨の溶解によって、耳小骨・顔面神経管・鼓室天蓋・外側半規管などの骨を侵食しうるとされます。',
+      split: '真珠腫が手術で取り切れずに残り、そこから育ったものを「遺残性真珠腫」、取り切った後に新しい陥凹から生じるものを「再発性真珠腫」と呼び、区別されます。',
+      shell: '真珠腫は、角化した重層扁平上皮からなる、良性だが広がって周りを壊しうる病変です。',
+    };
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [memo[kind], '※欠片が別の場所で違う育ち方をする・骨のとけた所・分かれる・殻の板は演出で、真珠腫の実際の性質や治療を表すものではありません。このゲームは医師の監修を受けていません。出典：StatPearls「Middle Ear Cholesteatoma」ほか'],
+      onClose: () => {
+        bus.emit('toast', { text: `「${a.name}」を鎮めた！ 真珠の核 ${n}/${ADULT_KINDS.length}`, kind: 'good' });
+        if (allAdultsDown(e.flags)) this.time.delayedCall(600, () => this.adultsAllDown());
+        else void this.save(false);
+      },
+    });
+  }
+
+  /** 3体とも鎮めたとき（内耳への扉は v0.9.1） */
+  private adultsAllDown(): void {
+    const e = ear();
+    if (e.flags.pearlCoresAll) return;
+    e.flags.pearlCoresAll = true;
+    const titles = store.data!.series.titles;
+    const title = '育った欠片を鎮めた者';
+    if (!titles.includes(title)) titles.push(title);
+    bus.emit('dialog', {
+      speaker: '教授（伝声管）',
+      lines: [
+        '3つの核がそろったな。……核が、そろって同じほうへ震えている。',
+        '鼓室の内側の壁の向こう ── 内耳だ。響きの乱れは、そこから来ている。',
+        '内耳へ入る支度は、準備ができたら知らせる。',
+      ],
+      onClose: () => {
+        bus.emit('toast', { text: `称号「${title}」を手に入れた`, kind: 'good' });
+        void this.save(false);
+      },
+    });
+  }
+
   // ---------------- 第9章 首：側頸嚢胞と甲状腺（v0.8.2：設計レビュー120） ----------------
 
   private cystSprite(): Sprite | undefined {
@@ -4295,12 +4506,12 @@ export class FieldScene extends Phaser.Scene {
       lines: [
         '見事だ。首の横から甲状腺のうしろまで、よく見て歩いた。',
         '第4部はここまでだ。耳・鼻・のど・首 ── 耳鼻科の世界をひと回りしたな。',
-        '耳鼻科編の最後の試練は、まだ準備中だ。準備ができたら知らせる。',
       ],
       onClose: () => {
         bus.emit('toast', { text: `第4部 頭頸部 クリア！ 称号「${PART4_CLEAR_REWARD.title}」・研究費${PART4_CLEAR_REWARD.money}`, kind: 'good' });
         bus.emit('hud');
         void this.save(false);
+        this.time.delayedCall(1500, () => this.omen()); // 予兆（v0.9.0）
       },
     });
   }
@@ -5148,7 +5359,11 @@ export class FieldScene extends Phaser.Scene {
       made.push(s);
       if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core' && !def.abscess && !def.nodule && !def.sialolith && !def.cyst) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
       const b = s.body as Body;
-      if (def.cyst) {
+      if (def.adult) {
+        // 真珠竜の成竜（第2章の真珠竜の絵を大きくして使う。v0.9.0）：当たり判定は胴と脚。押されない
+        b.setSize(36, 24).setOffset(14, 34);
+        b.setImmovable(true);
+      } else if (def.cyst) {
         // 側頸嚢胞（48×48。v0.8.2）：動かない。大きさはふくらみで変える
         b.setSize(36, 30).setOffset(6, 12);
         b.setImmovable(true);
@@ -5227,6 +5442,17 @@ export class FieldScene extends Phaser.Scene {
         continue;
       }
       if (def.cyst) continue; // 側頸嚢胞は、ふくらみに合わせて自分で大きさを変える（v0.8.2）
+      if (def.adult) {
+        // 真珠竜の成竜（v0.9.0）：第2章の真珠竜の絵（2コマ）を大きくし、育ち方の色をつける
+        s.setTexture('pearlking');
+        this.playEnemyAnim(s, 'pearlking');
+        s.setTint(ADULTS[def.adult].tint).setScale(ADULT.scale);
+        b.setSize(36, 24).setOffset(14, 34); // 絵を差し替えたあとも当たり判定は同じ
+        const ast = s.getData('st') as EnemyState;
+        ast.adult = { phase: 'walk', t: 2, vx: 0, vy: 0, poolT: 3, poolTick: 0, pools: [], lastHp: ast.hp };
+        if (def.adult === 'shell') ast.plates = freshPlates();
+        continue;
+      }
       // ぷるぷる動く（洞窟の主はゆっくり、小さく）
       this.tweens.add({
         targets: s,
@@ -5302,6 +5528,11 @@ export class FieldScene extends Phaser.Scene {
         continue;
       }
       // 真菌の塊の本体・刺さった骨は動かない（v0.6.3・v0.7.0。かけらはふつうの敵と同じに動く）
+      // 真珠竜の成竜（v0.9.0）
+      if (st.def.adult) {
+        this.updateAdult(s, st, dt);
+        continue;
+      }
       // かぜの粒は嚢胞へ向かう（v0.8.2）
       if (st.def.coldbug) {
         this.moveColdbug(s, b);
@@ -5656,6 +5887,7 @@ export class FieldScene extends Phaser.Scene {
     if (st.def.nodule) this.noduleDown(st.group); // 声帯のこぶ（v0.7.3）
     if (st.def.sialolith) this.stoneDown(); // 唾石・第8章クリア（v0.8.1）
     if (st.def.cyst) this.cystDown(); // 側頸嚢胞（v0.8.2）
+    if (st.def.adult) this.adultDown(st.def.adult); // 真珠竜の成竜（v0.9.0）
     if (st.def.kind === 'pebble') this.memoOnceThroat('pebbleMemo', () => this.pebbleMemo()); // 小さな唾石（v0.8.0）
     if (st.def.kind === 'rhino' && !ear().flags.rhinoMemo) {
       ear().flags.rhinoMemo = true;
@@ -6061,6 +6293,15 @@ export class FieldScene extends Phaser.Scene {
       if (db) {
         const dst = db.getData('st') as EnemyState;
         bus.emit('boss', { show: true, name: dst.def.name, hp: dst.hp, max: dst.def.hp, noGauge: true });
+        return;
+      }
+      // 真珠竜の成竜（v0.9.0）
+      const ak = ADULT_KINDS.find((k) => ADULTS[k].area === this.areaId);
+      const adl = ak ? this.adultSprite(ak) : undefined;
+      if (adl) {
+        const adst = adl.getData('st') as EnemyState;
+        const left = ak === 'shell' ? platesLeft(adst.plates ?? []) : 0;
+        bus.emit('boss', { show: true, name: left > 0 ? `${adst.def.name}（殻の板 ${left}）` : adst.def.name, hp: adst.hp, max: adst.def.hp, noGauge: true });
         return;
       }
       // ワルトン管の唾石（v0.8.2.1：v0.8.1 で出し忘れていた）。残りの外の層の枚数も出す

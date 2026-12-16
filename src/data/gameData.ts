@@ -12,6 +12,7 @@ import { ABSCESS } from '../systems/abscess';
 import { NODULES } from '../systems/nodules';
 import { STONE } from '../systems/sialolith';
 import { CYST } from '../systems/cyst';
+import { ADULT, ADULTS, type AdultKind } from '../systems/adultDragon';
 import { PLUG } from '../systems/plug';
 
 export interface WeaponDef {
@@ -105,7 +106,11 @@ export type EnemyKind =
   | 'sialolith'
   // 第9章（v0.8.2：設計レビュー120）
   | 'cyst'
-  | 'coldbug';
+  | 'coldbug'
+  // 真珠竜の成竜3体（v0.9.0：設計レビュー124）
+  | 'adult_bone'
+  | 'adult_split'
+  | 'adult_shell';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -130,6 +135,7 @@ export interface EnemyDef {
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
   midBoss?: boolean; // 奥の上鼓室の中盤ボス「真珠竜」（v0.4.4：設計レビュー82 RR2。動く・押し戻されない・殻の板）
+  adult?: AdultKind; // 真珠竜の成竜（v0.9.0：設計レビュー124。動く・押し戻されない。育ち方ごとの仕掛け）
   cyst?: boolean; // 第9章のボス「側頸嚢胞」（v0.8.2：設計レビュー120。動かない・押し戻されない。かぜの粒が届くとふくらむ）
   coldbug?: boolean; // 第9章の敵「かぜの粒」（v0.8.2。主人公を追わず、嚢胞へ向かって進む）
   sialolith?: boolean; // 第8章のボス「唾石」（v0.8.1：設計レビュー117。動かない・押し戻されない。層がはがれる）
@@ -346,6 +352,22 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'pebble', name: '小さな唾石', motif: '唾石（sialolith）',
     hp: 2400, atk: 36, def: 22, evade: 0, speed: 30, wander: 20, sight: 110, exp: 260, group: 1, respawnSec: 30, money: 50, mat: { id: 'm_drop', chance: 0.3 },
     weak: { blade: 1, suction: 1 }, medicalIds: ['MED-SIA-01'], art: 32,
+  },
+  // 真珠竜の成竜3体（v0.9.0：設計レビュー124）。第2章の真珠竜から逃げた欠片が、違う育ち方をしたもの（演出）。数値は systems/adultDragon.ts（仮）
+  adult_bone: {
+    kind: 'adult_bone', name: ADULTS.bone.name, motif: '真珠腫（骨の侵食：演出）',
+    hp: ADULT.hp, atk: ADULT.atk, def: ADULT.def, evade: 0, speed: ADULT.walkSpeed, wander: 0, sight: 400, exp: ADULT.exp, group: 1, respawnSec: 0, money: ADULT.money, mat: { id: 'm_pearlcore', chance: 1 },
+    weak: { blade: 1, suction: 0.8 }, medicalIds: ['MED-CHO-02'], size: ADULT.size, adult: 'bone',
+  },
+  adult_split: {
+    kind: 'adult_split', name: ADULTS.split.name, motif: '真珠腫（遺残：演出）',
+    hp: ADULT.hp, atk: ADULT.atk, def: ADULT.def, evade: 0, speed: ADULT.walkSpeed, wander: 0, sight: 400, exp: ADULT.exp, group: 1, respawnSec: 0, money: ADULT.money, mat: { id: 'm_pearlcore', chance: 1 },
+    weak: { blade: 1, suction: 0.8 }, medicalIds: ['MED-CHO-05'], size: ADULT.size, adult: 'split',
+  },
+  adult_shell: {
+    kind: 'adult_shell', name: ADULTS.shell.name, motif: '真珠腫（殻の板：演出）',
+    hp: ADULT.hp, atk: ADULT.atk, def: ADULT.def, evade: 0, speed: ADULT.walkSpeed, wander: 0, sight: 400, exp: ADULT.exp, group: 1, respawnSec: 0, money: ADULT.money, mat: { id: 'm_pearlcore', chance: 1 },
+    weak: { blade: 1, suction: 0.8 }, medicalIds: ['MED-CHO-01'], size: ADULT.size, adult: 'shell',
   },
   // 第9章のボス「側頸嚢胞」（v0.8.2：設計レビュー120）。数値は systems/cyst.ts の CYST にまとめている（仮）。
   // 器具の得意・不得意は付けない（切る・抜く＝治療に見える仕掛けは作らない）
