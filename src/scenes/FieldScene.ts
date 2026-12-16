@@ -4603,6 +4603,7 @@ export class FieldScene extends Phaser.Scene {
     const bigPlug = !!(def.miniBoss || def.dreamBoss); // 大耳垢の絵（48×48）
     const nth = this.groupSpawnN.get(gi) ?? 0; // この組を出すのは何回目か（R2：設計レビュー113）
     this.groupSpawnN.set(gi, nth + 1);
+    const made: Sprite[] = []; // 出した敵（いまの画面でなければ、すぐ隠す：v0.8.0.2）
     for (let i = 0; i < n; i++) {
       const rand = streamFor(this.rngSeed, ENEMY_STREAM, gi, i, nth); // 敵ごとの流れ（R2）
       // 群れの間隔は絵の大きさに合わせる（v0.4.2.2：レポート68 §3。16×16 は今までどおり12px）
@@ -4610,6 +4611,7 @@ export class FieldScene extends Phaser.Scene {
       const x = sp.tx * TILE + 8 + o.dx;
       const y = sp.ty * TILE + 8 + o.dy;
       const s = this.enemies.create(x, y, bigPlug ? 'plug0' : def.kind) as Sprite;
+      made.push(s);
       if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core' && !def.abscess && !def.nodule) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
       const b = s.body as Body;
       if (def.nodule) {
@@ -4693,6 +4695,8 @@ export class FieldScene extends Phaser.Scene {
         ease: 'Sine.easeInOut',
       });
     }
+    // ほかの画面に出した敵は、出したその場で隠す（最初のコマから物理の世界に入れない：設計レビュー115）
+    for (const s of made) if ((s.getData('st') as EnemyState).areaId !== this.areaId) this.parkEnemy(s);
     if (def.miniBoss) this.plugSummonT = 3;
     this.groupsDead.delete(gi);
   }
@@ -4707,6 +4711,28 @@ export class FieldScene extends Phaser.Scene {
     else if (s.y > bottom + 2) s.y = bottom;
   }
 
+  /**
+   * ほかの画面（エリア）にいる敵を止めて隠す。体は物理の世界から外す（v0.8.0.2：設計レビュー115）。
+   * 世界に残すと、ぶつかる相手を探す木（RTree）に入り、ほかの場所の敵の数でぶつかりの順番が変わるため
+   */
+  private parkEnemy(s: Sprite): void {
+    const st = s.getData('st') as EnemyState;
+    const b = s.body as Body;
+    st.parked = true;
+    b.setVelocity(0, 0);
+    b.enable = false;
+    this.physics.world.remove(b);
+    s.setVisible(false);
+  }
+
+  /** 戻ってきた画面の敵を、物理の世界に入れ直して動かす（v0.8.0.2） */
+  private unparkEnemy(s: Sprite): void {
+    const st = s.getData('st') as EnemyState;
+    st.parked = false;
+    this.physics.world.add(s.body as Body); // 有効にもなる
+    s.setVisible(true);
+  }
+
   private updateEnemies(dt: number): void {
     const px = this.player.x;
     const py = this.player.y;
@@ -4716,19 +4742,10 @@ export class FieldScene extends Phaser.Scene {
       const b = s.body as Body;
       // ほかの画面（エリア）にいる敵は止まって隠れる。戻ってきたら元の場所から動き出す（v0.4.3.1：設計レビュー79 QQ2）
       if (st.areaId !== this.areaId) {
-        if (!st.parked) {
-          st.parked = true;
-          b.setVelocity(0, 0);
-          b.enable = false;
-          s.setVisible(false);
-        }
+        if (!st.parked) this.parkEnemy(s);
         continue;
       }
-      if (st.parked) {
-        st.parked = false;
-        b.enable = true;
-        s.setVisible(true);
-      }
+      if (st.parked) this.unparkEnemy(s);
       s.setDepth(s.y - BEHIND_HERO); // 主人公より奥に描く（v0.4.2.5）
       // 真珠竜は自分の動き（v0.4.4：設計レビュー82 RR2）
       if (st.def.midBoss) {
