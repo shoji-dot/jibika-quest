@@ -8,7 +8,7 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { DEEP, FOLDS, GATE_RETURN, HILL, inNoCarveZone, LARYNX, MAXILLA, NOSE, NP, OMC, SINUS, THROAT, TONSIL_BACK, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { DEEP, FOLDS, GATE_RETURN, HILL, inNoCarveZone, LARYNX, MAXILLA, NECK, NOSE, NP, OMC, SINUS, THROAT, TONSIL_BACK, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { doorOpenSec, shouldYawn, TUBE_DOOR } from '../systems/eustachian';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
@@ -19,6 +19,7 @@ import { registerNoseArt } from '../art/noseArt';
 import { registerPolypArt } from '../art/polypArt';
 import { registerSinusArt } from '../art/sinusArt';
 import { registerThroatArt } from '../art/throatArt';
+import { registerNeckArt } from '../art/neckArt';
 import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from '../systems/polyp';
 import { ABSCESS, abscessWaveHits, canSummonChain, CH6_CLEAR_REWARD, inHotFloor, isHot, waveRadius } from '../systems/abscess';
 import { glottisPhase, pushToward, SWALLOW, swallowPhase } from '../systems/larynx';
@@ -400,6 +401,7 @@ export class FieldScene extends Phaser.Scene {
     registerPolypArt(this); // 鼻茸の房の絵（v0.6.1）
     registerSinusArt(this); // 副鼻腔の敵の絵（v0.6.2）
     registerThroatArt(this); // 中咽頭の敵の絵（v0.7.0）
+    registerNeckArt(this); // 頭頸部の敵の絵（v0.8.0）
     registerHillArt(this); // 耳珠の丘の絵（v0.4.5）
     this.mapData = buildMap();
     store.dreamFloor = 0; // 夢の中で終わっていても、読み込んだら起きている
@@ -552,6 +554,7 @@ export class FieldScene extends Phaser.Scene {
     this.setupSinus(); // 副鼻腔：崩せる仕切り・紙の板・壁のふくらみ・扉・箱（v0.6.2）
     this.setupThroat(); // 中咽頭：陰窩の穴・扉・箱（v0.7.0）
     this.setupLarynx(); // 下咽頭・喉頭：喉頭蓋の扉・声門の扉・箱（v0.7.2）
+    this.setupNeck(); // 頭頸部：外への扉・顔面神経・箱（v0.8.0）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
     this.zoneCands = SPAWN_ZONES.map((z) => zoneCandidates(this.mapData.tiles, z, isFloor, blocked));
@@ -747,6 +750,7 @@ export class FieldScene extends Phaser.Scene {
     this.updateAbscess(dt); // 扁桃の裏：膿の袋（v0.7.1）
     this.updateLarynx(dt); // 下咽頭・喉頭：飲みこみの波・声門の扉（v0.7.2）
     this.updateFolds(dt); // 声帯の間：向かい合う二つのこぶ（v0.7.3）
+    this.checkNeck(); // 頭頸部：扉の行き来・箱・医学メモ（v0.8.0）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -1591,7 +1595,8 @@ export class FieldScene extends Phaser.Scene {
       if (z) {
         if (this.time.now >= this.sinusHintAt) {
           this.sinusHintAt = this.time.now + 2500;
-          bus.emit('toast', { text: z === 'optic' ? 'すぐそばに視神経のふくらみ。ここでは削る処置を使わない' : 'すぐそばに内頸動脈のふくらみ。ここでは削る処置を使わない', kind: 'warn' });
+          const what = z === 'optic' ? '視神経のふくらみ' : z === 'facial' ? '顔面神経' : '内頸動脈のふくらみ'; // 顔面神経（v0.8.0）
+        bus.emit('toast', { text: `すぐそばに${what}。ここでは削る処置を使わない`, kind: 'warn' });
         }
         return;
       }
@@ -3658,6 +3663,104 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
+  // ---------------- 第4部 第8章 唾液腺の前半（v0.8.0：設計レビュー111） ----------------
+
+  private neckOutDoorImg: Phaser.GameObjects.Image | null = null;
+  private parotidChestImg: Phaser.GameObjects.Image | null = null;
+
+  /** 外への扉・顔面神経の絵・箱 */
+  private setupNeck(): void {
+    const e = ear();
+    const at = (t: { tx: number; ty: number }) => [t.tx * TILE + 8, t.ty * TILE + 8] as const;
+    this.neckOutDoorImg = this.add.image(NECK.outDoor.tx * TILE + 8, NECK.outDoor.ty * TILE + 16, 'nsg_door').setTint(0xe0b080).setDepth(NECK.outDoor.ty * TILE + 16);
+    if (e.flags.part3Clear) this.neckOutDoorImg.setAlpha(0.55);
+    // 顔面神経（黄色い太い幹と、前へ広がる枝：演出。MED-PAR-01）
+    const pa = NECK.parotid;
+    const g = this.add.graphics().setDepth(pa.top * TILE);
+    const cx = (pa.nerveX0 + pa.nerveX1 + 1) * 8;
+    g.lineStyle(7, 0xc8a020, 1).lineBetween(cx, pa.top * TILE - 4, cx, (pa.nerveBottom + 1) * TILE - 2);
+    g.lineStyle(4, 0xf0d060, 1).lineBetween(cx, pa.top * TILE - 4, cx, (pa.nerveBottom + 1) * TILE - 2);
+    for (const [y, dx] of [[pa.top + 3, 1], [pa.top + 7, 1], [pa.top + 10, 1]] as const) {
+      g.lineStyle(2, 0xf0d060, 0.9).lineBetween(cx + 6, y * TILE, cx + 6 + dx * 26, y * TILE - 10);
+    }
+    this.parotidChestImg = this.add.image(...at(pa.chest), e.flags.parotidChest ? 'nook_chest1' : 'nook_chest0').setDepth(pa.chest.ty * TILE + 8);
+  }
+
+  /** 扁桃の裏の外への扉・副咽頭間隙・耳下腺の行き来、箱、初めての医学メモ */
+  private checkNeck(): void {
+    const p = this.player;
+    if (!p.active || this.dead) return;
+    const e = ear();
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    const go = (t: { tx: number; ty: number }, toast?: string) => {
+      this.teleport(t.tx, t.ty);
+      this.cameras.main.flash(200, 250, 230, 200);
+      if (toast) bus.emit('toast', { text: toast, kind: 'info' });
+    };
+    if (this.areaId === 'tonsil_back') {
+      if (e.flags.part3Clear && (near(NECK.outDoor, 10) || near({ tx: NECK.outDoor.tx, ty: NECK.outDoor.ty + 1 }, 10))) {
+        this.neckOutDoorImg?.setAlpha(0.55);
+        go(NECK.pps.arrive, '外への扉をくぐって、咽頭の外側へ ── 第4部 頭頸部');
+        this.memoOnceThroat('ppsMemo', () => this.ppsMemo());
+      }
+      return;
+    }
+    if (this.areaId === 'pps_room') {
+      if (near(NECK.pps.back, 9)) return go(NECK.tbReturn, '扁桃の裏へ戻った');
+      if (near(NECK.pps.down, 9)) {
+        go(NECK.parotid.arrive, '耳下腺の深葉へ');
+        this.memoOnceThroat('parotidMemo', () => this.parotidMemo());
+      }
+      return;
+    }
+    if (this.areaId === 'parotid_room') {
+      if (near(NECK.parotid.back, 9)) return go(NECK.pps.fromParotid, '副咽頭間隙へ戻った');
+      const c = NECK.parotid.chest;
+      if (!e.flags.parotidChest && near(c, 18)) {
+        e.flags.parotidChest = true;
+        this.parotidChestImg?.setTexture('nook_chest1');
+        const cx = c.tx * TILE + 8;
+        const cy = c.ty * TILE;
+        for (let k = 0; k < 6; k++) this.gainMaterial('m_drop', cx + (k - 2.5) * 9, cy + 14);
+        e.money += 3000;
+        this.popNumber(cx, cy - 6, '研究費+3000', '#ffd76a');
+        bus.emit('toast', { text: '浅葉の前の箱を開けた！ しずく×6・研究費3000', kind: 'good' });
+        bus.emit('hud');
+        void this.save(false);
+      }
+    }
+  }
+
+  private ppsMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '副咽頭間隙は、頭頸部の深い区画の1つです。頭蓋底を底、舌骨の大角を先とする逆さのピラミッドの形で、中は主に脂肪です。耳下腺の深葉は、内側のこの副咽頭間隙へのびています。',
+        '※部屋の形・扁桃の裏からのつながり方は演出です。このゲームは医師の監修を受けていません。出典：Radiopaedia「Parapharyngeal space」、StatPearls「Parotidectomy」',
+      ],
+    });
+  }
+
+  private parotidMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '耳下腺は最大の大唾液腺です。顔面神経が腺の中を通り、外側の浅葉と内側の深葉に分けます。浅葉は咬筋の外側をおおい、深葉は乳様突起と下顎枝の間にあります。唾液はさらさら（漿液性）で、アミラーゼを含みます。',
+        '※神経を通れない壁として描くのは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Parotid Gland」「Parotidectomy」',
+      ],
+    });
+  }
+
+  private pebbleMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '唾石症は、大唾液腺の管に石ができる良性の病気で、唾液腺の腫れの原因でいちばん多いとされます。約85%が顎下腺、約15%が耳下腺にできます。30〜60歳・男性に多く、食事のたびに腫れて痛むのがよくある症状です。',
+        '※石が動く・攻撃するのは演出です。治療は書きません。このゲームは医師の監修を受けていません。出典：StatPearls「Sialolithiasis」',
+      ],
+    });
+  }
+
   // ---------------- 声帯の間とボス「向かい合う二つのこぶ」（v0.7.3：設計レビュー109） ----------------
 
   private noduleSprites(): Sprite[] {
@@ -3792,6 +3895,7 @@ export class FieldScene extends Phaser.Scene {
     const e = ear();
     if (e.flags.part3Clear) return;
     e.flags.part3Clear = true;
+    this.neckOutDoorImg?.setAlpha(0.55); // 外への扉が開く（v0.8.0）
     this.cameras.main.flash(600, 252, 244, 236);
     const titles = store.data!.series.titles;
     if (!titles.includes(PART3_CLEAR_REWARD.title)) titles.push(PART3_CLEAR_REWARD.title);
@@ -4971,6 +5075,7 @@ export class FieldScene extends Phaser.Scene {
     if (st.def.fishbone) this.defeatBone(); // 刺さった骨（v0.7.0）
     if (st.def.abscess) this.defeatAbscess(); // 第6章クリア（v0.7.1）
     if (st.def.nodule) this.noduleDown(st.group); // 声帯のこぶ（v0.7.3）
+    if (st.def.kind === 'pebble') this.memoOnceThroat('pebbleMemo', () => this.pebbleMemo()); // 小さな唾石（v0.8.0）
     if (st.def.kind === 'rhino' && !ear().flags.rhinoMemo) {
       ear().flags.rhinoMemo = true;
       this.time.delayedCall(400, () => this.rhinoMemo());
@@ -5840,7 +5945,7 @@ export class FieldScene extends Phaser.Scene {
                     ? '扁桃の裏への扉：もう熱気はしない'
                     : '扁桃の裏への扉：奥から嫌な熱気がする'
                   : sg.id === 'or_hypo' && e.flags.part3Clear
-                    ? '下の扉：第3部 咽喉 クリア ── 次の部（頭頸部）は準備中'
+                    ? '下の扉：第3部 咽喉 クリア ── 第4部 頭頸部へは、扁桃の裏の東の「外への扉」から' // v0.8.0：準備中の文を差し替え
                     : sg.id === 'or_hypo' && e.flags.ch6Clear
                       ? '下の扉：下咽頭・喉頭へ（第7章）'
                       : sg.text;

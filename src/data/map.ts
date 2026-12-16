@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 740; // v0.7.3：その下（行720〜739）に声帯の間（設計レビュー109）。v0.7.2：その下（行680〜719）に下咽頭・喉頭（設計レビュー107）。v0.7.1：その下（行660〜679）に扁桃の裏（設計レビュー105）。v0.7.0：その下（行600〜659）に中咽頭（設計レビュー103）。v0.6.3：その下（行576〜599）に上顎洞（設計レビュー100）。v0.6.2：その下（行520〜575）に副鼻腔（設計レビュー98）。v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
+export const MAP_H = 780; // v0.8.0：その下（行740〜779）に副咽頭間隙・耳下腺（設計レビュー111）。v0.7.3：その下（行720〜739）に声帯の間（設計レビュー109）。v0.7.2：その下（行680〜719）に下咽頭・喉頭（設計レビュー107）。v0.7.1：その下（行660〜679）に扁桃の裏（設計レビュー105）。v0.7.0：その下（行600〜659）に中咽頭（設計レビュー103）。v0.6.3：その下（行576〜599）に上顎洞（設計レビュー100）。v0.6.2：その下（行520〜575）に副鼻腔（設計レビュー98）。v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -85,6 +85,9 @@ export const REGIONS: Region[] = [
   { id: 'larynx', name: '喉頭', en: 'Larynx', y0: 700, y1: 719, canal: false },
   // v0.7.3：声帯の間（行720〜739）。声門の下の扉から入る部屋。ボス「向かい合う二つのこぶ」（設計レビュー109）
   { id: 'folds', name: '声帯', en: 'Vocal folds', y0: 720, y1: 739, canal: false },
+  // v0.8.0：第4部 第8章 唾液腺（設計レビュー111）。扁桃の裏の東の「外への扉」から。床は流れない
+  { id: 'pps', name: '副咽頭間隙', en: 'Parapharyngeal space', y0: 740, y1: 759, canal: false },
+  { id: 'parotid', name: '耳下腺', en: 'Parotid gland', y0: 760, y1: 779, canal: false },
 ];
 
 /** 鼓室の広間（v0.4.0）の形（タイル） */
@@ -471,9 +474,41 @@ export const FOLDS = {
   right: { tx: 15, ty: 729 }, // 右のこぶ
 } as const;
 
+/**
+ * 第4部 第8章 唾液腺の前半（v0.8.0：設計レビュー111）。扁桃の裏の東の壁の「外への扉」（第3部クリアで開く）から、
+ * 咽頭の外側の副咽頭間隙（逆さのピラミッド形の脂肪の空間：MED-PPS-01）へ。その下の先から耳下腺の深葉へ。
+ * 耳下腺の部屋は、真ん中を縦に走る顔面神経（通れない）が西の深葉と東の浅葉に分ける（MED-PAR-01）。下の端だけ回れる。
+ * 部屋の形・つながり方は演出。
+ */
+export const NECK = {
+  top: 740,
+  outDoor: { tx: 18, ty: 669 }, // 扁桃の裏の東の壁の外への扉（くぼみは2行）
+  tbReturn: { tx: 15, ty: 669 }, // 扁桃の裏に戻ったときに立つ場所
+  pps: {
+    back: { tx: 10, ty: 740 },
+    arrive: { tx: 10, ty: 742 },
+    top: 741,
+    bottom: 757, // 逆三角：行 y の床は x = 1+k 〜 18-k（k = (y-741) を2で割った数）
+    down: { tx: 10, ty: 758 }, // 下の先：耳下腺へ
+    fromParotid: { tx: 10, ty: 755 },
+  },
+  parotid: {
+    back: { tx: 4, ty: 760 }, // 上の扉：副咽頭間隙へ戻る
+    arrive: { tx: 4, ty: 762 },
+    top: 761,
+    bottom: 777,
+    nerveX0: 9, // 顔面神経（通れない壁）x9〜10、行761〜774。行775〜777（腺の下のしっぽ）だけ回れる
+    nerveX1: 10,
+    nerveBottom: 774,
+    chest: { tx: 17, ty: 763 }, // 浅葉の前の箱
+    noCarve: [764, 768, 772].map((ty) => ({ id: 'facial', x: 10 * 16, y: ty * 16 + 8, r: 40 })),
+  },
+} as const;
+
 /** 削る処置が使えない場所か（蝶形骨洞の壁のふくらみの近く：MED-SIN-07 の演出） */
 export function inNoCarveZone(x: number, y: number): string | null {
   for (const z of SINUS.noCarve) if (Math.hypot(x - z.x, y - z.y) <= z.r) return z.id;
+  for (const z of NECK.parotid.noCarve) if (Math.hypot(x - z.x, y - z.y) <= z.r) return z.id; // 顔面神経（v0.8.0）
   return null;
 }
 
@@ -559,6 +594,13 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   { id: 'lv_folds', tx: 8, ty: 718, text: '下の扉：声帯の間へ。向かい合う声がする……' },
   // 声帯の間（v0.7.3）
   { id: 'fd_back', tx: 12, ty: 722, text: 'この先、声門の下へ戻る' },
+  // 第4部 副咽頭間隙・耳下腺（v0.8.0）
+  { id: 'tb_out', tx: 16, ty: 667, text: '外への扉：咽頭の外側、副咽頭間隙へ（第3部クリアで開く）' },
+  { id: 'pps_back', tx: 12, ty: 741, text: 'この先、扁桃の裏へ戻る' },
+  { id: 'pps_down', tx: 11, ty: 754, text: '下の先：耳下腺の深葉へ' },
+  { id: 'par_back', tx: 6, ty: 761, text: 'この先、副咽頭間隙へ戻る' },
+  { id: 'par_nerve', tx: 7, ty: 766, text: '顔面神経：耳下腺を浅葉と深葉に分ける。ここは通れない・削らない' },
+  { id: 'par_duct', tx: 15, ty: 762, text: '耳下腺管（ステノン管）：咬筋の上を走り、前の縁で内側へ曲がって頬筋をつらぬき、口の中に開く' },
   { id: 'nose_red_L', tx: 8, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_red_R', tx: 11, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_nostril_L', tx: 6, ty: 442, text: '鼻の穴。外の光が見える' },
@@ -643,6 +685,9 @@ export const SPAWN_ZONES: SpawnZone[] = [
   // 下咽頭・喉頭（v0.7.2：設計レビュー107）
   { id: 'hypo_hall', label: '下咽頭の広間', stage: 'throat', top: 682, bottom: 689 },
   { id: 'larynx_vest', label: '喉頭の前庭', stage: 'throat', top: 702, bottom: 713 },
+  // 第4部 副咽頭間隙・耳下腺（v0.8.0：設計レビュー111）
+  { id: 'pps', label: '副咽頭間隙', stage: 'neck', top: 742, bottom: 750 },
+  { id: 'parotid', label: '耳下腺', stage: 'neck', top: 762, bottom: 777 },
 ];
 
 /** 最奥の大耳垢の間（v0.2.11：設計レビュー46 V4）の行の範囲と、主の位置（タイル） */
@@ -952,6 +997,22 @@ export function buildMap(seed = 20261123): MapData {
   floor(FOLDS.door.tx, FOLDS.door.ty, T.SKIN_FLOOR);
   floor(FOLDS.back.tx, FOLDS.back.ty, T.SKIN_FLOOR);
   np(FOLDS.x0, FOLDS.x1, FOLDS.roomTop, FOLDS.roomBottom);
+  // 第4部 副咽頭間隙・耳下腺（v0.8.0：設計レビュー111）
+  floor(NECK.outDoor.tx, NECK.outDoor.ty, T.SKIN_FLOOR);
+  floor(NECK.outDoor.tx, NECK.outDoor.ty + 1, T.SKIN_FLOOR);
+  {
+    const pp = NECK.pps;
+    floor(pp.back.tx, pp.back.ty, T.SKIN_FLOOR);
+    for (let y = pp.top; y <= pp.bottom; y++) {
+      const k = Math.floor((y - pp.top) / 2);
+      np(1 + k, 18 - k, y, y);
+    }
+    floor(pp.down.tx, pp.down.ty, T.SKIN_FLOOR);
+    const pa = NECK.parotid;
+    floor(pa.back.tx, pa.back.ty, T.SKIN_FLOOR);
+    np(1, 18, pa.top, pa.bottom);
+    for (let y = pa.top; y <= pa.nerveBottom; y++) for (let x = pa.nerveX0; x <= pa.nerveX1; x++) tiles[y][x] = T.VOID;
+  }
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -968,7 +1029,7 @@ export function buildMap(seed = 20261123): MapData {
       }
       if (near) {
         const r = regionAtRow(y).id;
-        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' || r === 'omc' || r === 'sinus' || r === 'frontal' || r === 'sphenoid' || r === 'maxillary' || r === 'oro' || r === 'tonsil_l' || r === 'tonsil_r' || r === 'tonsil_back' || r === 'hypo' || r === 'larynx' || r === 'folds' ? T.SKIN_WALL : T.BONE_WALL]);
+        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' || r === 'omc' || r === 'sinus' || r === 'frontal' || r === 'sphenoid' || r === 'maxillary' || r === 'oro' || r === 'tonsil_l' || r === 'tonsil_r' || r === 'tonsil_back' || r === 'hypo' || r === 'larynx' || r === 'folds' || r === 'pps' || r === 'parotid' ? T.SKIN_WALL : T.BONE_WALL]);
       }
     }
   }
@@ -1093,6 +1154,12 @@ export function buildMap(seed = 20261123): MapData {
     { kind: 'chain', tx: 6, ty: 686, zone: 30 },
     { kind: 'chain', tx: 13, ty: 688, zone: 30 },
     { kind: 'chain', tx: 10, ty: 706, zone: 31 },
+    // 第4部（v0.8.0：設計レビュー111）：副咽頭間隙に2組、耳下腺に3組（深葉2・浅葉1）
+    { kind: 'pebble', tx: 6, ty: 745, zone: 32 },
+    { kind: 'pebble', tx: 13, ty: 747, zone: 32 },
+    { kind: 'pebble', tx: 4, ty: 768, zone: 33 },
+    { kind: 'pebble', tx: 5, ty: 774, zone: 33 },
+    { kind: 'pebble', tx: 14, ty: 770, zone: 33 },
   ];
 
   return {

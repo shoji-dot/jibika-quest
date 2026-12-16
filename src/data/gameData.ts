@@ -96,7 +96,9 @@ export type EnemyKind =
   // 扁桃の裏のボス（v0.7.1：設計レビュー105）
   | 'abscess'
   // 声帯のボス（v0.7.3：設計レビュー109）
-  | 'nodule';
+  | 'nodule'
+  // 第4部 頭頸部（v0.8.0：設計レビュー111）
+  | 'pebble';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -328,6 +330,12 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'fishbone', name: '刺さった骨', motif: 'のどに刺さった魚の骨（異物）',
     hp: 24000, atk: 40, def: 18, evade: 0, speed: 0, wander: 0, sight: 0, exp: 1500, group: 1, respawnSec: 0, money: 500,
     weak: { blade: 1, suction: 1 }, medicalIds: ['MED-FB-01'], size: 64, fishbone: true,
+  },
+  // 第4部 頭頸部（v0.8.0：設計レビュー111）。小さな唾石：固い石。ゆっくり転がって体当たり（動きは演出）
+  pebble: {
+    kind: 'pebble', name: '小さな唾石', motif: '唾石（sialolith）',
+    hp: 2400, atk: 36, def: 22, evade: 0, speed: 30, wander: 20, sight: 110, exp: 260, group: 1, respawnSec: 30, money: 50, mat: { id: 'm_drop', chance: 0.3 },
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-SIA-01'], art: 32,
   },
   // 声帯のボス「向かい合う二つのこぶ」（v0.7.3：設計レビュー109）。1つぶんの数値。systems/nodules.ts の NODULES にまとめている（仮）。
   // 器具の得意・不得意は付けない
