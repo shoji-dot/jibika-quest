@@ -11,6 +11,7 @@ import { FUNGUS } from '../systems/fungus';
 import { ABSCESS } from '../systems/abscess';
 import { NODULES } from '../systems/nodules';
 import { STONE } from '../systems/sialolith';
+import { CYST } from '../systems/cyst';
 import { PLUG } from '../systems/plug';
 
 export interface WeaponDef {
@@ -101,7 +102,10 @@ export type EnemyKind =
   // 第4部 頭頸部（v0.8.0：設計レビュー111）
   | 'pebble'
   // 第8章のボス（v0.8.1：設計レビュー117）
-  | 'sialolith';
+  | 'sialolith'
+  // 第9章（v0.8.2：設計レビュー120）
+  | 'cyst'
+  | 'coldbug';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -126,6 +130,8 @@ export interface EnemyDef {
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
   midBoss?: boolean; // 奥の上鼓室の中盤ボス「真珠竜」（v0.4.4：設計レビュー82 RR2。動く・押し戻されない・殻の板）
+  cyst?: boolean; // 第9章のボス「側頸嚢胞」（v0.8.2：設計レビュー120。動かない・押し戻されない。かぜの粒が届くとふくらむ）
+  coldbug?: boolean; // 第9章の敵「かぜの粒」（v0.8.2。主人公を追わず、嚢胞へ向かって進む）
   sialolith?: boolean; // 第8章のボス「唾石」（v0.8.1：設計レビュー117。動かない・押し戻されない。層がはがれる）
   nodule?: boolean; // 声帯のボス「向かい合う二つのこぶ」（v0.7.3：設計レビュー109。動かない・押し戻されない。左右に1つずつ）
   abscess?: boolean; // 扁桃の裏のボス「膿の袋」（v0.7.1：設計レビュー105。動かない・押し戻されない）
@@ -340,6 +346,19 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'pebble', name: '小さな唾石', motif: '唾石（sialolith）',
     hp: 2400, atk: 36, def: 22, evade: 0, speed: 30, wander: 20, sight: 110, exp: 260, group: 1, respawnSec: 30, money: 50, mat: { id: 'm_drop', chance: 0.3 },
     weak: { blade: 1, suction: 1 }, medicalIds: ['MED-SIA-01'], art: 32,
+  },
+  // 第9章のボス「側頸嚢胞」（v0.8.2：設計レビュー120）。数値は systems/cyst.ts の CYST にまとめている（仮）。
+  // 器具の得意・不得意は付けない（切る・抜く＝治療に見える仕掛けは作らない）
+  cyst: {
+    kind: 'cyst', name: CYST.name, motif: '側頸嚢胞（branchial cleft cyst）',
+    hp: CYST.hp, atk: CYST.atk, def: CYST.def, evade: 0, speed: 0, wander: 0, sight: 0, exp: CYST.exp, group: 1, respawnSec: 0, money: CYST.money,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-BCC-01'], size: 48, cyst: true,
+  },
+  // 第9章の敵「かぜの粒」（v0.8.2）。上気道の感染の演出（特定の病原体を表すものではない）。嚢胞に届くと嚢胞がふくらむ
+  coldbug: {
+    kind: 'coldbug', name: 'かぜの粒', motif: '上気道の感染（演出）',
+    hp: 600, atk: 30, def: 8, evade: 0, speed: CYST.bugSpeed, wander: 0, sight: 0, exp: 60, group: 1, respawnSec: 0, money: 10,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-BCC-01'], art: 24, coldbug: true,
   },
   // 第8章のボス「唾石」（v0.8.1：設計レビュー117）。数値は systems/sialolith.ts の STONE にまとめている（仮）。
   // 器具の得意・不得意は付けない（砕く・取り出す＝治療に見える仕掛けは作らない）

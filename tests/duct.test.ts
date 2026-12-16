@@ -28,8 +28,8 @@ const sm = NECK.smg;
 const du = NECK.duct;
 
 describe('顎下腺・ワルトン管の地図', () => {
-  it('地図は行839まで。場所・明るさ', () => {
-    expect(MAP_H).toBe(840);
+  it('地図は行839より下まで続く（v0.8.2 で行899まで）。場所・明るさ', () => {
+    expect(MAP_H).toBeGreaterThanOrEqual(840);
     expect(regionAtRow(790).id).toBe('smg');
     expect(regionAtRow(820).id).toBe('duct');
     expect(areaAtRow(790).id).toBe('smg_room');

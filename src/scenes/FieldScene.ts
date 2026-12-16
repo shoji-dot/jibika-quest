@@ -9,7 +9,7 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { DEEP, FOLDS, GATE_RETURN, HILL, inNoCarveZone, LARYNX, MAXILLA, NECK, NOSE, NP, OMC, SINUS, THROAT, TONSIL_BACK, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { DEEP, FOLDS, GATE_RETURN, HILL, inNoCarveZone, scmX, LARYNX, MAXILLA, NECK, NOSE, NP, OMC, SINUS, THROAT, TONSIL_BACK, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { doorOpenSec, shouldYawn, TUBE_DOOR } from '../systems/eustachian';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
@@ -25,6 +25,7 @@ import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from 
 import { ABSCESS, abscessWaveHits, canSummonChain, CH6_CLEAR_REWARD, inHotFloor, isHot, waveRadius } from '../systems/abscess';
 import { glottisPhase, pushToward, SWALLOW, swallowPhase } from '../systems/larynx';
 import { inPellet, NODULES, onVoiceLine, PART3_CLEAR_REWARD, reviveHp, shouldRevive } from '../systems/nodules';
+import { CYST, cystWaveHits, cystWaveRadius, PARATHYROID_COUNT, PART4_CLEAR_REWARD, shouldShrink, swellHealAmount, swellUp } from '../systems/cyst';
 import { CH8_CLEAR_REWARD, inStonePellet, laneEvery, MEAL, mealPhase, onStoneLane, peeledLayers, STONE, stoneTexture } from '../systems/sialolith';
 import { coreDamage, FUNGUS, inLiquid, PART2_CLEAR_REWARD, regenCore, shouldSplit, sporeInterval, sporesToRelease, tideAt } from '../systems/fungus';
 import { ALLERGEN_KINDS, isSwollen, NOSE_FX, noseSideAt, noseTierAt, stepSwell } from '../systems/nose';
@@ -113,7 +114,7 @@ function newDragonAi(): DragonAi {
 
 /** 大きな敵（ボス・洞窟の主・幻の主・真珠竜）：押し戻されない・引き寄せられない・仲間にならない */
 function isBigDef(d: EnemyDef | undefined): boolean {
-  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
+  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
 }
 
 /** 出している仲間（設計レビュー41） */
@@ -203,6 +204,8 @@ const NODULE_GI_L = 62000; // 声帯のボス：左のこぶ（部屋に入っ�
 const NODULE_GI_R = 62001; // 声帯のボス：右のこぶ
 const STONE_GI = 63000; // 第8章のボス「唾石」（管に入ったときに出す。v0.8.1）
 const STONE_SHARD_GI0 = 63100; // 唾石の層がはがれたときに飛び出したかけら（63100〜63999。再出現しない）
+const CYST_GI = 65000; // 第9章のボス「側頸嚢胞」（側頸に入ったときに出す。v0.8.2）
+const COLD_GI0 = 65100; // 嚢胞へ向かうかぜの粒（65100〜65999。再出現しない）
 const NOSE_GI0 = 20000; // 鼻腔：ダニのかけらが分かれた小さい方（再出現しない。v0.6.0）
 const NP_SUMMON_KINDS: EnemyKind[] = ['np_pneumo', 'np_hflu', 'np_morax', 'np_staph'];
 /** 伝音の架け橋の台（v0.4.6）：橋のたもと（鼓索神経の上の行）の右 */
@@ -370,6 +373,13 @@ export class FieldScene extends Phaser.Scene {
   private ductFx = { mealT: 0, lastMeal: 'idle' as string, laneT: STONE.laneEvery[0] as number, laneFlash: 0, pelletT: STONE.pelletEvery as number, pellets: [] as { x: number; y: number; t: number }[], peeled: -1, engaged: false };
   private ductG: Phaser.GameObjects.Graphics | null = null;
   private nextStoneShardGi = STONE_SHARD_GI0;
+  // 側頸・甲状腺（v0.8.2：設計レビュー120）
+  private latFx = { waveT: CYST.waveEvery as number, wave: -1, waveHit: false, bugT: CYST.bugEvery / 2, swell: 0, fedAt: 0 };
+  private latG: Phaser.GameObjects.Graphics | null = null;
+  private thyG: Phaser.GameObjects.Graphics | null = null;
+  private nextColdGi = COLD_GI0;
+  private smgEastDoorImg: Phaser.GameObjects.Image | null = null;
+  private latChestImg: Phaser.GameObjects.Image | null = null;
   private abscessG: Phaser.GameObjects.Graphics | null = null;
   private maxLiquid: Phaser.GameObjects.Graphics | null = null;
   private inputLen = 0;
@@ -594,7 +604,7 @@ export class FieldScene extends Phaser.Scene {
       (_p, en) => this.onTouchEnemy(en as Sprite),
       (_p, en) => {
         const d = ((en as Sprite).getData('st') as EnemyState | undefined)?.def;
-        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
+        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
       },
     );
 
@@ -769,6 +779,8 @@ export class FieldScene extends Phaser.Scene {
     this.updateFolds(dt); // 声帯の間：向かい合う二つのこぶ（v0.7.3）
     this.checkNeck(); // 頭頸部：扉の行き来・箱・医学メモ（v0.8.0）
     this.updateDuct(dt); // ワルトン管：食事の合図・唾石（v0.8.1）
+    this.updateLat(dt); // 側頸：側頸嚢胞・かぜの粒（v0.8.2）
+    this.updateThyroid(); // 甲状腺：副甲状腺を探す（v0.8.2）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -1613,7 +1625,7 @@ export class FieldScene extends Phaser.Scene {
       if (z) {
         if (this.time.now >= this.sinusHintAt) {
           this.sinusHintAt = this.time.now + 2500;
-          const what = z === 'optic' ? '視神経のふくらみ' : z === 'facial' ? '顔面神経' : z === 'lingual' ? '舌神経' : '内頸動脈のふくらみ'; // 顔面神経（v0.8.0）・舌神経（v0.8.1）
+          const what = z === 'optic' ? '視神経のふくらみ' : z === 'facial' ? '顔面神経' : z === 'lingual' ? '舌神経' : z === 'rln' ? '反回神経' : '内頸動脈のふくらみ'; // 顔面神経（v0.8.0）・舌神経（v0.8.1）・反回神経（v0.8.2）
         bus.emit('toast', { text: `すぐそばに${what}。ここでは削る処置を使わない`, kind: 'warn' });
         }
         return;
@@ -3707,6 +3719,26 @@ export class FieldScene extends Phaser.Scene {
     const mg = this.add.graphics().setDepth(sm.myloRow0 * TILE - 1);
     mg.fillStyle(0xb05050, 0.9).fillRoundedRect(TILE + 2, sm.myloRow0 * TILE + 3, sm.myloX1 * TILE - 4, 2 * TILE - 6, 5);
     for (let x = 2; x <= sm.myloX1; x += 2) mg.lineStyle(1, 0xe08080, 0.7).lineBetween(x * TILE, sm.myloRow0 * TILE + 6, x * TILE + 10, (sm.myloRow1 + 1) * TILE - 6);
+    // 深葉の東の扉（第8章クリアで開く）・胸鎖乳突筋・後ろの三角の箱・気管の輪・反回神経（v0.8.2：演出）
+    this.smgEastDoorImg = this.add.image(sm.eastDoor.tx * TILE + 8, sm.eastDoor.ty * TILE + 16, 'nsg_door').setTint(0xe0a090).setDepth(sm.eastDoor.ty * TILE + 16);
+    if (e.flags.ch8Clear) this.smgEastDoorImg.setAlpha(0.55);
+    const la = NECK.lat;
+    const sg = this.add.graphics().setDepth(la.scmTop * TILE - 1);
+    sg.lineStyle(26, 0xa04848, 0.9).lineBetween(scmX(la.scmTop) * TILE + 16, la.scmTop * TILE, scmX(la.bottom) * TILE + 16, (la.bottom + 1) * TILE);
+    sg.lineStyle(2, 0xd87878, 0.7).lineBetween(scmX(la.scmTop) * TILE + 10, la.scmTop * TILE, scmX(la.bottom) * TILE + 10, (la.bottom + 1) * TILE);
+    sg.lineStyle(2, 0xd87878, 0.7).lineBetween(scmX(la.scmTop) * TILE + 22, la.scmTop * TILE, scmX(la.bottom) * TILE + 22, (la.bottom + 1) * TILE);
+    this.latChestImg = this.add.image(...at(la.chest), e.flags.latChest ? 'nook_chest1' : 'nook_chest0').setDepth(la.chest.ty * TILE + 8);
+    const th = NECK.thyroid;
+    const tg = this.add.graphics().setDepth(1);
+    for (let y = th.top; y <= th.bottom; y++) {
+      if (y >= th.isthmusRow0 && y <= th.isthmusRow1) continue;
+      tg.fillStyle(0xe8e0e8, 0.85).fillRoundedRect(th.tracheaX0 * TILE + 2, y * TILE + 4, 2 * TILE - 4, 8, 3);
+    }
+    tg.fillStyle(0xd08080, 0.9).fillRect(th.tracheaX0 * TILE, th.isthmusRow0 * TILE, 2 * TILE, 2 * TILE);
+    for (const x of [th.tracheaX0 * TILE - 2, (th.tracheaX1 + 1) * TILE + 2]) {
+      tg.lineStyle(3, 0xc8a020, 0.9).lineBetween(x, (th.bottom + 1) * TILE, x, th.top * TILE);
+      tg.lineStyle(1, 0xf0d060, 1).lineBetween(x, (th.bottom + 1) * TILE, x, th.top * TILE);
+    }
     const nv = NECK.duct.nerve;
     const ng = this.add.graphics().setDepth(1);
     ng.lineStyle(5, 0xc8a020, 0.9).lineBetween(nv.x0 * TILE, nv.y0 * TILE, (nv.x1 + 1) * TILE, (nv.y1 + 1) * TILE);
@@ -3766,6 +3798,12 @@ export class FieldScene extends Phaser.Scene {
     // 顎下腺・ワルトン管（v0.8.1：設計レビュー117）
     if (this.areaId === 'smg_room') {
       if (near(NECK.smg.back, 9)) return go(NECK.parotid.fromSmg, '耳下腺へ戻った');
+      // 深葉の東の扉：首の横へ（第8章クリアで開く。v0.8.2）
+      if (e.flags.ch8Clear && (near(NECK.smg.eastDoor, 10) || near({ tx: NECK.smg.eastDoor.tx, ty: NECK.smg.eastDoor.ty + 1 }, 10))) {
+        go(NECK.lat.arrive, e.flags.cystDefeated ? '側頸へ' : '東の扉をくぐって、首の横へ ── 第9章');
+        this.memoOnceThroat('latMemo', () => this.latMemo());
+        return;
+      }
       if (near(NECK.smg.ductDoor, 10) || near({ tx: NECK.smg.ductDoor.tx, ty: NECK.smg.ductDoor.ty + 1 }, 10)) {
         go(NECK.duct.arrive, e.flags.ch8Clear ? 'ワルトン管へ' : 'ワルトン管へ。上の方から、ごろりと重い音がする……');
         this.memoOnceThroat('ductMemo', () => this.ductMemo());
@@ -3775,6 +3813,30 @@ export class FieldScene extends Phaser.Scene {
     if (this.areaId === 'duct_room') {
       if (near(NECK.duct.back, 9)) return go(NECK.smg.fromDuct, '顎下腺の深葉へ戻った');
       if (e.flags.ch8Clear && near(NECK.duct.exit, 10)) return go(THROAT.arrive, '舌下小丘から口の中へ出た ── 口峡の広間へ');
+      return;
+    }
+    // 側頸・甲状腺（v0.8.2：設計レビュー120）
+    if (this.areaId === 'latneck_room') {
+      const la = NECK.lat;
+      if (near(la.back, 9)) return go(NECK.smg.fromLat, '顎下腺の深葉へ戻った');
+      if (e.flags.cystDefeated && (near(la.down, 10) || near({ tx: la.down.tx, ty: la.down.ty + 1 }, 10))) return go(NECK.thyroid.arrive, '甲状腺へ');
+      const c = la.chest;
+      if (!e.flags.latChest && near(c, 18)) {
+        e.flags.latChest = true;
+        this.latChestImg?.setTexture('nook_chest1');
+        const cx = c.tx * TILE + 8;
+        const cy = c.ty * TILE;
+        for (let k = 0; k < 6; k++) this.gainMaterial('m_drop', cx + (k - 2.5) * 9, cy + 14);
+        e.money += 3500;
+        this.popNumber(cx, cy - 6, '研究費+3500', '#ffd76a');
+        bus.emit('toast', { text: '後ろの三角の奥の箱を開けた！ しずく×6・研究費3500', kind: 'good' });
+        bus.emit('hud');
+        void this.save(false);
+      }
+      return;
+    }
+    if (this.areaId === 'thyroid_room') {
+      if (near(NECK.thyroid.back, 9)) return go(NECK.lat.fromThyroid, '側頸へ戻った');
     }
   }
 
@@ -3967,6 +4029,7 @@ export class FieldScene extends Phaser.Scene {
     const e = ear();
     if (e.flags.ch8Clear) return;
     e.flags.ch8Clear = true;
+    this.smgEastDoorImg?.setAlpha(0.55); // 深葉の東の扉が開く（v0.8.2）
     this.cameras.main.flash(600, 252, 244, 236);
     const titles = store.data!.series.titles;
     if (!titles.includes(CH8_CLEAR_REWARD.title)) titles.push(CH8_CLEAR_REWARD.title);
@@ -3975,7 +4038,7 @@ export class FieldScene extends Phaser.Scene {
     bus.emit('dialog', { speaker: 'ヒビキ', lines: ['唾石の核が砕けて、管の出口が通った。唾液の流れもおさまった。'] });
     bus.emit('dialog', {
       speaker: '教授（伝声管）',
-      lines: ['よくやった。耳下腺から顎下腺、管の出口まで、唾液腺をひと回りしたな。', '第8章はここまでだ。舌下小丘から口の中へ出られる。次は首の横 ── 準備ができたら知らせる。'],
+      lines: ['よくやった。耳下腺から顎下腺、管の出口まで、唾液腺をひと回りしたな。', '第8章はここまでだ。舌下小丘から口の中へ出られる。顎下腺の深葉の東の扉も開いた。その先は首の横だ。'],
     });
     bus.emit('dialog', {
       speaker: '医学メモ',
@@ -3990,6 +4053,16 @@ export class FieldScene extends Phaser.Scene {
         bus.emit('hud');
         void this.save(false);
       },
+    });
+  }
+
+  private latMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        '側頸嚢胞（鰓裂嚢胞）は、首の横の胸鎖乳突筋の前の縁にそって、やわらかいしこりとして現れることが多いとされます。',
+        '※部屋の形・筋の向き・筋を通れない壁として描くのは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Branchial Cleft Cyst」',
+      ],
     });
   }
 
@@ -4020,6 +4093,215 @@ export class FieldScene extends Phaser.Scene {
         '唾石症では、食事のたびに唾液腺が腫れて痛むのがよくある症状とされます。',
         '※「食事の合図」で唾液が押し寄せて主人公を押す仕掛けは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Sialolithiasis」',
       ],
+    });
+  }
+
+  // ---------------- 第9章 首：側頸嚢胞と甲状腺（v0.8.2：設計レビュー120） ----------------
+
+  private cystSprite(): Sprite | undefined {
+    return this.aliveEnemies().find((s) => !!(s.getData('st') as EnemyState).def.cyst);
+  }
+
+  private coldbugs(): Sprite[] {
+    return this.aliveEnemies().filter((s) => !!(s.getData('st') as EnemyState).def.coldbug);
+  }
+
+  private resetLatFx(): void {
+    this.latFx = { waveT: CYST.waveEvery, wave: -1, waveHit: false, bugT: CYST.bugEvery / 2, swell: 0, fedAt: this.time.now / 1000 };
+    this.latG?.clear();
+  }
+
+  /** かぜの粒：主人公を追わず、嚢胞へ向かって進む（嚢胞がいなければ止まる） */
+  private moveColdbug(s: Sprite, b: Body): void {
+    const c = this.cystSprite();
+    if (!c) {
+      b.setVelocity(0, 0);
+      return;
+    }
+    const v = pushToward(s.x, s.y, c.x, c.y, CYST.bugSpeed);
+    b.setVelocity(v.vx, v.vy);
+  }
+
+  /** 側頸：嚢胞を出す・かぜの粒・ふくらむ・しぼむ・ゆらぎの波 */
+  private updateLat(dt: number): void {
+    if (this.areaId !== 'latneck_room' || this.dead || !this.player.active) {
+      this.latG?.clear();
+      return;
+    }
+    const e = ear();
+    const p = this.player;
+    const la = NECK.lat;
+    const fx = this.latFx;
+    if (!this.latG) this.latG = this.add.graphics().setDepth(3);
+    const g = this.latG;
+    g.clear();
+    if (e.flags.cystDefeated) return;
+    let c = this.cystSprite();
+    if (!c) {
+      this.spawnGroup(CYST_GI, { kind: 'cyst', tx: la.cyst.tx, ty: la.cyst.ty, zone: -1 }, 1);
+      c = this.cystSprite();
+      this.resetLatFx();
+      if (!e.flags.cystSeen) {
+        e.flags.cystSeen = true;
+        this.time.delayedCall(300, () => bus.emit('toast', { text: '胸鎖乳突筋の前の縁に、やわらかい大きな嚢胞……！', kind: 'warn' }));
+      }
+    }
+    if (!c) return;
+    const now = this.time.now / 1000;
+    const cst = c.getData('st') as EnemyState;
+    // かぜの粒：部屋の上の端から出て、嚢胞へ向かう
+    fx.bugT -= dt;
+    if (fx.bugT <= 0) {
+      fx.bugT = CYST.bugEvery;
+      const room = CYST.bugMax - this.coldbugs().length;
+      for (let k = 0; k < Math.min(CYST.bugCount, room); k++) {
+        const at = la.bugFrom[k % la.bugFrom.length];
+        this.spawnGroup(this.nextColdGi++, { kind: 'coldbug', tx: at.tx, ty: at.ty, zone: -1 }, 1);
+      }
+      if (!e.flags.coldbugMemo) {
+        e.flags.coldbugMemo = true;
+        bus.emit('toast', { text: 'かぜの粒が嚢胞へ向かっていく！ 届くと嚢胞がふくらむ', kind: 'warn' });
+      }
+    }
+    // 届いたら消えて、嚢胞がふくらむ（体力が少し戻る）
+    for (const q of this.coldbugs()) {
+      if (Phaser.Math.Distance.Between(q.x, q.y, c.x, c.y) > CYST.bugReachR) continue;
+      q.destroy();
+      fx.swell = swellUp(fx.swell);
+      fx.fedAt = now;
+      cst.hp = Math.min(CYST.hp, cst.hp + swellHealAmount());
+      this.popNumber(c.x, c.y - 30, 'ぷくっ', '#e8c0f0');
+      this.puff(c.x, c.y - 10, 0xe8d8f4);
+    }
+    // しばらく届かなければ1段しぼむ
+    if (shouldShrink(fx.swell, fx.fedAt, now)) {
+      fx.swell -= 1;
+      fx.fedAt = now;
+      this.popNumber(c.x, c.y - 30, 'しゅん……', '#c0b0d8');
+    }
+    const base = CYST.scale[fx.swell];
+    c.setScale(base * (1 + 0.03 * Math.sin(now * 3)));
+    // ゆらぎの波
+    fx.waveT -= dt;
+    if (fx.waveT <= CYST.waveWindup && fx.waveT > 0) {
+      c.setTexture('cyst_f1');
+      const on = Math.floor(fx.waveT * 8) % 2 === 0;
+      g.lineStyle(2, 0xf0d8ff, on ? 0.8 : 0.3).strokeCircle(c.x, c.y, CYST.waveMaxR[fx.swell]);
+    }
+    if (fx.waveT <= 0) {
+      fx.waveT = CYST.waveEvery;
+      fx.wave = 0;
+      fx.waveHit = false;
+      c.setTexture('cyst');
+    }
+    if (fx.wave >= 0) {
+      fx.wave += dt;
+      const r = cystWaveRadius(fx.wave, fx.swell);
+      g.lineStyle(CYST.waveWidth, 0xe8d0f8, 0.55).strokeCircle(c.x, c.y, r);
+      if (!fx.waveHit && cystWaveHits(Phaser.Math.Distance.Between(p.x, p.y, c.x, c.y), r)) {
+        fx.waveHit = true;
+        this.hurtPlayer(contactDamage(CYST.waveAtk, derived().res));
+      }
+      if (fx.wave >= CYST.waveGrow) fx.wave = -1;
+    }
+    // ふくらみの段（画面の上の小さな印）
+    for (let k = 0; k < CYST.swellMax; k++) {
+      g.fillStyle(k < fx.swell ? 0xe8a0f0 : 0x605070, 0.9).fillCircle(c.x - 12 + k * 12, c.y - 34 * base, 3);
+    }
+  }
+
+  /** 側頸嚢胞を倒したとき：下の扉が開く */
+  private cystDown(): void {
+    const e = ear();
+    e.flags.cystDefeated = true;
+    for (const q of this.coldbugs()) q.destroy();
+    this.latG?.clear();
+    this.cameras.main.shake(300, 0.006);
+    this.cameras.main.flash(400, 240, 230, 250);
+    bus.emit('dialog', { speaker: 'ヒビキ', lines: ['嚢胞がしぼんで、下の扉の前が通れるようになった。'] });
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-BCC-01（等級A）
+        '側頸嚢胞（鰓裂嚢胞）は、生まれつきの良性の嚢胞で、首の生まれつきのしこりの約3分の1を占めます。多くは第2鰓裂に由来し、胸鎖乳突筋の前の縁にそって、押しても痛くない、やわらかいしこりとして現れます。上気道の感染のあとに、大きくなったり小さくなったりするしこりとして見つかることが多いとされます。',
+        '※かぜの粒が届くとふくらむ・ゆらぎの波は演出で、病気の実際の進み方や治療を表すものではありません。このゲームは医師の監修を受けていません。出典：StatPearls「Branchial Cleft Cyst」',
+      ],
+      onClose: () => {
+        bus.emit('toast', { text: '下の扉が開いた ── 甲状腺へ', kind: 'good' });
+        void this.save(false);
+      },
+    });
+  }
+
+  /** 甲状腺：副甲状腺を探す。4つそろうと第4部クリア */
+  private updateThyroid(): void {
+    if (this.areaId !== 'thyroid_room' || this.dead || !this.player.active) {
+      this.thyG?.clear();
+      return;
+    }
+    const e = ear();
+    const p = this.player;
+    const th = NECK.thyroid;
+    if (!this.thyG) this.thyG = this.add.graphics().setDepth(2);
+    const g = this.thyG;
+    g.clear();
+    const t = this.time.now / 1000;
+    for (const q of th.parathyroids) {
+      const f = `parathyroid${q.id}`;
+      const x = q.tx * TILE + 8;
+      const y = q.ty * TILE + 8;
+      if (e.flags[f]) {
+        g.fillStyle(0xc8a040, 0.5).fillCircle(x, y, 3);
+        continue;
+      }
+      g.fillStyle(0xf0c850, 0.9).fillCircle(x, y, 3.5 + 0.8 * Math.sin(t * 4 + q.tx));
+      g.lineStyle(1, 0xfff0b0, 0.6).strokeCircle(x, y, 7 + 2 * Math.sin(t * 3));
+      if (Phaser.Math.Distance.Between(p.x, p.y, x, y) < 14) {
+        e.flags[f] = true;
+        const n = th.parathyroids.filter((r) => e.flags[`parathyroid${r.id}`]).length;
+        this.popNumber(x, y - 12, `副甲状腺 ${n}/${PARATHYROID_COUNT}`, '#ffe080');
+        bus.emit('toast', { text: n < PARATHYROID_COUNT ? `副甲状腺を見つけた（${n}/${PARATHYROID_COUNT}）` : '副甲状腺を4つとも見つけた！', kind: 'good' });
+        if (n === 1) this.memoOnceThroat('thyroidMemo', () => this.thyroidMemo());
+        if (n >= PARATHYROID_COUNT) this.time.delayedCall(700, () => this.clearPart4());
+      }
+    }
+  }
+
+  private thyroidMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-THY-01・02（等級A）
+        '甲状腺は、ふつう左右対称の2つの葉が峡部でつながった形です。峡部は、気管の上の方の第2・第3軟骨輪の高さで気管の前を横切ります。',
+        '甲状腺は、副甲状腺・反回神経・血管と接しています。反回神経は気管と食道の間の溝をのぼって喉頭へ向かいます。上の副甲状腺は甲状腺の上の極の近く、下の副甲状腺は下の極にあります。',
+        '※部屋の形・副甲状腺を探す仕掛けは演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck, Thyroid」「Laryngeal Nerves」「Parathyroid, Ectopic Glands」',
+      ],
+    });
+  }
+
+  /** 第9章・第4部クリア：称号・ご褒美、教授の話 */
+  private clearPart4(): void {
+    const e = ear();
+    if (e.flags.part4Clear) return;
+    e.flags.part4Clear = true;
+    this.cameras.main.flash(600, 252, 244, 236);
+    const titles = store.data!.series.titles;
+    if (!titles.includes(PART4_CLEAR_REWARD.title)) titles.push(PART4_CLEAR_REWARD.title);
+    e.money += PART4_CLEAR_REWARD.money;
+    bus.emit('questExp', { amount: PART4_CLEAR_REWARD.exp });
+    bus.emit('dialog', { speaker: 'ヒビキ', lines: ['4つの小さな粒を、神経にふれずに見つけ出した。'] });
+    bus.emit('dialog', {
+      speaker: '教授（伝声管）',
+      lines: [
+        '見事だ。首の横から甲状腺のうしろまで、よく見て歩いた。',
+        '第4部はここまでだ。耳・鼻・のど・首 ── 耳鼻科の世界をひと回りしたな。',
+        '耳鼻科編の最後の試練は、まだ準備中だ。準備ができたら知らせる。',
+      ],
+      onClose: () => {
+        bus.emit('toast', { text: `第4部 頭頸部 クリア！ 称号「${PART4_CLEAR_REWARD.title}」・研究費${PART4_CLEAR_REWARD.money}`, kind: 'good' });
+        bus.emit('hud');
+        void this.save(false);
+      },
     });
   }
 
@@ -4864,9 +5146,13 @@ export class FieldScene extends Phaser.Scene {
       const y = sp.ty * TILE + 8 + o.dy;
       const s = this.enemies.create(x, y, bigPlug ? 'plug0' : def.kind) as Sprite;
       made.push(s);
-      if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core' && !def.abscess && !def.nodule && !def.sialolith) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
+      if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core' && !def.abscess && !def.nodule && !def.sialolith && !def.cyst) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
       const b = s.body as Body;
-      if (def.sialolith) {
+      if (def.cyst) {
+        // 側頸嚢胞（48×48。v0.8.2）：動かない。大きさはふくらみで変える
+        b.setSize(36, 30).setOffset(6, 12);
+        b.setImmovable(true);
+      } else if (def.sialolith) {
         // 唾石（48×48。v0.8.1）：動かない
         b.setSize(34, 28).setOffset(7, 12);
         b.setImmovable(true);
@@ -4940,6 +5226,7 @@ export class FieldScene extends Phaser.Scene {
         this.resetPolyp(s);
         continue;
       }
+      if (def.cyst) continue; // 側頸嚢胞は、ふくらみに合わせて自分で大きさを変える（v0.8.2）
       // ぷるぷる動く（洞窟の主はゆっくり、小さく）
       this.tweens.add({
         targets: s,
@@ -5015,7 +5302,12 @@ export class FieldScene extends Phaser.Scene {
         continue;
       }
       // 真菌の塊の本体・刺さった骨は動かない（v0.6.3・v0.7.0。かけらはふつうの敵と同じに動く）
-      if (st.def.fungus === 'core' || st.def.fishbone || st.def.abscess || st.def.nodule || st.def.sialolith) {
+      // かぜの粒は嚢胞へ向かう（v0.8.2）
+      if (st.def.coldbug) {
+        this.moveColdbug(s, b);
+        continue;
+      }
+      if (st.def.fungus === 'core' || st.def.fishbone || st.def.abscess || st.def.nodule || st.def.sialolith || st.def.cyst) {
         b.setVelocity(0, 0);
         continue;
       }
@@ -5363,6 +5655,7 @@ export class FieldScene extends Phaser.Scene {
     if (st.def.abscess) this.defeatAbscess(); // 第6章クリア（v0.7.1）
     if (st.def.nodule) this.noduleDown(st.group); // 声帯のこぶ（v0.7.3）
     if (st.def.sialolith) this.stoneDown(); // 唾石・第8章クリア（v0.8.1）
+    if (st.def.cyst) this.cystDown(); // 側頸嚢胞（v0.8.2）
     if (st.def.kind === 'pebble') this.memoOnceThroat('pebbleMemo', () => this.pebbleMemo()); // 小さな唾石（v0.8.0）
     if (st.def.kind === 'rhino' && !ear().flags.rhinoMemo) {
       ear().flags.rhinoMemo = true;
@@ -5490,6 +5783,7 @@ export class FieldScene extends Phaser.Scene {
     this.noduleFx = { beamT: NODULES.beamEvery, flash: 0, deadAt: { L: -1, R: -1 }, pelletT: NODULES.pelletEvery, pellets: [] }; // 声帯の間（v0.7.3）
     this.noduleG?.clear();
     this.resetDuctFx(); // ワルトン管（v0.8.1）
+    this.resetLatFx(); // 側頸（v0.8.2）
     this.pushVX = 0;
     this.pushVY = 0;
     e.sp = derived().maxSp;
@@ -6233,6 +6527,10 @@ export class FieldScene extends Phaser.Scene {
                   ? e.flags.ch6Clear
                     ? '扁桃の裏への扉：もう熱気はしない'
                     : '扁桃の裏への扉：奥から嫌な熱気がする'
+                  : sg.id === 'smg_east' && e.flags.ch8Clear
+                    ? '東の扉：首の横（側頸）へ（開いている）'
+                  : sg.id === 'lat_down' && e.flags.cystDefeated
+                    ? '下の扉：甲状腺へ（開いている）'
                   : sg.id === 'duct_top' && e.flags.ch8Clear
                     ? '舌下小丘：管の出口。口の中へ出られる（口峡の広間へ）'
                   : sg.id === 'or_hypo' && e.flags.part3Clear
