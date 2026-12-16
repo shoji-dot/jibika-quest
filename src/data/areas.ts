@@ -18,7 +18,7 @@ export interface Area {
   y1: number;
 }
 
-/** 上から順に、行0〜719をすきまなく区切る */
+/** 上から順に、行0〜739をすきまなく区切る */
 export const AREAS: Area[] = [
   { id: 'gate', name: '鼓膜の間', en: 'Tympanic membrane', y0: 0, y1: 9 },
   { id: 'canal3', name: '外耳道3（骨部の奥）', en: 'Bony part (deep)', y0: 10, y1: 49 },
@@ -71,6 +71,7 @@ export const AREAS: Area[] = [
   // 第7章 下咽頭・喉頭（v0.7.2：設計レビュー107）
   { id: 'hypo_hall', name: '下咽頭の広間', en: 'Hypopharynx', y0: 680, y1: 699 },
   { id: 'larynx_vest', name: '喉頭の前庭', en: 'Laryngeal vestibule', y0: 700, y1: 719 },
+  { id: 'folds_room', name: '声帯の間', en: 'Vocal folds', y0: 720, y1: 739 }, // v0.7.3
 ];
 
 /** 行が属するエリア（範囲外は端のエリア） */

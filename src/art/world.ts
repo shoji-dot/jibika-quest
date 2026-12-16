@@ -100,6 +100,8 @@ export class WorldPainter {
           this.paintNasopharynx(tx, ty, tile, [206, 158, 146], [132, 104, 92]); // 副鼻腔（v0.6.2）：薄い粘膜と骨の壁の色（演出）
         } else if (reg === 'hypo' && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile, [212, 132, 134], [138, 66, 78]); // 下咽頭（v0.7.2）：赤い粘膜（演出）
+        } else if (reg === 'folds' && tile !== T.VOID) {
+          this.paintNasopharynx(tx, ty, tile, [232, 178, 170], [156, 100, 100]); // 声帯の間（v0.7.3）：明るめの粘膜（演出）
         } else if (reg === 'larynx' && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile, [226, 168, 160], [150, 94, 96]); // 喉頭（v0.7.2）：明るめの粘膜（演出）
         } else if (reg === 'tonsil_back' && tile !== T.VOID) {

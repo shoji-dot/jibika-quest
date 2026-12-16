@@ -10,7 +10,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 720; // v0.7.2：その下（行680〜719）に下咽頭・喉頭（設計レビュー107）。v0.7.1：その下（行660〜679）に扁桃の裏（設計レビュー105）。v0.7.0：その下（行600〜659）に中咽頭（設計レビュー103）。v0.6.3：その下（行576〜599）に上顎洞（設計レビュー100）。v0.6.2：その下（行520〜575）に副鼻腔（設計レビュー98）。v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
+export const MAP_H = 740; // v0.7.3：その下（行720〜739）に声帯の間（設計レビュー109）。v0.7.2：その下（行680〜719）に下咽頭・喉頭（設計レビュー107）。v0.7.1：その下（行660〜679）に扁桃の裏（設計レビュー105）。v0.7.0：その下（行600〜659）に中咽頭（設計レビュー103）。v0.6.3：その下（行576〜599）に上顎洞（設計レビュー100）。v0.6.2：その下（行520〜575）に副鼻腔（設計レビュー98）。v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -83,6 +83,8 @@ export const REGIONS: Region[] = [
   // v0.7.2：第7章 下咽頭・喉頭（設計レビュー107）。口峡の広間の下の扉から。床は流れない（飲みこみの波のときだけ押す）
   { id: 'hypo', name: '下咽頭', en: 'Hypopharynx', y0: 680, y1: 699, canal: false },
   { id: 'larynx', name: '喉頭', en: 'Larynx', y0: 700, y1: 719, canal: false },
+  // v0.7.3：声帯の間（行720〜739）。声門の下の扉から入る部屋。ボス「向かい合う二つのこぶ」（設計レビュー109）
+  { id: 'folds', name: '声帯', en: 'Vocal folds', y0: 720, y1: 739, canal: false },
 ];
 
 /** 鼓室の広間（v0.4.0）の形（タイル） */
@@ -451,6 +453,24 @@ export const LARYNX = {
   },
 } as const;
 
+/**
+ * 声帯の間（v0.7.3：設計レビュー109）。声門の下の小部屋の下の扉から入る。左右の白い帯（声帯）の中ほどに、
+ * ボス「向かい合う二つのこぶ」（声帯結節：MED-LAR-03）が向かい合う。部屋の形・帯の向きは演出。
+ */
+export const FOLDS = {
+  top: 720,
+  door: { tx: 10, ty: 719 }, // 声門の下の小部屋の下の端の扉
+  subReturn: { tx: 10, ty: 717 }, // 声門の下へ戻ったときに立つ場所
+  back: { tx: 10, ty: 721 }, // 部屋の上の真ん中：声門の下へ戻る
+  arrive: { tx: 10, ty: 723 },
+  roomTop: 722,
+  roomBottom: 737,
+  x0: 2,
+  x1: 17,
+  left: { tx: 4, ty: 729 }, // 左のこぶ
+  right: { tx: 15, ty: 729 }, // 右のこぶ
+} as const;
+
 /** 削る処置が使えない場所か（蝶形骨洞の壁のふくらみの近く：MED-SIN-07 の演出） */
 export function inNoCarveZone(x: number, y: number): string | null {
   for (const z of SINUS.noCarve) if (Math.hypot(x - z.x, y - z.y) <= z.r) return z.id;
@@ -536,6 +556,9 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   { id: 'lv_back', tx: 12, ty: 701, text: 'この先、下咽頭の広間へ戻る' },
   { id: 'lv_glottis', tx: 13, ty: 714, text: '声門の扉：声帯が開いている間だけ通れる' },
   { id: 'lv_trachea', tx: 7, ty: 717, text: 'この先は気管 ── 呼吸器の領域' },
+  { id: 'lv_folds', tx: 8, ty: 718, text: '下の扉：声帯の間へ。向かい合う声がする……' },
+  // 声帯の間（v0.7.3）
+  { id: 'fd_back', tx: 12, ty: 722, text: 'この先、声門の下へ戻る' },
   { id: 'nose_red_L', tx: 8, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_red_R', tx: 11, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_nostril_L', tx: 6, ty: 442, text: '鼻の穴。外の光が見える' },
@@ -925,6 +948,10 @@ export function buildMap(seed = 20261123): MapData {
     np(v.glottisX0, v.glottisX1, v.glottisRow, v.glottisRow);
     np(v.subX0, v.subX1, v.subTop, v.subBottom);
   }
+  // 声帯の間（v0.7.3：設計レビュー109）
+  floor(FOLDS.door.tx, FOLDS.door.ty, T.SKIN_FLOOR);
+  floor(FOLDS.back.tx, FOLDS.back.ty, T.SKIN_FLOOR);
+  np(FOLDS.x0, FOLDS.x1, FOLDS.roomTop, FOLDS.roomBottom);
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -941,7 +968,7 @@ export function buildMap(seed = 20261123): MapData {
       }
       if (near) {
         const r = regionAtRow(y).id;
-        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' || r === 'omc' || r === 'sinus' || r === 'frontal' || r === 'sphenoid' || r === 'maxillary' || r === 'oro' || r === 'tonsil_l' || r === 'tonsil_r' || r === 'tonsil_back' || r === 'hypo' || r === 'larynx' ? T.SKIN_WALL : T.BONE_WALL]);
+        walls.push([x, y, r === 'cart' || r === 'village' || r === 'tragus' || (r === 'tube' && y >= TUBE.cartTop) || r === 'nasopharynx' || r === 'nose' || r === 'omc' || r === 'sinus' || r === 'frontal' || r === 'sphenoid' || r === 'maxillary' || r === 'oro' || r === 'tonsil_l' || r === 'tonsil_r' || r === 'tonsil_back' || r === 'hypo' || r === 'larynx' || r === 'folds' ? T.SKIN_WALL : T.BONE_WALL]);
       }
     }
   }

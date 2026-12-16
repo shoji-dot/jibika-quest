@@ -1,7 +1,9 @@
-// 第7章 下咽頭・喉頭（v0.7.2：設計レビュー107）
+// 第7章 下咽頭・喉頭（v0.7.2：設計レビュー107）・声帯の間（v0.7.3：設計レビュー109）
 import { describe, expect, it } from 'vitest';
 import { areaAtRow } from '../src/data/areas';
-import { buildMap, LARYNX, regionAtRow, THROAT, WALKABLE } from '../src/data/map';
+import { buildMap, FOLDS, LARYNX, regionAtRow, THROAT, WALKABLE } from '../src/data/map';
+import { ENEMIES } from '../src/data/gameData';
+import { inPellet, NODULES, onVoiceLine, PART3_CLEAR_REWARD, reviveHp, shouldRevive } from '../src/systems/nodules';
 import { darknessAtRow } from '../src/systems/lighting';
 import { GLOTTIS, glottisPhase, pushToward, SWALLOW, swallowPhase } from '../src/systems/larynx';
 
@@ -101,5 +103,60 @@ describe('飲みこみの波・声門の扉', () => {
     expect(a.vx).toBeCloseTo(42);
     expect(a.vy).toBeCloseTo(56);
     expect(pushToward(5, 5, 5, 5, 70)).toEqual({ vx: 0, vy: 0 });
+  });
+});
+
+describe('声帯の間', () => {
+  it('行720〜739は声帯。声門の下の扉から入り、部屋の中のどこへも行ける。声門の下とは歩いてつながらない', () => {
+    expect(regionAtRow(730).id).toBe('folds');
+    expect(areaAtRow(730).id).toBe('folds_room');
+    expect(darknessAtRow(730)).toBe(0.4);
+    // 扉は声門の下の床から行ける。戻る場所は扉から離れている
+    const sub = reach(v.chest.tx, v.chest.ty);
+    expect(has(sub, FOLDS.door)).toBe(true);
+    expect(has(sub, FOLDS.subReturn)).toBe(true);
+    expect(Math.abs(FOLDS.subReturn.ty - FOLDS.door.ty) * 16).toBeGreaterThan(9);
+    const r = reach(FOLDS.arrive.tx, FOLDS.arrive.ty);
+    expect(has(r, FOLDS.back)).toBe(true);
+    expect(has(r, FOLDS.left)).toBe(true);
+    expect(has(r, FOLDS.right)).toBe(true);
+    expect(has(r, FOLDS.door)).toBe(false);
+    expect(Math.abs(FOLDS.arrive.ty - FOLDS.back.ty) * 16).toBeGreaterThan(9);
+    // こぶは向かい合う（同じ行の左右）
+    expect(FOLDS.left.ty).toBe(FOLDS.right.ty);
+    // 声の線をよけられる床が、線の上にも下にもある
+    const lineY = FOLDS.left.ty * 16 + 8;
+    const ys = [...r].map((k) => Number(k.split(',')[1]) * 16 + 8);
+    expect(ys.some((y) => y < lineY - NODULES.beamHalf - 8)).toBe(true);
+    expect(ys.some((y) => y > lineY + NODULES.beamHalf + 8)).toBe(true);
+  });
+
+  it('声の線：上下34px以内で当たる（刃が届く所に立っていても当たる）', () => {
+    expect(onVoiceLine(100, 100)).toBe(true);
+    expect(onVoiceLine(134, 100)).toBe(true);
+    expect(onVoiceLine(135, 100)).toBe(false);
+    expect(onVoiceLine(65, 100)).toBe(false);
+  });
+
+  it('声のつぶて：輪の半径20pxの中で当たる', () => {
+    expect(inPellet(0, 0, 20, 0)).toBe(true);
+    expect(inPellet(0, 0, 21, 0)).toBe(false);
+    expect(NODULES.pelletWindup).toBeLessThan(NODULES.pelletEvery);
+  });
+
+  it('向かい合う：片方を倒して8秒たっても、もう片方が残っていれば、体力半分で戻る', () => {
+    expect(shouldRevive(10, 17.9, true)).toBe(false);
+    expect(shouldRevive(10, 18, true)).toBe(true);
+    expect(shouldRevive(10, 30, false)).toBe(false);
+    expect(reviveHp()).toBe(NODULES.hp / 2);
+  });
+
+  it('敵の決まり・ご褒美', () => {
+    expect(ENEMIES.nodule.nodule).toBe(true);
+    expect(ENEMIES.nodule.speed).toBe(0);
+    expect(ENEMIES.nodule.medicalIds).toEqual(['MED-LAR-03']);
+    expect(ENEMIES.nodule.weak).toEqual({ blade: 1, suction: 1 });
+    expect(m.spawns.some((s) => s.kind === 'nodule')).toBe(false);
+    expect(PART3_CLEAR_REWARD.title).toBe('咽喉の達人');
   });
 });

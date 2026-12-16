@@ -8,7 +8,7 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { DEEP, GATE_RETURN, HILL, inNoCarveZone, LARYNX, MAXILLA, NOSE, NP, OMC, SINUS, THROAT, TONSIL_BACK, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { DEEP, FOLDS, GATE_RETURN, HILL, inNoCarveZone, LARYNX, MAXILLA, NOSE, NP, OMC, SINUS, THROAT, TONSIL_BACK, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { doorOpenSec, shouldYawn, TUBE_DOOR } from '../systems/eustachian';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
@@ -22,6 +22,7 @@ import { registerThroatArt } from '../art/throatArt';
 import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from '../systems/polyp';
 import { ABSCESS, abscessWaveHits, canSummonChain, CH6_CLEAR_REWARD, inHotFloor, isHot, waveRadius } from '../systems/abscess';
 import { glottisPhase, pushToward, SWALLOW, swallowPhase } from '../systems/larynx';
+import { inPellet, NODULES, onVoiceLine, PART3_CLEAR_REWARD, reviveHp, shouldRevive } from '../systems/nodules';
 import { coreDamage, FUNGUS, inLiquid, PART2_CLEAR_REWARD, regenCore, shouldSplit, sporeInterval, sporesToRelease, tideAt } from '../systems/fungus';
 import { ALLERGEN_KINDS, isSwollen, NOSE_FX, noseSideAt, noseTierAt, stepSwell } from '../systems/nose';
 import { ADENOID, adenoidBodyDamage, adenoidScale, blockAfterLobeBreak, blockAfterLobeHit, canSummonNp, CH3_CLEAR_REWARD, clogLevel, clogSpeedMul, stepBlock } from '../systems/adenoid';
@@ -108,7 +109,7 @@ function newDragonAi(): DragonAi {
 
 /** 大きな敵（ボス・洞窟の主・幻の主・真珠竜）：押し戻されない・引き寄せられない・仲間にならない */
 function isBigDef(d: EnemyDef | undefined): boolean {
-  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
+  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
 }
 
 /** 出している仲間（設計レビュー41） */
@@ -194,6 +195,8 @@ const THROAT_GI0 = 50000; // 中咽頭：陰窩の穴から出た白い粒・分
 const FISHBONE_GI = 60000; // 中咽頭の中ボス「刺さった骨」（右の森に入ったときに出す。v0.7.0）
 const ABSCESS_GI = 61000; // 扁桃の裏のボス「膿の袋」（部屋に入ったときに出す。v0.7.1）
 const ABSCESS_SUMMON_GI0 = 61100; // 膿の袋が呼んだ鎖の球菌（61100〜61999。再出現しない）
+const NODULE_GI_L = 62000; // 声帯のボス：左のこぶ（部屋に入ったときに出す。v0.7.3）
+const NODULE_GI_R = 62001; // 声帯のボス：右のこぶ
 const NOSE_GI0 = 20000; // 鼻腔：ダニのかけらが分かれた小さい方（再出現しない。v0.6.0）
 const NP_SUMMON_KINDS: EnemyKind[] = ['np_pneumo', 'np_hflu', 'np_morax', 'np_staph'];
 /** 伝音の架け橋の台（v0.4.6）：橋のたもと（鼓索神経の上の行）の右 */
@@ -350,6 +353,9 @@ export class FieldScene extends Phaser.Scene {
   private glottisZone: Phaser.GameObjects.Zone | null = null;
   private larynxG: Phaser.GameObjects.Graphics | null = null;
   private larynxChestImgs: Phaser.GameObjects.Image[] = [];
+  // 声帯の間（v0.7.3）：声の線・向かい合う（片方を倒した時刻）
+  private noduleFx = { beamT: NODULES.beamEvery as number, flash: 0, deadAt: { L: -1, R: -1 } as Record<'L' | 'R', number>, pelletT: NODULES.pelletEvery as number, pellets: [] as { x: number; y: number; t: number }[] };
+  private noduleG: Phaser.GameObjects.Graphics | null = null;
   private abscessG: Phaser.GameObjects.Graphics | null = null;
   private maxLiquid: Phaser.GameObjects.Graphics | null = null;
   private inputLen = 0;
@@ -568,7 +574,7 @@ export class FieldScene extends Phaser.Scene {
       (_p, en) => this.onTouchEnemy(en as Sprite),
       (_p, en) => {
         const d = ((en as Sprite).getData('st') as EnemyState | undefined)?.def;
-        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
+        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
       },
     );
 
@@ -740,6 +746,7 @@ export class FieldScene extends Phaser.Scene {
     this.updateThroat(dt); // 中咽頭：陰窩の穴・刺さった骨（v0.7.0）
     this.updateAbscess(dt); // 扁桃の裏：膿の袋（v0.7.1）
     this.updateLarynx(dt); // 下咽頭・喉頭：飲みこみの波・声門の扉（v0.7.2）
+    this.updateFolds(dt); // 声帯の間：向かい合う二つのこぶ（v0.7.3）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -3651,6 +3658,165 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
+  // ---------------- 声帯の間とボス「向かい合う二つのこぶ」（v0.7.3：設計レビュー109） ----------------
+
+  private noduleSprites(): Sprite[] {
+    return this.aliveEnemies().filter((s) => !!(s.getData('st') as EnemyState).def.nodule);
+  }
+
+  private spawnNodule(side: 'L' | 'R', hp?: number): void {
+    const t = side === 'L' ? FOLDS.left : FOLDS.right;
+    const gi = side === 'L' ? NODULE_GI_L : NODULE_GI_R;
+    this.spawnGroup(gi, { kind: 'nodule', tx: t.tx, ty: t.ty, zone: -1 }, 1);
+    const q = this.aliveEnemies().find((x) => (x.getData('st') as EnemyState).group === gi);
+    if (q) {
+      if (side === 'R') q.setFlipX(true);
+      if (hp !== undefined) (q.getData('st') as EnemyState).hp = hp;
+    }
+  }
+
+  /** 声帯の間：こぶを出す・声の線・片方を倒したあとの戻り・帯の絵・戻る扉 */
+  private updateFolds(dt: number): void {
+    if (this.areaId !== 'folds_room' || this.dead) {
+      this.noduleG?.clear();
+      return;
+    }
+    const e = ear();
+    const p = this.player;
+    const fx = this.noduleFx;
+    if (!this.noduleG) this.noduleG = this.add.graphics().setDepth(3);
+    const g = this.noduleG;
+    g.clear();
+    // 左右の白い帯（声帯。演出：開け閉めはしない）
+    const bandY0 = FOLDS.roomTop * TILE;
+    const bandY1 = (FOLDS.roomBottom + 1) * TILE;
+    for (const t of [FOLDS.left, FOLDS.right]) {
+      const x = t.tx * TILE + 8;
+      g.fillStyle(0xf2e4de, 0.55).fillRoundedRect(x - 6, bandY0 + 6, 12, bandY1 - bandY0 - 12, 5);
+    }
+    if (Phaser.Math.Distance.Between(p.x, p.y, FOLDS.back.tx * TILE + 8, FOLDS.back.ty * TILE + 8) < 9) {
+      this.teleport(FOLDS.subReturn.tx, FOLDS.subReturn.ty);
+      this.cameras.main.flash(200, 250, 220, 220);
+      bus.emit('toast', { text: '声門の下へ戻った', kind: 'info' });
+      return;
+    }
+    // 両方を倒したら、もう出さない（第3部クリアの話が出るまでの間に、また出ていた：レポート110）
+    if (e.flags.part3Clear || e.flags.nodulesDefeated) return;
+    // 部屋に入ったときに出す（地図の配置には入れない）
+    if (!this.noduleSprites().length && fx.deadAt.L < 0 && fx.deadAt.R < 0) {
+      this.noduleFx = { beamT: NODULES.beamEvery, flash: 0, deadAt: { L: -1, R: -1 }, pelletT: NODULES.pelletEvery, pellets: [] };
+      this.spawnNodule('L');
+      this.spawnNodule('R');
+      if (!e.flags.noduleSeen) {
+        e.flags.noduleSeen = true;
+        this.time.delayedCall(300, () => bus.emit('toast', { text: '声帯の中ほどに、向かい合う二つのこぶ……！', kind: 'warn' }));
+      }
+    }
+    const nods = this.noduleSprites();
+    const now = this.time.now / 1000;
+    // 片方を倒してから8秒のうちに、もう片方を倒さないと戻る
+    for (const side of ['L', 'R'] as const) {
+      const d = fx.deadAt[side];
+      if (d < 0) continue;
+      const left = NODULES.reviveSec - (now - d);
+      const t = side === 'L' ? FOLDS.left : FOLDS.right;
+      if (left > 0) {
+        g.lineStyle(2, 0xffe060, 0.8).strokeCircle(t.tx * TILE + 8, t.ty * TILE + 8, 10 + left * 2);
+      }
+      if (shouldRevive(d, now, nods.length > 0)) {
+        fx.deadAt[side] = -1;
+        this.spawnNodule(side, reviveHp());
+        this.cameras.main.flash(260, 255, 240, 200);
+        this.popNumber(t.tx * TILE + 8, t.ty * TILE - 10, '戻った！', '#ffe060');
+        bus.emit('toast', { text: 'こぶが戻ってきた！ 2つを8秒のうちに倒そう', kind: 'warn' });
+      }
+    }
+    // 声の線：2つのこぶのあいだに横一直線（片方しかいなくても、こぶの高さで部屋の端から端まで）
+    if (!nods.length) return;
+    const lineY = FOLDS.left.ty * TILE + 8;
+    fx.beamT -= dt;
+    if (fx.beamT <= NODULES.beamWindup && fx.beamT > 0) {
+      const on = Math.floor(fx.beamT * 8) % 2 === 0;
+      g.lineStyle(2, 0xfff0a0, on ? 0.9 : 0.35).lineBetween(FOLDS.x0 * TILE, lineY, (FOLDS.x1 + 1) * TILE, lineY);
+      for (const q of nods) q.setTexture('nodule_f1');
+    }
+    if (fx.beamT <= 0) {
+      fx.beamT = NODULES.beamEvery;
+      fx.flash = 0.3;
+      for (const q of nods) q.setTexture('nodule');
+      this.cameras.main.shake(120, 0.004);
+      if (onVoiceLine(p.y, lineY)) this.hurtPlayer(contactDamage(NODULES.beamAtk, derived().res));
+    }
+    // 声のつぶて：主人公の足元に前触れの輪 → 0.8秒後に当たる（作りながら足した：レポート110）
+    fx.pelletT -= dt;
+    if (fx.pelletT <= 0) {
+      fx.pelletT = NODULES.pelletEvery;
+      fx.pellets.push({ x: p.x, y: p.y + 4, t: NODULES.pelletWindup });
+    }
+    for (const q of fx.pellets) {
+      q.t -= dt;
+      const k = 1 - Math.max(0, q.t) / NODULES.pelletWindup;
+      g.lineStyle(2, 0xff8060, 0.4 + 0.5 * k).strokeCircle(q.x, q.y, NODULES.pelletR);
+      g.fillStyle(0xff8060, 0.1 + 0.2 * k).fillCircle(q.x, q.y, NODULES.pelletR * k);
+      if (q.t <= 0) {
+        this.puff(q.x, q.y, 0xfff0d0);
+        if (inPellet(p.x, p.y + 4, q.x, q.y)) this.hurtPlayer(contactDamage(NODULES.pelletAtk, derived().res));
+      }
+    }
+    fx.pellets = fx.pellets.filter((q) => q.t > 0);
+    if (fx.flash > 0) {
+      fx.flash -= dt;
+      g.fillStyle(0xfff4c0, 0.55).fillRect(FOLDS.x0 * TILE, lineY - NODULES.beamHalf, (FOLDS.x1 - FOLDS.x0 + 1) * TILE, NODULES.beamHalf * 2);
+    }
+  }
+
+  /** こぶを1つ倒したとき：もう片方が残っていれば8秒の数えはじめ。両方そろって倒れたら第3部クリア */
+  private noduleDown(group: number): void {
+    const side: 'L' | 'R' = group === NODULE_GI_L ? 'L' : 'R';
+    const fx = this.noduleFx;
+    const others = this.noduleSprites().filter((q) => (q.getData('st') as EnemyState).group !== group);
+    if (others.length) {
+      fx.deadAt[side] = this.time.now / 1000;
+      bus.emit('toast', { text: '片方のこぶがしぼんだ！ 8秒のうちに、もう片方も', kind: 'warn' });
+      return;
+    }
+    fx.deadAt = { L: -1, R: -1 };
+    this.noduleG?.clear();
+    ear().flags.nodulesDefeated = true;
+    this.cameras.main.shake(300, 0.006);
+    this.time.delayedCall(900, () => this.clearPart3());
+  }
+
+  /** 第3部クリア：称号・ご褒美、教授の話、医学メモ（台帳のまま。治療は書かない） */
+  private clearPart3(): void {
+    const e = ear();
+    if (e.flags.part3Clear) return;
+    e.flags.part3Clear = true;
+    this.cameras.main.flash(600, 252, 244, 236);
+    const titles = store.data!.series.titles;
+    if (!titles.includes(PART3_CLEAR_REWARD.title)) titles.push(PART3_CLEAR_REWARD.title);
+    e.money += PART3_CLEAR_REWARD.money;
+    bus.emit('questExp', { amount: PART3_CLEAR_REWARD.exp });
+    bus.emit('dialog', { speaker: 'ヒビキ', lines: ['二つのこぶがしぼんで、声帯の間が静かになった。'] });
+    bus.emit('dialog', {
+      speaker: '教授（伝声管）',
+      lines: ['見事だ。のどの入口から声帯まで、よく歩き通した。', '第3部はここまでだ。この先は首 ── 頭頸部だ。準備ができたら知らせる。'],
+    });
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-LAR-03（等級A）
+        '声帯結節（vocal fold nodules）は、声の使いすぎや無理な使い方でできる、よくある声帯の病変です。両側の声帯の中ほどに、向かい合って小さなこぶができ、声がかすれます。',
+        '※声の線・片方を倒しても戻る仕掛けは演出で、病気の実際の進み方や治療を表すものではありません。このゲームは医師の監修を受けていません。出典：StatPearls「Dysphonia」、InformedHealth.org「Vocal nodules」',
+      ],
+      onClose: () => {
+        bus.emit('toast', { text: `第3部 咽喉 クリア！ 称号「${PART3_CLEAR_REWARD.title}」・研究費${PART3_CLEAR_REWARD.money}`, kind: 'good' });
+        bus.emit('hud');
+        void this.save(false);
+      },
+    });
+  }
+
   // ---------------- 第7章 下咽頭・喉頭（v0.7.2：設計レビュー107） ----------------
 
   /** 喉頭蓋の扉・声門の扉（見えない壁）・食道の口・箱の見た目 */
@@ -3830,6 +3996,10 @@ export class FieldScene extends Phaser.Scene {
       bus.emit('toast', { text: '声門の下の箱を開けた！ しずく×5・研究費2500', kind: 'good' });
       bus.emit('hud');
       void this.save(false);
+    }
+    if (near(FOLDS.door, 9)) {
+      go(FOLDS.arrive, e.flags.part3Clear ? '声帯の間へ' : '声帯の間へ。左右から、向かい合う声が響く……');
+      return;
     }
     if (near(v.back, 9)) return go(h.fromVest, '下咽頭の広間へ戻った');
   }
@@ -4323,9 +4493,13 @@ export class FieldScene extends Phaser.Scene {
       const x = sp.tx * TILE + 8 + o.dx;
       const y = sp.ty * TILE + 8 + o.dy;
       const s = this.enemies.create(x, y, bigPlug ? 'plug0' : def.kind) as Sprite;
-      if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core' && !def.abscess) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
+      if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core' && !def.abscess && !def.nodule) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
       const b = s.body as Body;
-      if (def.abscess) {
+      if (def.nodule) {
+        // こぶ（48×48。v0.7.3）：動かない
+        b.setSize(28, 24).setOffset(10, 14);
+        b.setImmovable(true);
+      } else if (def.abscess) {
         // 膿の袋（64×64。v0.7.1）：袋の下の方に当たり判定。動かない
         b.setSize(44, 34).setOffset(10, 22);
         b.setImmovable(true);
@@ -4450,7 +4624,7 @@ export class FieldScene extends Phaser.Scene {
         continue;
       }
       // 真菌の塊の本体・刺さった骨は動かない（v0.6.3・v0.7.0。かけらはふつうの敵と同じに動く）
-      if (st.def.fungus === 'core' || st.def.fishbone || st.def.abscess) {
+      if (st.def.fungus === 'core' || st.def.fishbone || st.def.abscess || st.def.nodule) {
         b.setVelocity(0, 0);
         continue;
       }
@@ -4796,6 +4970,7 @@ export class FieldScene extends Phaser.Scene {
     if (st.def.kind === 'chain' || st.def.kind === 'chain_s') this.memoOnceThroat('chainMemo', () => this.chainMemo());
     if (st.def.fishbone) this.defeatBone(); // 刺さった骨（v0.7.0）
     if (st.def.abscess) this.defeatAbscess(); // 第6章クリア（v0.7.1）
+    if (st.def.nodule) this.noduleDown(st.group); // 声帯のこぶ（v0.7.3）
     if (st.def.kind === 'rhino' && !ear().flags.rhinoMemo) {
       ear().flags.rhinoMemo = true;
       this.time.delayedCall(400, () => this.rhinoMemo());
@@ -4919,6 +5094,8 @@ export class FieldScene extends Phaser.Scene {
     this.resetThroatFx(); // 中咽頭：陰窩の穴の待ち時間・骨の揺れ（v0.7.0）
     this.resetAbscessFx(); // 扁桃の裏：膿の袋は次に入ったとき最初から（v0.7.1）
     this.larynxFx = { swallowT: 0, glottisT: 0, lastSwallow: 'idle', lastGlottis: 'open' }; // 下咽頭・喉頭（v0.7.2）
+    this.noduleFx = { beamT: NODULES.beamEvery, flash: 0, deadAt: { L: -1, R: -1 }, pelletT: NODULES.pelletEvery, pellets: [] }; // 声帯の間（v0.7.3）
+    this.noduleG?.clear();
     this.pushVX = 0;
     this.pushVY = 0;
     e.sp = derived().maxSp;
@@ -5196,6 +5373,14 @@ export class FieldScene extends Phaser.Scene {
       if (db) {
         const dst = db.getData('st') as EnemyState;
         bus.emit('boss', { show: true, name: dst.def.name, hp: dst.hp, max: dst.def.hp, noGauge: true });
+        return;
+      }
+      // 声帯の間にいる間は、2つのこぶの体力の合計を出す（v0.7.3）
+      const nods = this.areaId === 'folds_room' ? this.noduleSprites() : [];
+      if (nods.length) {
+        const hp = nods.reduce((a, q) => a + (q.getData('st') as EnemyState).hp, 0);
+        const dead = this.noduleFx.deadAt.L >= 0 || this.noduleFx.deadAt.R >= 0;
+        bus.emit('boss', { show: true, name: dead ? `${NODULES.name}（片方が戻る前に！）` : NODULES.name, hp, max: NODULES.hp * 2, noGauge: true });
         return;
       }
       // 扁桃の裏にいる間は、膿の袋の体力を出す（v0.7.1）
@@ -5654,9 +5839,11 @@ export class FieldScene extends Phaser.Scene {
                   ? e.flags.ch6Clear
                     ? '扁桃の裏への扉：もう熱気はしない'
                     : '扁桃の裏への扉：奥から嫌な熱気がする'
-                  : sg.id === 'or_hypo' && e.flags.ch6Clear
-                    ? '下の扉：下咽頭・喉頭へ（第7章）'
-                    : sg.text;
+                  : sg.id === 'or_hypo' && e.flags.part3Clear
+                    ? '下の扉：第3部 咽喉 クリア ── 次の部（頭頸部）は準備中'
+                    : sg.id === 'or_hypo' && e.flags.ch6Clear
+                      ? '下の扉：下咽頭・喉頭へ（第7章）'
+                      : sg.text;
       bus.emit('toast', { text, kind: sg.id === 'tegmen' ? 'warn' : 'info' });
     } else if (!sg) this.tympSignNear = null;
   }

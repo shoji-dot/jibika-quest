@@ -9,6 +9,7 @@ import { ADENOID } from '../systems/adenoid';
 import { POLYP } from '../systems/polyp';
 import { FUNGUS } from '../systems/fungus';
 import { ABSCESS } from '../systems/abscess';
+import { NODULES } from '../systems/nodules';
 import { PLUG } from '../systems/plug';
 
 export interface WeaponDef {
@@ -93,7 +94,9 @@ export type EnemyKind =
   | 'chain_s'
   | 'fishbone'
   // 扁桃の裏のボス（v0.7.1：設計レビュー105）
-  | 'abscess';
+  | 'abscess'
+  // 声帯のボス（v0.7.3：設計レビュー109）
+  | 'nodule';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -118,6 +121,7 @@ export interface EnemyDef {
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
   midBoss?: boolean; // 奥の上鼓室の中盤ボス「真珠竜」（v0.4.4：設計レビュー82 RR2。動く・押し戻されない・殻の板）
+  nodule?: boolean; // 声帯のボス「向かい合う二つのこぶ」（v0.7.3：設計レビュー109。動かない・押し戻されない。左右に1つずつ）
   abscess?: boolean; // 扁桃の裏のボス「膿の袋」（v0.7.1：設計レビュー105。動かない・押し戻されない）
   fishbone?: boolean; // 中咽頭の中ボス「刺さった骨」（v0.7.0：設計レビュー103。動かない・押し戻されない）
   fungus?: 'core' | 'shard'; // 上顎洞のボス「真菌の塊」の本体とかけら（v0.6.3：設計レビュー100。本体は動かない・押し戻されない）
@@ -324,6 +328,13 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'fishbone', name: '刺さった骨', motif: 'のどに刺さった魚の骨（異物）',
     hp: 24000, atk: 40, def: 18, evade: 0, speed: 0, wander: 0, sight: 0, exp: 1500, group: 1, respawnSec: 0, money: 500,
     weak: { blade: 1, suction: 1 }, medicalIds: ['MED-FB-01'], size: 64, fishbone: true,
+  },
+  // 声帯のボス「向かい合う二つのこぶ」（v0.7.3：設計レビュー109）。1つぶんの数値。systems/nodules.ts の NODULES にまとめている（仮）。
+  // 器具の得意・不得意は付けない
+  nodule: {
+    kind: 'nodule', name: 'こぶ', motif: '声帯結節（vocal fold nodules）',
+    hp: NODULES.hp, atk: NODULES.atk, def: NODULES.def, evade: 0, speed: 0, wander: 0, sight: 0, exp: NODULES.exp, group: 1, respawnSec: 0, money: NODULES.money,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-LAR-03'], size: 48, nodule: true,
   },
   // 扁桃の裏のボス「膿の袋」（v0.7.1：設計レビュー105）。数値は systems/abscess.ts の ABSCESS にまとめている（仮）。
   // 器具の得意・不得意は付けない（切って膿を出す＝治療に見える仕掛けは作らない）
