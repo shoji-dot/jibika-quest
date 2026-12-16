@@ -6063,6 +6063,21 @@ export class FieldScene extends Phaser.Scene {
         bus.emit('boss', { show: true, name: dst.def.name, hp: dst.hp, max: dst.def.hp, noGauge: true });
         return;
       }
+      // ワルトン管の唾石（v0.8.2.1：v0.8.1 で出し忘れていた）。残りの外の層の枚数も出す
+      const stn = this.areaId === 'duct_room' ? this.stoneSprite() : undefined;
+      if (stn) {
+        const sst = stn.getData('st') as EnemyState;
+        const left = STONE.layers - peeledLayers(sst.hp);
+        bus.emit('boss', { show: true, name: left > 0 ? `${STONE.name}（外の層 ${left}）` : `${STONE.name}（核）`, hp: sst.hp, max: sst.def.hp, noGauge: true });
+        return;
+      }
+      // 側頸嚢胞（v0.8.2.1：v0.8.2 で出し忘れていた）。ふくらみの段も出す
+      const cyb = this.areaId === 'latneck_room' ? this.cystSprite() : undefined;
+      if (cyb) {
+        const cst = cyb.getData('st') as EnemyState;
+        bus.emit('boss', { show: true, name: this.latFx.swell > 0 ? `${CYST.name}（ふくらみ ${this.latFx.swell}/${CYST.swellMax}）` : CYST.name, hp: cst.hp, max: cst.def.hp, noGauge: true });
+        return;
+      }
       // 声帯の間にいる間は、2つのこぶの体力の合計を出す（v0.7.3）
       const nods = this.areaId === 'folds_room' ? this.noduleSprites() : [];
       if (nods.length) {
