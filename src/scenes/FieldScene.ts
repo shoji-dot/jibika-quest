@@ -1,4 +1,5 @@
 // フィールド（探索・戦闘）シーン
+import { ENEMY_STREAM, FX_STREAM, streamFor } from '../systems/rng';
 import Phaser from 'phaser';
 import { registerArt } from '../art/art';
 import { registerBossArt } from '../art/boss';
@@ -82,6 +83,7 @@ interface EnemyState {
   areaId?: string; // 出た画面（エリア）。このエリアから出ない・ほかのエリアにいる間は止まって隠れる（v0.4.3.1：設計レビュー79）
   parked?: boolean; // ほかのエリアにいるので止まって隠れている
   plates?: number[]; // 真珠竜の殻の板の耐久（v0.4.4：設計レビュー82 RR2）
+  rand?: () => number; // 敵ごとの乱数の流れ（R2。v0.8.0.1：設計レビュー113）。無い敵は Math.random
 }
 
 /** 崩せる骨の壁（v0.4.3 門・v0.4.4 奥） */
@@ -266,6 +268,10 @@ export class FieldScene extends Phaser.Scene {
   private bladeHintAt = -99;
   private groupsDead = new Map<number, number>(); // グループ番号 → 全滅した時刻
   private groupSpawn = new Map<number, Spawn>(); // 初期配置（倒れて戻るときに使う）
+  // 乱数の流れ（v0.8.0.1：設計レビュー113）。種は画面を作るときに Math.random から1回だけ引く
+  private rngSeed = 0;
+  private fxRand: () => number = Math.random; // 飾りの流れ（R1）
+  private groupSpawnN = new Map<number, number>(); // 組を何回出したか（R2 の番号に使う）
   private zoneCands: { tx: number; ty: number }[][] = []; // 出現エリアごとの再出現候補タイル
   private autosaveT = 0;
   // ボス戦
@@ -389,6 +395,10 @@ export class FieldScene extends Phaser.Scene {
   }
 
   create(): void {
+    // 乱数の流れを分ける（v0.8.0.1：設計レビュー113）。ここで1回だけ Math.random を引く
+    this.rngSeed = Math.floor(Math.random() * 4294967296);
+    this.fxRand = streamFor(this.rngSeed, FX_STREAM);
+    this.groupSpawnN.clear();
     if (!this.textures.exists('tiles')) registerArt(this);
     registerBossArt(this);
     registerMaterialIcons(this);
@@ -485,8 +495,8 @@ export class FieldScene extends Phaser.Scene {
       const sky = this.add.graphics().setDepth(DREAM_REGION_Y0 * TILE - 1).setVisible(false);
       sky.fillStyle(0x100c28, 1).fillRect(0, 0, MAP_W * TILE, DREAM_REGION_Y0 * TILE);
       for (let i = 0; i < 90; i++) {
-        sky.fillStyle(0xffffff, 0.3 + Math.random() * 0.5);
-        sky.fillRect(Math.floor(Math.random() * MAP_W * TILE), (DREAM_REGION_Y0 - 60) * TILE + Math.floor(Math.random() * 60 * TILE), 1, 1);
+        sky.fillStyle(0xffffff, 0.3 + this.fxRand() * 0.5);
+        sky.fillRect(Math.floor(this.fxRand() * MAP_W * TILE), (DREAM_REGION_Y0 - 60) * TILE + Math.floor(this.fxRand() * 60 * TILE), 1, 1);
       }
       this.dreamSky = sky;
       // 部屋より下（第2章の鼓室）も隠す（v0.4.2.7：レポート66 §3。v0.4.0 で地図を下に広げたとき、下側の覆いがなかった）。
@@ -537,7 +547,7 @@ export class FieldScene extends Phaser.Scene {
     for (const [tx, ty] of NPC_SPOTS) {
       const n = this.npcs.create(tx * TILE + 8, ty * TILE + 8, 'hibiki0') as Sprite;
       (n.body as Body).setSize(8, 6).setOffset(4, 8);
-      n.play({ key: 'hibiki_bob', startFrame: Math.random() < 0.5 ? 0 : 1 });
+      n.play({ key: 'hibiki_bob', startFrame: this.fxRand() < 0.5 ? 0 : 1 });
       n.setData('t', Math.random() * 2);
       n.setData('dir', new Phaser.Math.Vector2(0, 0));
     }
@@ -828,7 +838,7 @@ export class FieldScene extends Phaser.Scene {
   /** 足元の進行方向と反対側に小さな煙を出す */
   private spawnDust(): void {
     const outdoor = !regionAtRow(Math.floor(this.player.y / TILE)).canal;
-    const x = this.player.x - this.facing.x * 6 + (Math.random() - 0.5) * 3;
+    const x = this.player.x - this.facing.x * 6 + (this.fxRand() - 0.5) * 3;
     const y = this.player.y + 6 - this.facing.y * 4;
     const d = this.add.image(x, y, 'fx_dust').setDepth(this.player.depth - 1).setScale(0.6).setAlpha(outdoor ? 0.95 : 0.8);
     this.tweens.add({
@@ -1747,7 +1757,7 @@ export class FieldScene extends Phaser.Scene {
         if (inLine(px, py, d.fx, d.fy, w.body.x, w.body.y, DRILL_LENGTH, DRILL_WIDTH, 12)) this.carveBoneWall(w, 'drill');
       }
       this.paperPlateCheck(px + d.fx * DRILL_LENGTH, py + d.fy * DRILL_LENGTH);
-      this.puff(px + d.fx * DRILL_LENGTH * Math.random(), py + d.fy * DRILL_LENGTH * Math.random(), 0xf0ead8);
+      this.puff(px + d.fx * DRILL_LENGTH * this.fxRand(), py + d.fy * DRILL_LENGTH * this.fxRand(), 0xf0ead8);
     }
     if (d.t <= 0) {
       d.g.destroy();
@@ -1804,7 +1814,7 @@ export class FieldScene extends Phaser.Scene {
   private carveBoneWall(w: BoneWall, id: SpellId): void {
     w.hp = carveWall(w.hp, id);
     const stage = wallStage(w.hp, w.max);
-    this.puff(w.body.x + (Math.random() - 0.5) * 24, w.body.y, 0xf0ead8);
+    this.puff(w.body.x + (this.fxRand() - 0.5) * 24, w.body.y, 0xf0ead8);
     this.cameras.main.shake(60, 0.002);
     // ひびの見た目（段階ごとに増える）
     w.cracks.clear();
@@ -1815,7 +1825,7 @@ export class FieldScene extends Phaser.Scene {
     for (const [a, b, c, d] of lines.slice(0, stage * 2)) w.cracks.lineBetween(x0 + a, y0 + b, x0 + c, y0 + d);
     if (stage < 3) return;
     // 崩れた
-    for (let i = 0; i < 6; i++) this.puff(w.body.x + (Math.random() - 0.5) * 30, w.body.y + (Math.random() - 0.5) * 12, 0xf0ead8);
+    for (let i = 0; i < 6; i++) this.puff(w.body.x + (this.fxRand() - 0.5) * 30, w.body.y + (this.fxRand() - 0.5) * 12, 0xf0ead8);
     w.img.destroy();
     w.cracks.destroy();
     w.body.destroy();
@@ -1892,7 +1902,7 @@ export class FieldScene extends Phaser.Scene {
     const r = carvePlate(st.plates, spell);
     st.plates = r.plates;
     if (!r.broke) return;
-    this.puff(t.x + (Math.random() - 0.5) * 20, t.y + 8, 0xf4eefa);
+    this.puff(t.x + (this.fxRand() - 0.5) * 20, t.y + 8, 0xf4eefa);
     this.cameras.main.shake(120, 0.004);
     const left = platesLeft(st.plates);
     this.popNumber(t.x, t.y - 30, left > 0 ? '殻の板が割れた！' : '殻の板が全部割れた！', '#ffe9a0');
@@ -1986,7 +1996,7 @@ export class FieldScene extends Phaser.Scene {
       if (!WALKABLE.has(this.mapData.tiles[row]?.[Math.floor(x / TILE)] ?? -1)) continue;
       if (areaAtRow(row).id !== 'pearl_lair') continue;
       const f = this.pearlFlakes.create(x, y, 'pearl_flake') as Phaser.Physics.Arcade.Image;
-      f.setDepth(2).setAlpha(0).setAngle(Math.random() * 360);
+      f.setDepth(2).setAlpha(0).setAngle(this.fxRand() * 360);
       (f.body as Body).setSize(8, 6);
       this.tweens.add({ targets: f, alpha: 0.95, duration: 200 });
       this.time.delayedCall(DRAGON.flakeSec * 1000, () => {
@@ -2016,7 +2026,7 @@ export class FieldScene extends Phaser.Scene {
       p.img.setTexture(`bone_pillar${pillarStage(p.hp)}`);
       return;
     }
-    for (let i = 0; i < 4; i++) this.puff(p.img.x + (Math.random() - 0.5) * 14, p.img.y - Math.random() * 20, 0xf0ead8);
+    for (let i = 0; i < 4; i++) this.puff(p.img.x + (this.fxRand() - 0.5) * 14, p.img.y - this.fxRand() * 20, 0xf0ead8);
     p.img.destroy();
     p.body.destroy();
     if (!ear().flags.pillarHint) {
@@ -2155,13 +2165,13 @@ export class FieldScene extends Phaser.Scene {
       }
     }
     cr.hp = carveCrystal(cr.hp, spell);
-    this.puff(cr.img.x + (Math.random() - 0.5) * 10, cr.img.y - 10, 0xe8f4ff);
+    this.puff(cr.img.x + (this.fxRand() - 0.5) * 10, cr.img.y - 10, 0xe8f4ff);
     const stage = crystalStage(cr.hp);
     if (stage < 3) {
       cr.img.setTexture(`tragus_crystal${stage}`);
       return;
     }
-    for (let i = 0; i < 5; i++) this.puff(cr.img.x + (Math.random() - 0.5) * 16, cr.img.y - Math.random() * 18, 0xe8f4ff);
+    for (let i = 0; i < 5; i++) this.puff(cr.img.x + (this.fxRand() - 0.5) * 16, cr.img.y - this.fxRand() * 18, 0xe8f4ff);
     cr.img.destroy();
     cr.body.destroy();
     this.crystal = null;
@@ -2488,7 +2498,7 @@ export class FieldScene extends Phaser.Scene {
   /** 張り出しが崩れた：ふさがりが大きく減る。しばらくすると、また張り出す */
   private breakLobe(s: Sprite, st: EnemyState): void {
     const i = st.group - ADENO_GI0;
-    for (let k = 0; k < 3; k++) this.puff(s.x + (Math.random() - 0.5) * 16, s.y + (Math.random() - 0.5) * 12, 0xf0b0b8);
+    for (let k = 0; k < 3; k++) this.puff(s.x + (this.fxRand() - 0.5) * 16, s.y + (this.fxRand() - 0.5) * 12, 0xf0b0b8);
     this.tweens.killTweensOf(s);
     s.disableBody(true, true);
     s.destroy();
@@ -4518,7 +4528,7 @@ export class FieldScene extends Phaser.Scene {
           st.regenBlockT = CAUTERY_TICK + 0.1; // 円の中にいる間は再生が止まる
           this.spellHit(s, SPELLS.cautery.mult, 0);
         }
-        this.puff(b.x + (Math.random() - 0.5) * CAUTERY_R, b.y + (Math.random() - 0.5) * CAUTERY_R, 0xffb060);
+        this.puff(b.x + (this.fxRand() - 0.5) * CAUTERY_R, b.y + (this.fxRand() - 0.5) * CAUTERY_R, 0xffb060);
       }
     }
     for (const b of this.burns.filter((v) => v.t <= 0)) b.g.destroy();
@@ -4583,7 +4593,7 @@ export class FieldScene extends Phaser.Scene {
     if (!this.textures.exists(tex) || !this.textures.exists(f1)) return false;
     const key = `enemy_${tex}`;
     if (!this.anims.exists(key)) this.anims.create({ key, frames: [{ key: tex }, { key: f1 }], frameRate: ENEMY_ANIM_FPS, repeat: -1 });
-    s.play({ key, startFrame: Math.random() < 0.5 ? 0 : 1 });
+    s.play({ key, startFrame: this.fxRand() < 0.5 ? 0 : 1 });
     return true;
   }
 
@@ -4591,7 +4601,10 @@ export class FieldScene extends Phaser.Scene {
     const def = defOverride ?? ENEMIES[sp.kind];
     const n = count ?? def.group;
     const bigPlug = !!(def.miniBoss || def.dreamBoss); // 大耳垢の絵（48×48）
+    const nth = this.groupSpawnN.get(gi) ?? 0; // この組を出すのは何回目か（R2：設計レビュー113）
+    this.groupSpawnN.set(gi, nth + 1);
     for (let i = 0; i < n; i++) {
+      const rand = streamFor(this.rngSeed, ENEMY_STREAM, gi, i, nth); // 敵ごとの流れ（R2）
       // 群れの間隔は絵の大きさに合わせる（v0.4.2.2：レポート68 §3。16×16 は今までどおり12px）
       const o = groupOffset(i, n, def.art);
       const x = sp.tx * TILE + 8 + o.dx;
@@ -4650,14 +4663,15 @@ export class FieldScene extends Phaser.Scene {
         hp: def.hp,
         group: gi,
         home: new Phaser.Math.Vector2(x, y),
-        wanderT: Math.random() * 2,
+        wanderT: rand() * 2,
         wanderDir: new Phaser.Math.Vector2(0, 0),
         stun: 0,
         enraged: false,
-        dropT: 2 + Math.random() * 2,
+        dropT: 2 + rand() * 2,
         incisedT: 0,
         regenBlockT: 0,
         areaId: areaAtRow(Math.floor(y / TILE)).id,
+        rand,
       } satisfies EnemyState);
       if (def.midBoss) this.resetDragonRoom(s, s.getData('st') as EnemyState);
       if (def.guard === 'body') {
@@ -4675,7 +4689,7 @@ export class FieldScene extends Phaser.Scene {
         scaleX: bigPlug || def.midBoss || def.fungus === 'core' ? 1.02 : 1.08,
         yoyo: true,
         repeat: -1,
-        duration: bigPlug || def.midBoss ? 1400 : 380 + Math.random() * 200,
+        duration: bigPlug || def.midBoss ? 1400 : 380 + ((s.getData('st') as EnemyState).rand ?? Math.random)() * 200,
         ease: 'Sine.easeInOut',
       });
     }
@@ -4767,9 +4781,9 @@ export class FieldScene extends Phaser.Scene {
         if (hd > 56) {
           st.wanderDir.set(hx / hd, hy / hd);
         } else if (st.wanderT <= 0) {
-          st.wanderT = 1.2 + Math.random() * 1.8;
-          if (Math.random() < 0.3) st.wanderDir.set(0, 0);
-          else st.wanderDir.setToPolar(Math.random() * Math.PI * 2, 1);
+          st.wanderT = 1.2 + (st.rand ?? Math.random)() * 1.8;
+          if ((st.rand ?? Math.random)() < 0.3) st.wanderDir.set(0, 0);
+          else st.wanderDir.setToPolar((st.rand ?? Math.random)() * Math.PI * 2, 1);
         }
         b.setVelocity(st.wanderDir.x * st.def.wander, st.wanderDir.y * st.def.wander);
       }
@@ -4981,7 +4995,7 @@ export class FieldScene extends Phaser.Scene {
     }
     // 真菌の塊のかけらは崩れるだけ（経験値・研究費・落とし物はない：v0.6.3）
     if (st.def.fungus === 'shard') {
-      for (let k = 0; k < 3; k++) this.puff(s.x + (Math.random() - 0.5) * 12, s.y + (Math.random() - 0.5) * 12, 0xc8d4a8);
+      for (let k = 0; k < 3; k++) this.puff(s.x + (this.fxRand() - 0.5) * 12, s.y + (this.fxRand() - 0.5) * 12, 0xc8d4a8);
       this.tweens.killTweensOf(s);
       s.disableBody(true, true);
       s.destroy();
@@ -4994,7 +5008,7 @@ export class FieldScene extends Phaser.Scene {
     }
     // 鼻茸の房の粒は取れるだけ（経験値・研究費・落とし物はない。根元が生きていれば、また伸びる：v0.6.1）
     if (st.def.polyp === 'grape') {
-      for (let k = 0; k < 2; k++) this.puff(s.x + (Math.random() - 0.5) * 10, s.y + (Math.random() - 0.5) * 10, 0xf0e0d0);
+      for (let k = 0; k < 2; k++) this.puff(s.x + (this.fxRand() - 0.5) * 10, s.y + (this.fxRand() - 0.5) * 10, 0xf0e0d0);
       this.tweens.killTweensOf(s);
       s.disableBody(true, true);
       s.destroy();
@@ -5887,7 +5901,7 @@ export class FieldScene extends Phaser.Scene {
     this.physics.add.collider(this.player, body);
     this.physics.add.collider(this.enemies, body);
     this.cartilageWall = body;
-    if (fx) for (let i = 0; i < 6; i++) this.puff(cx + (Math.random() - 0.5) * 28, cy + (Math.random() - 0.5) * 10, 0xe8f4ff);
+    if (fx) for (let i = 0; i < 6; i++) this.puff(cx + (this.fxRand() - 0.5) * 28, cy + (this.fxRand() - 0.5) * 10, 0xe8f4ff);
   }
 
   /** 鼓室の扉・看板に近づいたとき */
@@ -6367,7 +6381,7 @@ export class FieldScene extends Phaser.Scene {
   private heatHit(s: Sprite, amount: number): void {
     const st = s.getData('st') as EnemyState;
     if (st.hp <= 0) return;
-    this.puff(s.x + (Math.random() - 0.5) * 8, s.y - 4, 0xff7a3a);
+    this.puff(s.x + (this.fxRand() - 0.5) * 8, s.y - 4, 0xff7a3a);
     this.applyHit(s, amount, false, '#ff9a5a', 0);
   }
 
@@ -6383,7 +6397,7 @@ export class FieldScene extends Phaser.Scene {
     this.partyT = Math.max(0, this.partyT - dt);
     if (this.partyT > 0) {
       // パーティータイムの間は、紙吹雪がこぼれ続ける
-      if (Math.random() < dt * 12) this.confetti(this.player.x, this.player.y, 30);
+      if (this.fxRand() < dt * 12) this.confetti(this.player.x, this.player.y, 30);
     }
     this.classUiT -= dt;
     if (this.classUiT > 0) return;
@@ -6712,10 +6726,10 @@ export class FieldScene extends Phaser.Scene {
   /** 紙吹雪を1つ */
   private confetti(x: number, y: number, spread = 18): void {
     const cols = [0xff4fa0, 0xffd23a, 0x6fe0d0, 0x8fd8ff, 0xffffff, 0xa080e0];
-    const c = this.add.rectangle(x + (Math.random() - 0.5) * spread, y - 10 - Math.random() * 6, 2, 3, cols[Math.floor(Math.random() * cols.length)]).setDepth(19999);
+    const c = this.add.rectangle(x + (this.fxRand() - 0.5) * spread, y - 10 - this.fxRand() * 6, 2, 3, cols[Math.floor(this.fxRand() * cols.length)]).setDepth(19999);
     this.tweens.add({
-      targets: c, y: c.y + 18 + Math.random() * 12, x: c.x + (Math.random() - 0.5) * 10, angle: 180, alpha: 0,
-      duration: 700 + Math.random() * 400, onComplete: () => c.destroy(),
+      targets: c, y: c.y + 18 + this.fxRand() * 12, x: c.x + (this.fxRand() - 0.5) * 10, angle: 180, alpha: 0,
+      duration: 700 + this.fxRand() * 400, onComplete: () => c.destroy(),
     });
   }
 
@@ -6748,8 +6762,8 @@ export class FieldScene extends Phaser.Scene {
     if (this.popT > 0) return;
     this.popT = 0.18;
     this.confetti(this.player.x, this.player.y + 4, 10);
-    if (Math.random() < 0.35) {
-      const n = this.add.image(this.player.x + (Math.random() - 0.5) * 10, this.player.y - 8, 'fx_note').setDepth(19999).setScale(0.7);
+    if (this.fxRand() < 0.35) {
+      const n = this.add.image(this.player.x + (this.fxRand() - 0.5) * 10, this.player.y - 8, 'fx_note').setDepth(19999).setScale(0.7);
       this.tweens.add({ targets: n, y: n.y - 14, alpha: 0, duration: 800, onComplete: () => n.destroy() });
     }
   }
@@ -6787,7 +6801,7 @@ export class FieldScene extends Phaser.Scene {
   private resetFlake(f: Phaser.GameObjects.Image, anywhere: boolean): void {
     const cam = this.cameras.main;
     const view = cam.worldView;
-    const y = anywhere ? view.y + Math.random() * Math.max(1, view.height) : view.y - 4;
+    const y = anywhere ? view.y + this.fxRand() * Math.max(1, view.height) : view.y - 4;
     const row = Math.floor(y / TILE);
     const cols: number[] = [];
     if (row >= 0 && row < MAP_H) {
@@ -6800,8 +6814,8 @@ export class FieldScene extends Phaser.Scene {
       return;
     }
     f.setVisible(true);
-    const cx = cols[Math.floor(Math.random() * cols.length)];
-    f.setPosition(cx * TILE + Math.random() * TILE, y);
+    const cx = cols[Math.floor(this.fxRand() * cols.length)];
+    f.setPosition(cx * TILE + this.fxRand() * TILE, y);
   }
 
   private updateFlakes(dt: number): void {
@@ -6809,7 +6823,7 @@ export class FieldScene extends Phaser.Scene {
     for (const f of this.flakes) {
       f.y += CONVEYOR_SPEED * 1.5 * dt;
       if (f.y > view.bottom + 4 || f.y < view.y - 40 || !f.visible) {
-        if (Math.random() < 0.05 || f.y > view.bottom + 4 || f.y < view.y - 40) this.resetFlake(f, f.y < view.y - 40);
+        if (this.fxRand() < 0.05 || f.y > view.bottom + 4 || f.y < view.y - 40) this.resetFlake(f, f.y < view.y - 40);
       }
     }
   }
@@ -6821,15 +6835,15 @@ export class FieldScene extends Phaser.Scene {
       let life = n.getData('life') as number;
       if (life <= 0) {
         // 出現：画面内のランダムな位置（通れる床の上）を探す
-        if (Math.random() > 0.03) continue;
-        const x = view.x + Math.random() * view.width;
-        const y = view.y + Math.random() * view.height;
+        if (this.fxRand() > 0.03) continue;
+        const x = view.x + this.fxRand() * view.width;
+        const y = view.y + this.fxRand() * view.height;
         const tx = Math.floor(x / TILE);
         const ty = Math.floor(y / TILE);
         if (ty < 0 || ty >= MAP_H || tx < 0 || tx >= MAP_W || !WALKABLE.has(this.mapData.tiles[ty][tx])) continue;
         if (regionAtRow(ty).id === 'cave') continue; // 音の通り道ではない洞窟には出さない（v0.2.10）
-        n.setPosition(x, y).setData('x0', x).setData('phase', Math.random() * 6);
-        life = 3 + Math.random() * 2;
+        n.setPosition(x, y).setData('x0', x).setData('phase', this.fxRand() * 6);
+        life = 3 + this.fxRand() * 2;
         n.setData('max', life);
       }
       life -= dt;
