@@ -230,7 +230,8 @@ function body(): string {
         <h3>医学的習熟度</h3>
         <div class="card">${prof.map(([n, v]) => `<div class="stat"><span>${n}</span><span class="v">${v}</span></div>`).join('')}
           <p class="note">ゲーム内の能力値です。現実の医師の能力を評価するものではありません。v0.1 では「解剖学」のみ、新しい部位への到達で上がります。</p>
-        </div>`;
+        </div>
+        ${e.flags.gameClear ? '<button class="pbtn wide" data-replay-ending>エンディングをもう一度見る</button>' : ''}`;
     }
     case 'equip': {
       const ws = e.ownedWeapons.map((id) => {
@@ -507,6 +508,11 @@ function bind(el: HTMLElement): void {
       render();
     }),
   );
+  // エンディングをもう一度見る（v0.9.3：設計レビュー130 G4）。メニューを閉じてから出す
+  el.querySelector('[data-replay-ending]')?.addEventListener('click', () => {
+    closeMenu();
+    bus.emit('replayEnding');
+  });
   el.querySelector('[data-save]')?.addEventListener('click', async () => {
     await saveFn();
     render();

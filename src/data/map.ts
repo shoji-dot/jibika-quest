@@ -628,6 +628,16 @@ export const INNER = {
   },
   latChest: { tx: 10, ty: 933 }, // 外側半規管の輪のいちばん上の箱
 } as const;
+/**
+ * クリア後の門（v0.9.3：設計レビュー130）。サイドストーリーの入口だけ（門の先はまだ無い）。
+ * 頸の門は、下咽頭の広間の西の壁に、クリアしたあとだけ現れる。看板の配列（TYMP_SIGNS）には入れない。
+ * 台帳 MED-PHA-01：咽頭の下の端は第6頸椎の高さ。門の位置・形は演出
+ */
+export const NECK_GATE = {
+  door: { tx: 2, ty: 684 }, // 西の壁（広間は x3〜16）
+  stand: { tx: 3, ty: 684 }, // 門の手前の床
+  text: '頸の門：咽頭の下の端は、第6頸椎の高さにある。この先は 整形外科の領域。門は開いた（サイドストーリー準備中）',
+} as const;
 export type CanalId = 'lat' | 'ant' | 'post';
 export const CANAL_IDS: CanalId[] = ['lat', 'ant', 'post'];
 

@@ -42,6 +42,7 @@ export interface Events {
   petToggle: { kind: string };
   petHp: Record<string, { r: number; down: number }>;
   rebirth: { count: number }; // 転生した（v0.3.0）
+  replayEnding: void; // エンディングをもう一度見る（v0.9.3：設計レビュー130 G4）
   classChange: { classId: string; pop: boolean }; // クラスが上がった（v0.3.0） // 仲間の体力の割合と休みの残り秒（v0.2.13）
   /** 依頼の報酬の経験値（レベルアップの処理はフィールドで：設計レビュー44） */
   questExp: { amount: number };

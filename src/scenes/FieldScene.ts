@@ -9,7 +9,7 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { CANAL_IDS, type CanalId, DEEP, FOLDS, GATE_RETURN, HILL, INNER, inNoCarveZone, scmX, LARYNX, MAXILLA, NECK, NOSE, NP, OMC, SINUS, THROAT, TONSIL_BACK, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { CANAL_IDS, type CanalId, DEEP, NECK_GATE, FOLDS, GATE_RETURN, HILL, INNER, inNoCarveZone, scmX, LARYNX, MAXILLA, NECK, NOSE, NP, OMC, SINUS, THROAT, TONSIL_BACK, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { doorOpenSec, shouldYawn, TUBE_DOOR } from '../systems/eustachian';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
@@ -409,6 +409,10 @@ export class FieldScene extends Phaser.Scene {
   private hydG: Phaser.GameObjects.Graphics | null = null;
   private hydFx = { u: 0, phase: 'ebb' as HydropsPhase, wave: -1, waveHit: false, waveN: 0, waterT: 0, lastPhase: 'ebb' as HydropsPhase, lastHp: -1 };
   private nextHydDropGi = HYD_DROP_GI0;
+  // クリア後の門（v0.9.3：設計レビュー130）
+  private tegmenDoorImg: Phaser.GameObjects.Image | null = null;
+  private neckGateImg: Phaser.GameObjects.Image | null = null;
+  private neckGateNear = false;
   private abscessG: Phaser.GameObjects.Graphics | null = null;
   private maxLiquid: Phaser.GameObjects.Graphics | null = null;
   private inputLen = 0;
@@ -615,6 +619,7 @@ export class FieldScene extends Phaser.Scene {
     this.setupNeck(); // 頭頸部：外への扉・顔面神経・箱（v0.8.0）
     this.setupInner(); // 内耳：前庭窓の扉・箱（v0.9.1）
     this.setupCochlea(); // 蝸牛：鈴・てっぺんの扉・波の模様（v0.9.2）
+    this.setupPostgame(); // クリア後の門（v0.9.3）
     if (ear().flags.part4Clear && !ear().flags.omenTold) this.time.delayedCall(2500, () => this.omen()); // すでに第4部をクリアしたセーブ（v0.9.0）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
@@ -732,6 +737,7 @@ export class FieldScene extends Phaser.Scene {
       bus.on('dream', (d) => (d.action === 'enter' ? this.enterDream(d.floor ?? 1) : this.wakeUp(false))),
       bus.on('menuOpen', () => this.scene.pause()),
       bus.on('menuClose', () => this.scene.resume()),
+      bus.on('replayEnding', () => this.replayEnding()), // v0.9.3
     );
     this.events.once('shutdown', () => this.unsubs.forEach((u) => u()));
 
@@ -820,6 +826,7 @@ export class FieldScene extends Phaser.Scene {
     this.updatePostCanal(dt); // 後半規管：迷い込んだ耳石・めまいの演出（v0.9.1）
     this.checkCochlea(); // 蝸牛：扉の行き来・鈴（v0.9.2）
     this.updateApex(dt); // 頂の部屋：内リンパ水腫（v0.9.2）
+    this.checkPostgame(); // クリア後の門（v0.9.3）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -4573,6 +4580,7 @@ export class FieldScene extends Phaser.Scene {
     e.money += GAME_CLEAR_REWARD.money;
     bus.emit('questExp', { amount: GAME_CLEAR_REWARD.exp });
     e.flags.gameClear = true;
+    this.applyPostgame(); // 脳の門・頸の門（v0.9.3）
     void this.save(false);
     bus.emit('dialog', { speaker: 'ヒビキ', lines: ['水が引いていく……。塔のてっぺんまで、響きがのぼってくる！'] });
     bus.emit('dialog', {
@@ -4615,6 +4623,67 @@ export class FieldScene extends Phaser.Scene {
         '蝸牛の頂の有毛細胞は低い音に、基部（前庭窓の近く）の有毛細胞は高い音に応じます。',
         '※鈴の音の高さを5段に分けたこと・波の模様は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck: Inner Ear」',
       ],
+    });
+  }
+
+  // ---------------- クリア後の門・エンディングの見直し（v0.9.3：設計レビュー130） ----------------
+
+  /** 頸の門の絵（クリアしたあとだけ見える）・脳の門（鼓室天蓋の扉）を光らせる */
+  private setupPostgame(): void {
+    const d = NECK_GATE.door;
+    this.neckGateImg = this.add.image(d.tx * TILE + 8, d.ty * TILE + 8, 'nsg_door').setTint(0xf0e0c0).setDepth(d.ty * TILE + 8).setVisible(false);
+    this.applyPostgame();
+  }
+
+  private applyPostgame(): void {
+    if (!ear().flags.gameClear) return;
+    this.neckGateImg?.setVisible(true);
+    this.tegmenDoorImg?.setTint(0xffe8a0); // 脳の門が開いた（光る）
+  }
+
+  /** 門に近づいたとき：教授の言葉（門ごとに1回）と「準備中」の知らせ */
+  private checkPostgame(): void {
+    const e = ear();
+    if (!e.flags.gameClear) return;
+    const p = this.player;
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    if (this.areaId === 'tymp') {
+      const tg = TYMP_SIGNS.find((s) => s.id === 'tegmen');
+      if (tg && near(tg, 22) && !e.flags.brainGateTold) {
+        e.flags.brainGateTold = true;
+        bus.emit('dialog', {
+          speaker: '教授（伝声管）',
+          lines: ['門は開いた。……だが、この先は脳神経外科の先生たちの領分だ。道が整ったら、案内しよう。'],
+          onClose: () => bus.emit('toast', { text: 'サイドストーリー：脳神経外科編（準備中）', kind: 'info' }),
+        });
+      }
+      return;
+    }
+    if (this.areaId === 'hypo_hall') {
+      const at = near(NECK_GATE.stand, 20);
+      if (at && !this.neckGateNear) {
+        bus.emit('toast', { text: NECK_GATE.text, kind: 'info' });
+        if (!e.flags.neckGateTold) {
+          e.flags.neckGateTold = true;
+          bus.emit('dialog', {
+            speaker: '教授（伝声管）',
+            lines: ['首の骨の門だ。この先は整形外科の先生たちの領分になる。道が整ったら、知らせる。'],
+            onClose: () => bus.emit('toast', { text: 'サイドストーリー：整形外科編（準備中）', kind: 'info' }),
+          });
+        }
+      }
+      this.neckGateNear = at;
+    }
+  }
+
+  /** エンディングをもう一度見る（メニューから。ご褒美はもらえない） */
+  private replayEnding(): void {
+    const e = ear();
+    if (!e.flags.gameClear) return;
+    // メニューを閉じたあとにゲームが動き出す（menuClose）ので、少し待ってから止める
+    this.time.delayedCall(150, () => {
+      this.scene.pause();
+      void showEnding({ name: store.data!.series.name, level: e.level, titles: store.data!.series.titles.length, flags: e.flags }).then(() => this.scene.resume());
     });
   }
 
@@ -7201,7 +7270,7 @@ export class FieldScene extends Phaser.Scene {
     this.add.image(...at(TYMP_DOOR), 'tymp_door').setDepth(TYMP_DOOR.ty * TILE);
     for (const sg of TYMP_SIGNS) {
       // 天蓋の看板の横には閉じた紺の扉、上鼓室の看板の場所には骨の壁
-      if (sg.id === 'tegmen') this.add.image(sg.tx * TILE + 24, sg.ty * TILE + 4, 'nsg_door').setDepth(sg.ty * TILE);
+      if (sg.id === 'tegmen') this.tegmenDoorImg = this.add.image(sg.tx * TILE + 24, sg.ty * TILE + 4, 'nsg_door').setDepth(sg.ty * TILE); // クリア後は「脳の門」（v0.9.3）
       this.add.image(...at(sg), 'tymp_sign').setDepth(sg.ty * TILE + 8);
     }
     // 上鼓室の門の骨の壁・奥の骨の壁は、崩せる物として setupBoneWalls で置く（v0.4.3・v0.4.4）
@@ -7318,6 +7387,10 @@ export class FieldScene extends Phaser.Scene {
           ? '耳管の口。上咽頭へ続く（入れる）'
           : sg.id === 'tube' && e.flags.chapter2Clear
             ? '耳管の口。上咽頭へ続く（第3章で開く）'
+            : sg.id === 'tegmen' && e.flags.gameClear
+              ? '脳の門（鼓室天蓋）：この先 中頭蓋窩 ── 脳神経外科の領域。門は開いた（サイドストーリー準備中）' // v0.9.3
+            : sg.id === 'np_gate_skull' && e.flags.gameClear
+              ? '上の門：頭蓋底へ ── 脳神経外科の領域。入口は、鼓室天蓋の「脳の門」' // v0.9.3
             : sg.id === 'np_gate_nose' && e.flags.adenoidDefeated
               ? '前の門：鼻の奥（後鼻孔）へ。この先は 第2部 鼻 ── 扉は開いている'
               : sg.id === 'sin_max' && e.flags.part2Clear
@@ -7345,7 +7418,7 @@ export class FieldScene extends Phaser.Scene {
                     : sg.id === 'or_hypo' && e.flags.ch6Clear
                       ? '下の扉：下咽頭・喉頭へ（第7章）'
                       : sg.text;
-      bus.emit('toast', { text, kind: sg.id === 'tegmen' ? 'warn' : 'info' });
+      bus.emit('toast', { text, kind: sg.id === 'tegmen' && !e.flags.gameClear ? 'warn' : 'info' });
     } else if (!sg) this.tympSignNear = null;
   }
 

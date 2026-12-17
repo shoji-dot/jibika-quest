@@ -36,7 +36,7 @@ export function showTitle(existing: SaveData | null): Promise<SaveData> {
         <p class="title-sub">〜 聴界アウリスの響き 〜　試遊版 v0.9.2</p>
         <div id="hero-slot"></div>
         <div class="title-btns">
-          ${existing ? `<button class="pbtn primary wide" data-continue>つづきから（${escapeHtml(existing.series.name)} Lv${existing.apps.ear.level}）</button>` : ''}
+          ${existing ? `<button class="pbtn primary wide" data-continue>つづきから（${escapeHtml(existing.series.name)} Lv${existing.apps.ear.level}${existing.apps.ear.flags.gameClear ? ' ★クリア' : ''}）</button>` : ''}
           <button class="pbtn ${existing ? '' : 'primary'} wide" data-new>はじめから</button>
           <button class="pbtn wide" data-code>セーブコードで再開</button>
         </div>
