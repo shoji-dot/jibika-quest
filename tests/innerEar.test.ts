@@ -27,8 +27,8 @@ const has = (r: Set<string>, t: { tx: number; ty: number }) => r.has(`${t.tx},${
 const v = INNER.vest;
 
 describe('内耳の地図', () => {
-  it('地図は行989まで。場所・明るさ', () => {
-    expect(MAP_H).toBe(990);
+  it('内耳の行は989まで（v0.9.2 でその下に蝸牛）。場所・明るさ', () => {
+    expect(MAP_H).toBeGreaterThanOrEqual(990);
     expect(regionAtRow(910).id).toBe('vestibule');
     expect(regionAtRow(940).id).toBe('latcanal');
     expect(regionAtRow(960).id).toBe('antcanal');

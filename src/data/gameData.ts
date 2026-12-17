@@ -14,6 +14,7 @@ import { STONE } from '../systems/sialolith';
 import { CYST } from '../systems/cyst';
 import { ADULT, ADULTS, type AdultKind } from '../systems/adultDragon';
 import { OTOLITH } from '../systems/innerEar';
+import { HYDROPS } from '../systems/cochlea';
 import { PLUG } from '../systems/plug';
 
 export interface WeaponDef {
@@ -115,7 +116,9 @@ export type EnemyKind =
   // 終章 内耳（v0.9.1：設計レビュー126）
   | 'otoconia'
   | 'endodrop'
-  | 'otolith';
+  | 'otolith'
+  // 終章 蝸牛のラスボス（v0.9.2：設計レビュー128）
+  | 'hydrops';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -140,6 +143,7 @@ export interface EnemyDef {
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
   midBoss?: boolean; // 奥の上鼓室の中盤ボス「真珠竜」（v0.4.4：設計レビュー82 RR2。動く・押し戻されない・殻の板）
+  hydrops?: boolean; // ラスボス「内リンパ水腫」（v0.9.2：設計レビュー128。頂の部屋のまん中で動かない・押し戻されない。満ちる・引く）
   otolith?: boolean; // 中ボス「迷い込んだ耳石」（v0.9.1：設計レビュー126。後半規管の輪を転がる。押されない）
   adult?: AdultKind; // 真珠竜の成竜（v0.9.0：設計レビュー124。動く・押し戻されない。育ち方ごとの仕掛け）
   cyst?: boolean; // 第9章のボス「側頸嚢胞」（v0.8.2：設計レビュー120。動かない・押し戻されない。かぜの粒が届くとふくらむ）
@@ -375,6 +379,12 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'otolith', name: OTOLITH.name, motif: '良性発作性頭位めまい症（benign paroxysmal positional vertigo）',
     hp: OTOLITH.hp, atk: OTOLITH.atk, def: OTOLITH.def, evade: 0, speed: 0, wander: 0, sight: 0, exp: OTOLITH.exp, group: 1, respawnSec: 0, money: OTOLITH.money,
     weak: { blade: 1, suction: 1 }, medicalIds: ['MED-BPPV-01'], size: 32, art: 48, otolith: true,
+  },
+  // ラスボス「内リンパ水腫」（v0.9.2：設計レビュー128）。数値は systems/cochlea.ts の HYDROPS（仮）
+  hydrops: {
+    kind: 'hydrops', name: HYDROPS.name, motif: '内リンパ水腫（endolymphatic hydrops）',
+    hp: HYDROPS.hp, atk: HYDROPS.atk, def: HYDROPS.def, evade: 0, speed: 0, wander: 0, sight: 0, exp: HYDROPS.exp, group: 1, respawnSec: 0, money: HYDROPS.money,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-MEN-01'], size: 48, art: 48, hydrops: true,
   },
   // 真珠竜の成竜3体（v0.9.0：設計レビュー124）。第2章の真珠竜から逃げた欠片が、違う育ち方をしたもの（演出）。数値は systems/adultDragon.ts（仮）
   adult_bone: {

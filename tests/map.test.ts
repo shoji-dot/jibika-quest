@@ -27,7 +27,7 @@ describe('マップ', () => {
   it('部位の並びが解剖学の順（外側→内側）', () => {
     // 耳垢の洞窟（v0.2.10）・夢回廊（v0.3.1）は地図の下に置いた別の場所なので、並びの確認からは外す
     // 耳珠の丘（v0.4.5）も地図の下に置いた別の場所
-    const order = REGIONS.filter((r) => r.id !== 'cave' && r.id !== 'dream' && r.id !== 'tympanum' && r.id !== 'tragus' && r.id !== 'tube' && r.id !== 'nasopharynx' && r.id !== 'nose' && r.id !== 'omc' && r.id !== 'sinus' && r.id !== 'frontal' && r.id !== 'sphenoid' && r.id !== 'maxillary' && r.id !== 'oro' && r.id !== 'tonsil_l' && r.id !== 'tonsil_r' && r.id !== 'tonsil_back' && r.id !== 'hypo' && r.id !== 'larynx' && r.id !== 'folds' && r.id !== 'pps' && r.id !== 'parotid' && r.id !== 'smg' && r.id !== 'duct' && r.id !== 'latneck' && r.id !== 'thyroid' && !['vestibule', 'latcanal', 'antcanal', 'postcanal'].includes(r.id)).sort((a, b) => b.y0 - a.y0).map((r) => r.id);
+    const order = REGIONS.filter((r) => r.id !== 'cave' && r.id !== 'dream' && r.id !== 'tympanum' && r.id !== 'tragus' && r.id !== 'tube' && r.id !== 'nasopharynx' && r.id !== 'nose' && r.id !== 'omc' && r.id !== 'sinus' && r.id !== 'frontal' && r.id !== 'sphenoid' && r.id !== 'maxillary' && r.id !== 'oro' && r.id !== 'tonsil_l' && r.id !== 'tonsil_r' && r.id !== 'tonsil_back' && r.id !== 'hypo' && r.id !== 'larynx' && r.id !== 'folds' && r.id !== 'pps' && r.id !== 'parotid' && r.id !== 'smg' && r.id !== 'duct' && r.id !== 'latneck' && r.id !== 'thyroid' && !['vestibule', 'latcanal', 'antcanal', 'postcanal', 'cochlea', 'apex'].includes(r.id)).sort((a, b) => b.y0 - a.y0).map((r) => r.id);
     expect(order).toEqual(['village', 'cart', 'isthmus', 'bony', 'gate']);
   });
   it('骨部は軟骨部より長い（外側1/3軟骨部・内側2/3骨部の比率を大まかに反映）', () => {

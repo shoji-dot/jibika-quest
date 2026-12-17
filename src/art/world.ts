@@ -112,7 +112,7 @@ export class WorldPainter {
           this.paintNasopharynx(tx, ty, tile, [224, 182, 164], [148, 106, 94]); // 側頸（v0.8.2）：首の皮下の色（演出）
         } else if (reg === 'thyroid' && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile, [204, 118, 116], [132, 64, 64]); // 甲状腺（v0.8.2）：腺の赤み（演出）
-        } else if ((reg === 'vestibule' || reg === 'latcanal' || reg === 'antcanal' || reg === 'postcanal') && tile !== T.VOID) {
+        } else if ((reg === 'vestibule' || reg === 'latcanal' || reg === 'antcanal' || reg === 'postcanal' || reg === 'cochlea' || reg === 'apex') && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile, [206, 216, 232], [120, 132, 156]); // 内耳（v0.9.1）：骨迷路の青白い色（演出）
         } else if (reg === 'folds' && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile, [232, 178, 170], [156, 100, 100]); // 声帯の間（v0.7.3）：明るめの粘膜（演出）
@@ -565,6 +565,24 @@ export class WorldPainter {
     } else {
       for (let i = 0; i < 9; i++) this.put(cx - 4 + i, y0 + 9 - (i >> 2), hexToRgb('#4a4a58'));
     }
+  }
+
+  /**
+   * 絵を縦に分けたキャンバス（v0.9.2）。地図が1050行（16800 px）になり、1枚の絵では WebGL の
+   * 最大の大きさ（多くの端末で16384 px）を超えたので、chunkH px ごとに分けて貼る。描く中身は同じ
+   */
+  toCanvases(chunkH: number): { y: number; canvas: HTMLCanvasElement }[] {
+    const out: { y: number; canvas: HTMLCanvasElement }[] = [];
+    for (let y = 0; y < this.h; y += chunkH) {
+      const h = Math.min(chunkH, this.h - y);
+      const c = document.createElement('canvas');
+      c.width = this.w;
+      c.height = h;
+      const part = this.data.subarray(y * this.w * 4, (y + h) * this.w * 4);
+      c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(part), this.w, h), 0, 0);
+      out.push({ y, canvas: c });
+    }
+    return out;
   }
 
   toCanvas(): HTMLCanvasElement {

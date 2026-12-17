@@ -86,6 +86,9 @@ export const AREAS: Area[] = [
   { id: 'latcanal_room', name: '外側半規管', en: 'Lateral semicircular canal', y0: 930, y1: 949 },
   { id: 'antcanal_room', name: '前半規管', en: 'Anterior semicircular canal', y0: 950, y1: 969 },
   { id: 'postcanal_room', name: '後半規管', en: 'Posterior semicircular canal', y0: 970, y1: 989 },
+  // 蝸牛（v0.9.2：設計レビュー128）
+  { id: 'cochlea_room', name: '渦巻の塔', en: 'Cochlea', y0: 990, y1: 1029 },
+  { id: 'apex_room', name: '蝸牛の頂', en: 'Cochlear apex', y0: 1030, y1: 1049 },
 ];
 
 /** 行が属するエリア（範囲外は端のエリア） */

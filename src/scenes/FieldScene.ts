@@ -23,6 +23,8 @@ import { registerThroatArt } from '../art/throatArt';
 import { registerNeckArt } from '../art/neckArt';
 import { registerInnerArt } from '../art/innerArt';
 import { otolithPos, OTOLITH, tiltDir, tiltPhase } from '../systems/innerEar';
+import { APEX, APEX_PX, COCHLEA, cycleSec, dryRadius, FLOORS, fillSecFor, GAME_CLEAR_REWARD, HYDROPS, hydropsDamage, hydropsPhase, hydropsScale, hydropsWaveHits, hydropsWaveRadius, type HydropsPhase, waveGapAngle } from '../systems/cochlea';
+import { showEnding } from '../ui/ending';
 import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from '../systems/polyp';
 import { ABSCESS, abscessWaveHits, canSummonChain, CH6_CLEAR_REWARD, inHotFloor, isHot, waveRadius } from '../systems/abscess';
 import { glottisPhase, pushToward, SWALLOW, swallowPhase } from '../systems/larynx';
@@ -118,7 +120,7 @@ function newDragonAi(): DragonAi {
 
 /** 大きな敵（ボス・洞窟の主・幻の主・真珠竜）：押し戻されない・引き寄せられない・仲間にならない */
 function isBigDef(d: EnemyDef | undefined): boolean {
-  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult || d?.otolith); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
+  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult || d?.otolith || d?.hydrops); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
 }
 
 /** 出している仲間（設計レビュー41） */
@@ -211,6 +213,9 @@ const STONE_SHARD_GI0 = 63100; // 唾石の層がはがれたときに飛び出�
 const CYST_GI = 65000; // 第9章のボス「側頸嚢胞」（側頸に入ったときに出す。v0.8.2）
 const COLD_GI0 = 65100; // 嚢胞へ向かうかぜの粒（65100〜65999。再出現しない）
 const ADULT_GI: Record<AdultKind, number> = { bone: 66000, split: 66001, shell: 66002 }; // 真珠竜の成竜（部屋に入ったときに出す。v0.9.0）
+const WORLD_CHUNK = 4096; // 背景の絵を分ける高さ px（v0.9.2）
+const HYDROPS_GI = 68000; // ラスボス「内リンパ水腫」（頂の部屋に入ったときに出す。v0.9.2）
+const HYD_DROP_GI0 = 68100; // 水腫が出した内リンパのしずく（68100〜68999。再出現しない）
 const OTOLITH_GI0 = 67000; // 中ボス「迷い込んだ耳石」の3つ（67000〜67002。後半規管に入ったときに出す。v0.9.1）
 const CANAL_NAME: Record<CanalId, string> = { lat: '外側半規管', ant: '前半規管', post: '後半規管' };
 const ADULT_CHILD_GI0 = 66100; // 分かれる竜から分かれ出た子（66100〜66999。再出現しない）
@@ -396,6 +401,14 @@ export class FieldScene extends Phaser.Scene {
   private latCanalChestImg: Phaser.GameObjects.Image | null = null;
   private postFx = { t: 0, a: -Math.PI / 2, lastPhase: 'roll' as string, lastHp: -1 };
   private vertigoT = 0;
+  // 蝸牛「渦巻の塔」・頂の部屋（v0.9.2：設計レビュー128）
+  private bellImgs: Phaser.GameObjects.Image[] = [];
+  private summitDoorImg: Phaser.GameObjects.Image | null = null;
+  private cochleaDoorImg: Phaser.GameObjects.Image | null = null;
+  private towerG: Phaser.GameObjects.Graphics | null = null;
+  private hydG: Phaser.GameObjects.Graphics | null = null;
+  private hydFx = { u: 0, phase: 'ebb' as HydropsPhase, wave: -1, waveHit: false, waveN: 0, waterT: 0, lastPhase: 'ebb' as HydropsPhase, lastHp: -1 };
+  private nextHydDropGi = HYD_DROP_GI0;
   private abscessG: Phaser.GameObjects.Graphics | null = null;
   private maxLiquid: Phaser.GameObjects.Graphics | null = null;
   private inputLen = 0;
@@ -457,14 +470,15 @@ export class FieldScene extends Phaser.Scene {
     this.layer.setCollisionByExclusion([...WALKABLE]);
     this.layer.setDepth(-10);
     // 背景（設計レビュー15）：マップ全体を1枚の絵として描く。当たり判定は上のタイル層のまま
-    if (!this.textures.exists('world')) {
+    // v0.9.2：1枚だと WebGL の最大の大きさ（16384 px）を超えるので、縦 WORLD_CHUNK px ごとに分けて貼る（描く中身は同じ）
+    if (!this.textures.exists('world0')) {
       const wp = new WorldPainter(this.mapData);
       wp.paintTerrain();
       wp.paintEardrum(canalCenter(2));
       wp.paintVillage(VILLAGE_ROW);
-      this.textures.addCanvas('world', wp.toCanvas());
+      wp.toCanvases(WORLD_CHUNK).forEach((c, i) => this.textures.addCanvas(`world${i}`, c.canvas));
     }
-    this.add.image(0, 0, 'world').setOrigin(0, 0).setDepth(-5);
+    for (let i = 0; i * WORLD_CHUNK < MAP_H * TILE; i++) this.add.image(0, i * WORLD_CHUNK, `world${i}`).setOrigin(0, 0).setDepth(-5);
     // 外耳孔の門の梁（主人公より手前に描き、くぐって通る）
     this.add.image(5 * TILE, VILLAGE_ROW * TILE - 9, 'arch').setOrigin(0, 0).setDepth(8000);
     this.physics.world.setBounds(0, 0, MAP_W * TILE, MAP_H * TILE);
@@ -600,6 +614,7 @@ export class FieldScene extends Phaser.Scene {
     this.setupLarynx(); // 下咽頭・喉頭：喉頭蓋の扉・声門の扉・箱（v0.7.2）
     this.setupNeck(); // 頭頸部：外への扉・顔面神経・箱（v0.8.0）
     this.setupInner(); // 内耳：前庭窓の扉・箱（v0.9.1）
+    this.setupCochlea(); // 蝸牛：鈴・てっぺんの扉・波の模様（v0.9.2）
     if (ear().flags.part4Clear && !ear().flags.omenTold) this.time.delayedCall(2500, () => this.omen()); // すでに第4部をクリアしたセーブ（v0.9.0）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
@@ -623,7 +638,7 @@ export class FieldScene extends Phaser.Scene {
       (_p, en) => this.onTouchEnemy(en as Sprite),
       (_p, en) => {
         const d = ((en as Sprite).getData('st') as EnemyState | undefined)?.def;
-        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult || d?.otolith); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
+        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult || d?.otolith || d?.hydrops); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
       },
     );
 
@@ -803,6 +818,8 @@ export class FieldScene extends Phaser.Scene {
     this.updateAdults(dt); // 真珠竜の成竜（v0.9.0）
     this.checkInner(); // 内耳：扉の行き来・箱（v0.9.1）
     this.updatePostCanal(dt); // 後半規管：迷い込んだ耳石・めまいの演出（v0.9.1）
+    this.checkCochlea(); // 蝸牛：扉の行き来・鈴（v0.9.2）
+    this.updateApex(dt); // 頂の部屋：内リンパ水腫（v0.9.2）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -1055,6 +1072,15 @@ export class FieldScene extends Phaser.Scene {
       if (amount < before && !ear().flags.adenoidHardHint) {
         ear().flags.adenoidHardHint = true;
         bus.emit('toast', { text: 'ふさがりが強くて本体が硬い。左右の張り出しを攻撃して、ふさがりを減らそう！', kind: 'warn' });
+      }
+    }
+    // 内リンパ水腫：満ちている間は、ふくらんだ袋が硬い（v0.9.2）
+    if (st.def.hydrops) {
+      const before = amount;
+      amount = hydropsDamage(amount, this.hydFx.phase);
+      if (amount < before && !ear().flags.hydHardHint) {
+        ear().flags.hydHardHint = true;
+        bus.emit('toast', { text: 'ふくらんだ袋は硬い。水が引いて、しぼんだときが攻めどき！', kind: 'warn' });
       }
     }
     if (st.def.guard === 'lobe') this.adeno.block = blockAfterLobeHit(this.adeno.block, amount);
@@ -4126,7 +4152,8 @@ export class FieldScene extends Phaser.Scene {
     const at = (t: { tx: number; ty: number }): [number, number] => [t.tx * TILE + 8, t.ty * TILE + 8];
     this.ovalDoorImg = this.add.image(INNER.oval.tx * TILE + 8, INNER.oval.ty * TILE + 16, 'nsg_door').setTint(0xc8d8f0).setDepth(INNER.oval.ty * TILE + 16);
     if (e.flags.pearlCoresAll) this.ovalDoorImg.setAlpha(0.55);
-    this.add.image(...at(INNER.vest.cochleaDoor), 'nsg_door').setTint(0x90a8d0).setDepth(INNER.vest.cochleaDoor.ty * TILE + 8);
+    this.cochleaDoorImg = this.add.image(INNER.vest.cochleaDoor.tx * TILE + 8, INNER.vest.cochleaDoor.ty * TILE + 16, 'nsg_door').setTint(0x90a8d0).setDepth(INNER.vest.cochleaDoor.ty * TILE + 16);
+    if (e.flags.otolithDefeated) this.cochleaDoorImg.setAlpha(0.55); // 蝸牛の扉が開く（v0.9.2）
     this.latCanalChestImg = this.add.image(...at(INNER.latChest), e.flags.latCanalChest ? 'nook_chest1' : 'nook_chest0').setDepth(INNER.latChest.ty * TILE + 8);
   }
 
@@ -4241,6 +4268,7 @@ export class FieldScene extends Phaser.Scene {
     const e = ear();
     if (this.otoliths().length > 0 || e.flags.otolithDefeated) return;
     e.flags.otolithDefeated = true;
+    this.cochleaDoorImg?.setAlpha(0.55); // 蝸牛の扉が開く（v0.9.2）
     this.cameras.main.setRotation(0);
     this.cameras.main.shake(300, 0.006);
     bus.emit('dialog', {
@@ -4251,10 +4279,10 @@ export class FieldScene extends Phaser.Scene {
         '※耳石が輪の通路を転がる・頭の向きが変わると向きが逆になる・画面のゆれは演出で、病気の実際の進み方や治療を表すものではありません。このゲームは医師の監修を受けていません。出典：StatPearls「Benign Paroxysmal Positional Vertigo」ほか',
       ],
       onClose: () => {
-        bus.emit('toast', { text: `中ボス「${OTOLITH.name}」を倒した！ 前庭の西の扉の向こうで、水の音がする`, kind: 'good' });
+        bus.emit('toast', { text: `中ボス「${OTOLITH.name}」を倒した！ 前庭の西の扉が開いた`, kind: 'good' });
         bus.emit('dialog', {
           speaker: '教授（伝声管）',
-          lines: ['よくやった。……前庭の西、蝸牛のほうから、水が満ちていくような低い音がする。', '渦巻の塔へ入る支度は、準備ができたら知らせる。'],
+          lines: ['よくやった。……前庭の西、蝸牛のほうから、水が満ちていくような低い音がする。', '西の扉が開いた。渦巻の塔 ── 蝸牛だ。響きの乱れのもとは、塔のてっぺんにある。'],
           onClose: () => void this.save(false),
         });
       },
@@ -4279,6 +4307,313 @@ export class FieldScene extends Phaser.Scene {
         // 台帳 MED-INE-02（等級A）
         '3つの半規管（外側・前・後）は、互いに直角に並んでいます。',
         '※ここでは3つを別々の輪の部屋として描いています（演出）。このゲームは医師の監修を受けていません。出典：GPnotebook「Anatomy of the inner ear」ほか',
+      ],
+    });
+  }
+
+  // ---------------- 終章 蝸牛「渦巻の塔」とラスボス「内リンパ水腫」・エンディング（v0.9.2：設計レビュー128） ----------------
+
+  /** 塔の鈴・てっぺんの扉の絵、壁ぎわの波の模様（下ほど細かい＝高い音、上ほどゆったり＝低い音：MED-INE-03 の演出） */
+  private setupCochlea(): void {
+    const e = ear();
+    this.bellImgs = FLOORS.map((f) => this.add.image(f.bell.tx * TILE + 8, f.bell.ty * TILE + 8, e.flags[`cbell${f.n}`] ? 'cbell1' : 'cbell0').setDepth(f.bell.ty * TILE + 8));
+    const sd = COCHLEA.summitDoor;
+    this.summitDoorImg = this.add.image(sd.tx * TILE + 8, sd.ty * TILE + 16, 'nsg_door').setTint(0xa8c0e8).setDepth(sd.ty * TILE + 16);
+    if (this.bellsRung() >= FLOORS.length) this.summitDoorImg.setAlpha(0.55);
+    this.towerG = this.add.graphics().setDepth(1);
+    this.drawTowerWaves();
+  }
+
+  private bellsRung(): number {
+    const e = ear();
+    return FLOORS.filter((f) => e.flags[`cbell${f.n}`]).length;
+  }
+
+  /** 各階の上の壁ぎわに波の模様。鳴らした階は明るく光る */
+  private drawTowerWaves(): void {
+    const g = this.towerG;
+    if (!g) return;
+    g.clear();
+    const e = ear();
+    for (const f of FLOORS) {
+      const lit = !!e.flags[`cbell${f.n}`];
+      g.lineStyle(1.5, lit ? 0xfff0a0 : 0x8aa0c8, lit ? 0.9 : 0.45);
+      const y = f.y0 * TILE + 3;
+      const x0 = f.x0 * TILE + 2;
+      const x1 = (f.x1 + 1) * TILE - 2;
+      g.beginPath();
+      for (let x = x0; x <= x1; x += 1) {
+        const yy = y + Math.sin(((x - x0) / f.wave) * Math.PI * 2) * 2.2;
+        if (x === x0) g.moveTo(x, yy);
+        else g.lineTo(x, yy);
+      }
+      g.strokePath();
+    }
+  }
+
+  /** 蝸牛の扉の行き来・鈴・てっぺんの扉 */
+  private checkCochlea(): void {
+    const e = ear();
+    const p = this.player;
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    const go = (t: { tx: number; ty: number }, msg: string) => {
+      this.teleport(t.tx, t.ty);
+      bus.emit('toast', { text: msg, kind: 'info' });
+    };
+    const cd = INNER.vest.cochleaDoor;
+    if (this.areaId === 'vestibule_room') {
+      if (e.flags.otolithDefeated && (near(cd, 10) || near({ tx: cd.tx, ty: cd.ty + 1 }, 10))) {
+        go(COCHLEA.arrive, '西の扉をくぐって、蝸牛へ ── 渦巻の塔');
+        this.memoOnceThroat('cochleaMemo', () => this.cochleaMemo());
+      }
+      return;
+    }
+    if (this.areaId === 'cochlea_room') {
+      const en = COCHLEA.entry;
+      if (near(en, 9) || near({ tx: en.tx, ty: en.ty - 1 }, 9)) return go(INNER.vest.fromCochlea, '前庭へ戻った');
+      for (const f of FLOORS) {
+        const key = `cbell${f.n}`;
+        if (e.flags[key] || !near(f.bell, 14)) continue;
+        e.flags[key] = true;
+        this.bellImgs[f.n - 1]?.setTexture('cbell1');
+        this.drawTowerWaves();
+        const n = this.bellsRung();
+        this.popNumber(f.bell.tx * TILE + 8, f.bell.ty * TILE - 6, `${f.pitch}♪`, '#fff0a0');
+        this.puff(f.bell.tx * TILE + 8, f.bell.ty * TILE + 4, 0xfff0c0);
+        bus.emit('toast', { text: n < FLOORS.length ? `${f.n}階の鈴：${f.pitch}が響いた（${n}/${FLOORS.length}）` : `5つの鈴が鳴った！ 塔のてっぺんの扉が開いた`, kind: 'good' });
+        if (n >= FLOORS.length) this.summitDoorImg?.setAlpha(0.55);
+        if (f.n === 1 || f.n === FLOORS.length) this.memoOnceThroat('pitchMemo', () => this.pitchMemo());
+        void this.save(false);
+      }
+      const sd = COCHLEA.summitDoor;
+      if (this.bellsRung() >= FLOORS.length && (near(sd, 10) || near({ tx: sd.tx, ty: sd.ty + 1 }, 10))) {
+        go(APEX.arrive, e.flags.hydropsDefeated ? '蝸牛の頂へ。水は静かに引いている' : '塔のてっぺん ── 蝸牛の頂へ');
+      }
+      return;
+    }
+    if (this.areaId === 'apex_room') {
+      const d = APEX.door;
+      if (near(d, 9) || near({ tx: d.tx, ty: d.ty + 1 }, 9)) go(COCHLEA.fromSummit, '塔の5階へ戻った');
+    }
+  }
+
+  private hydropsSprite(): Sprite | undefined {
+    return this.aliveEnemies().find((s) => !!(s.getData('st') as EnemyState).def.hydrops);
+  }
+
+  private hydDrops(): Sprite[] {
+    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).group >= HYD_DROP_GI0 && (s.getData('st') as EnemyState).group < HYD_DROP_GI0 + 900);
+  }
+
+  private resetHydFx(): void {
+    this.hydFx = { u: 0, phase: 'ebb', wave: -1, waveHit: false, waveN: 0, waterT: 0, lastPhase: 'ebb', lastHp: -1 };
+    this.hydG?.clear();
+  }
+
+  /** 頂の部屋：内リンパ水腫。満ちる → 満ちきる（発作の波）→ 引く をくり返す */
+  private updateApex(dt: number): void {
+    if (this.areaId !== 'apex_room' || this.dead || !this.player.active) {
+      this.hydG?.clear();
+      return;
+    }
+    const e = ear();
+    if (e.flags.hydropsDefeated) {
+      this.hydG?.clear();
+      return;
+    }
+    if (!this.hydG) this.hydG = this.add.graphics().setDepth(3);
+    const g = this.hydG;
+    g.clear();
+    const fx = this.hydFx;
+    let h = this.hydropsSprite();
+    if (!h) {
+      this.spawnGroup(HYDROPS_GI, { kind: 'hydrops', tx: APEX.cx, ty: APEX.cy, zone: -1 }, 1);
+      h = this.hydropsSprite();
+      this.resetHydFx();
+      if (!e.flags.hydropsSeen) {
+        e.flags.hydropsSeen = true;
+        this.time.delayedCall(300, () => bus.emit('toast', { text: '膜の袋に、内リンパがたまりすぎている……！ 満ちて、引いて、また満ちる', kind: 'warn' }));
+      }
+    }
+    if (!h) return;
+    const hst = h.getData('st') as EnemyState;
+    (h.body as Body).reset(APEX_PX.x, APEX_PX.y);
+    const frac = hst.hp / HYDROPS.hp;
+    fx.u += dt;
+    if (fx.u >= cycleSec(frac)) fx.u -= cycleSec(frac);
+    const { phase, k } = hydropsPhase(fx.u, frac);
+    fx.phase = phase;
+    const dryR = dryRadius(phase, k);
+    // ボスの大きさ・絵（満ちるほどふくらむ）
+    const sc = hydropsScale(dryR);
+    h.setScale(sc * (1 + 0.02 * Math.sin(this.time.now / 300)));
+    h.setTexture(phase === 'ebb' ? 'hydrops' : 'hydrops_f1');
+    // 水（乾いた円の外）
+    const roomR = APEX.r * TILE + 8;
+    if (dryR < roomR) {
+      // 太い線の円は放射状の筋に見えるので、輪を細かい台形に分けて塗る
+      g.fillStyle(0x3c78c8, 0.38);
+      const N = 72;
+      for (let i = 0; i < N; i++) {
+        const a0 = (i / N) * Math.PI * 2;
+        const a1 = ((i + 1) / N) * Math.PI * 2;
+        g.beginPath();
+        g.moveTo(APEX_PX.x + Math.cos(a0) * dryR, APEX_PX.y + Math.sin(a0) * dryR);
+        g.lineTo(APEX_PX.x + Math.cos(a0) * roomR, APEX_PX.y + Math.sin(a0) * roomR);
+        g.lineTo(APEX_PX.x + Math.cos(a1) * roomR, APEX_PX.y + Math.sin(a1) * roomR);
+        g.lineTo(APEX_PX.x + Math.cos(a1) * dryR, APEX_PX.y + Math.sin(a1) * dryR);
+        g.closePath();
+        g.fillPath();
+      }
+    }
+    g.lineStyle(2, 0xb8e0ff, 0.7).strokeCircle(APEX_PX.x, APEX_PX.y, dryR);
+    // 水の中：遅くなり、少しずつ体力が減る（無敵時間はつけない：波をよける邪魔をしない）
+    const p = this.player;
+    const dist = Phaser.Math.Distance.Between(p.x, p.y, APEX_PX.x, APEX_PX.y);
+    if (dist > dryR) {
+      this.slowUntil = Math.max(this.slowUntil, this.time.now + 120);
+      this.slowMul = HYDROPS.waterSlow;
+      fx.waterT -= dt;
+      if (fx.waterT <= 0) {
+        fx.waterT = HYDROPS.waterTick;
+        this.waterHurt(contactDamage(HYDROPS.waterDmg, derived().res));
+      }
+      if (!e.flags.hydWaterHint) {
+        e.flags.hydWaterHint = true;
+        bus.emit('toast', { text: '水につかると動きが遅くなる。満ちている間は、ふくらんだ袋も硬い。引いたときが攻めどき！', kind: 'warn' });
+      }
+    } else fx.waterT = 0;
+    // 満ちきったとき：発作の波（切れ目に立てばよけられる）・しずくを出す
+    if (phase === 'full' && fx.lastPhase !== 'full') {
+      fx.wave = 0;
+      fx.waveHit = false;
+      fx.waveN += 1;
+      this.popNumber(APEX_PX.x, APEX_PX.y - 44, '発作の波！', '#a0d8ff');
+      const room = HYDROPS.dropsMax - this.hydDrops().length;
+      for (let n = 0; n < Math.min(HYDROPS.dropsPerFull, room); n++) {
+        const a = waveGapAngle(fx.waveN * 3 + n) + Math.PI;
+        const tx = Math.round(APEX.cx + Math.cos(a) * 6);
+        const ty = Math.round(APEX.cy + Math.sin(a) * 6);
+        this.spawnGroup(this.nextHydDropGi++, { kind: 'endodrop', tx, ty, zone: -1 }, 1);
+      }
+    }
+    const gapA = waveGapAngle(fx.waveN);
+    // 満ちる終わりの1秒：切れ目の向きを前もって見せる
+    if (phase === 'fill' && k > 1 - 1 / fillSecFor(frac)) {
+      const on = Math.floor(this.time.now / 120) % 2 === 0;
+      const ga = waveGapAngle(fx.waveN + 1);
+      g.lineStyle(3, 0xfff0a0, on ? 0.9 : 0.4);
+      g.beginPath();
+      g.arc(APEX_PX.x, APEX_PX.y, 40, ga - HYDROPS.waveGap / 2, ga + HYDROPS.waveGap / 2);
+      g.strokePath();
+    }
+    if (fx.wave >= 0) {
+      fx.wave += dt;
+      const r = hydropsWaveRadius(fx.wave);
+      g.lineStyle(HYDROPS.waveWidth, 0x9cd0ff, 0.6);
+      g.beginPath();
+      g.arc(APEX_PX.x, APEX_PX.y, r, gapA + HYDROPS.waveGap / 2, gapA + Math.PI * 2 - HYDROPS.waveGap / 2);
+      g.strokePath();
+      const ang = Math.atan2(p.y - APEX_PX.y, p.x - APEX_PX.x);
+      if (!fx.waveHit && hydropsWaveHits(dist, ang, r, gapA)) {
+        fx.waveHit = true;
+        this.hurtPlayer(contactDamage(HYDROPS.waveAtk, derived().res));
+      }
+      if (fx.wave >= HYDROPS.waveGrow) fx.wave = -1;
+    }
+    fx.lastPhase = phase;
+    // 体力が減ったら、めまいの演出（v0.9.1 と同じ。操作はずらさない）
+    if (fx.lastHp >= 0 && e.hp < fx.lastHp) this.vertigo();
+    fx.lastHp = e.hp;
+  }
+
+  /** 水の中の小さなダメージ（無敵時間をつけない） */
+  private waterHurt(dmg: number): void {
+    if (this.dead) return;
+    const e = ear();
+    e.hp = Math.max(0, e.hp - dmg);
+    this.popNumber(this.player.x, this.player.y - 12, `-${fmtNum(dmg)}`, '#80b8ff');
+    bus.emit('hud');
+    if (e.hp <= 0) this.die();
+  }
+
+  /** 内リンパ水腫を倒したとき：医学メモ → 響きが塔に届く → エンディング */
+  private hydropsDown(): void {
+    const e = ear();
+    if (e.flags.hydropsDefeated) return;
+    e.flags.hydropsDefeated = true;
+    for (const q of this.hydDrops()) q.destroy();
+    this.hydG?.clear();
+    this.cameras.main.setRotation(0);
+    this.cameras.main.shake(400, 0.006);
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-MEN-01（等級A）
+        'メニエール病は慢性の内耳の病気で、くり返すめまい・変動する感音難聴（低〜中音域が多い）・耳鳴・耳のつまった感じが特徴とされます。40〜60歳に多いとされます。',
+        '主な組織の変化は内リンパ水腫で、膜迷路に内リンパがたまりすぎ、蝸牛と前庭のはたらきが発作のように乱れます。原因はまだよく分かっていません。',
+        '※水が満ちる・引く・発作の波・画面のゆれは演出で、病気の実際の進み方や治療を表すものではありません。このゲームは医師の監修を受けていません。医学的な説明は公開されている資料の要約で、正確さを保証するものではありません。診察や治療の判断には使わないでください。出典：StatPearls「Ménière Disease」',
+      ],
+      onClose: () => this.reachTower(),
+    });
+  }
+
+  /** 響きが塔に届く（白く光る・響きの粒がのぼる）→ 教授とヒビキ → エンディングの画面 */
+  private reachTower(): void {
+    const e = ear();
+    this.cameras.main.flash(900, 255, 252, 236);
+    for (let k = 0; k < 14; k++) {
+      const x = APEX_PX.x + (this.fxRand() - 0.5) * 180;
+      const y = APEX_PX.y + 60 + this.fxRand() * 40;
+      const dot = this.add.circle(x, y, 2.5, 0xfff0b0, 0.9).setDepth(19500);
+      this.tweens.add({ targets: dot, y: y - 160, alpha: 0, duration: 1800 + k * 60, delay: k * 70, onComplete: () => dot.destroy() });
+    }
+    const titles = store.data!.series.titles;
+    if (!titles.includes(GAME_CLEAR_REWARD.title)) titles.push(GAME_CLEAR_REWARD.title);
+    e.money += GAME_CLEAR_REWARD.money;
+    bus.emit('questExp', { amount: GAME_CLEAR_REWARD.exp });
+    e.flags.gameClear = true;
+    void this.save(false);
+    bus.emit('dialog', { speaker: 'ヒビキ', lines: ['水が引いていく……。塔のてっぺんまで、響きがのぼってくる！'] });
+    bus.emit('dialog', {
+      speaker: '教授（伝声管）',
+      lines: [
+        '……聞こえる。響きが、渦巻の塔に届いた。',
+        '外耳から鼓膜、耳小骨、鼻、のど、首 ── そして内耳。よく歩いた。君はもう、立派な耳の守り人だ。',
+        '……ただ、頭の骨の向こう、首の奥にも、まだ門があるらしい。それは、また今度話そう。',
+      ],
+      // 会話を閉じたあとにゲームが動き出す（menuClose）ので、少し待ってから止めてエンディングを出す
+      onClose: () =>
+        this.time.delayedCall(150, () => {
+          this.scene.pause();
+          void showEnding({ name: store.data!.series.name, level: e.level, titles: titles.length, flags: e.flags }).then(() => {
+            this.scene.resume();
+            bus.emit('toast', { text: `耳鼻科編 クリア！ 称号「${GAME_CLEAR_REWARD.title}」・研究費${GAME_CLEAR_REWARD.money}`, kind: 'good' });
+            bus.emit('hud');
+            void this.save(false);
+          });
+        }),
+    });
+  }
+
+  private cochleaMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-INE-01・02（等級A）
+        '蝸牛は、液で満たされたらせん形の器官です。2回転半のらせんで、中は3つの階（前庭階・中央階・鼓室階）に分かれています。',
+        '※ここでは、1つの階を半回転として、5つの階をのぼる塔として描いています。上の階ほど細くするのも演出です。このゲームは医師の監修を受けていません。出典：GPnotebook「Anatomy of the inner ear」、Stanford Medicine「A Patient\'s Guide to the Normal Ear」ほか',
+      ],
+    });
+  }
+
+  private pitchMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-INE-03（等級A）
+        '蝸牛の頂の有毛細胞は低い音に、基部（前庭窓の近く）の有毛細胞は高い音に応じます。',
+        '※鈴の音の高さを5段に分けたこと・波の模様は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Anatomy, Head and Neck: Inner Ear」',
       ],
     });
   }
@@ -5536,9 +5871,13 @@ export class FieldScene extends Phaser.Scene {
       const y = sp.ty * TILE + 8 + o.dy;
       const s = this.enemies.create(x, y, bigPlug ? 'plug0' : def.kind) as Sprite;
       made.push(s);
-      if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core' && !def.abscess && !def.nodule && !def.sialolith && !def.cyst) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
+      if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core' && !def.abscess && !def.nodule && !def.sialolith && !def.cyst && !def.hydrops) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
       const b = s.body as Body;
-      if (def.otolith) {
+      if (def.hydrops) {
+        // 内リンパ水腫（48×48。v0.9.2）：動かない。大きさは満ち引きで変える
+        b.setSize(34, 30).setOffset(7, 12);
+        b.setImmovable(true);
+      } else if (def.otolith) {
         // 迷い込んだ耳石（48×48の絵。v0.9.1）：当たり判定は小さめ（3マスの通路で、端に寄ればすれ違える）。押されない
         b.setSize(20, 20).setOffset(14, 16);
         b.setImmovable(true);
@@ -5625,6 +5964,7 @@ export class FieldScene extends Phaser.Scene {
         continue;
       }
       if (def.cyst) continue; // 側頸嚢胞は、ふくらみに合わせて自分で大きさを変える（v0.8.2）
+      if (def.hydrops) continue; // 内リンパ水腫は、満ち引きに合わせて自分で大きさを変える（v0.9.2）
       if (def.otolith) continue; // 迷い込んだ耳石は、ふくらむ動きをつけない（当たり判定の大きさを変えない：v0.9.1）
       if (def.adult) {
         // 真珠竜の成竜（v0.9.0）：第2章の真珠竜の絵（2コマ）を大きくし、育ち方の色をつける
@@ -5722,7 +6062,7 @@ export class FieldScene extends Phaser.Scene {
         this.moveColdbug(s, b);
         continue;
       }
-      if (st.def.fungus === 'core' || st.def.fishbone || st.def.abscess || st.def.nodule || st.def.sialolith || st.def.cyst || st.def.otolith) {
+      if (st.def.fungus === 'core' || st.def.fishbone || st.def.abscess || st.def.nodule || st.def.sialolith || st.def.cyst || st.def.otolith || st.def.hydrops) {
         b.setVelocity(0, 0);
         continue;
       }
@@ -6073,6 +6413,7 @@ export class FieldScene extends Phaser.Scene {
     if (st.def.cyst) this.cystDown(); // 側頸嚢胞（v0.8.2）
     if (st.def.adult) this.adultDown(st.def.adult); // 真珠竜の成竜（v0.9.0）
     if (st.def.otolith) this.otolithDown(); // 迷い込んだ耳石（v0.9.1）
+    if (st.def.hydrops) this.hydropsDown(); // 内リンパ水腫・エンディング（v0.9.2）
     if (st.def.kind === 'pebble') this.memoOnceThroat('pebbleMemo', () => this.pebbleMemo()); // 小さな唾石（v0.8.0）
     if (st.def.kind === 'rhino' && !ear().flags.rhinoMemo) {
       ear().flags.rhinoMemo = true;
@@ -6202,6 +6543,7 @@ export class FieldScene extends Phaser.Scene {
     this.resetDuctFx(); // ワルトン管（v0.8.1）
     this.resetLatFx(); // 側頸（v0.8.2）
     this.resetPostFx(); // 後半規管（v0.9.1）
+    this.resetHydFx(); // 頂の部屋（v0.9.2）
     this.pushVX = 0;
     this.pushVY = 0;
     e.sp = derived().maxSp;
@@ -6479,6 +6821,14 @@ export class FieldScene extends Phaser.Scene {
       if (db) {
         const dst = db.getData('st') as EnemyState;
         bus.emit('boss', { show: true, name: dst.def.name, hp: dst.hp, max: dst.def.hp, noGauge: true });
+        return;
+      }
+      // 内リンパ水腫（v0.9.2）：段階も出す
+      const hyd = this.areaId === 'apex_room' ? this.hydropsSprite() : undefined;
+      if (hyd) {
+        const hst = hyd.getData('st') as EnemyState;
+        const ph = this.hydFx.phase === 'fill' ? '満ちていく' : this.hydFx.phase === 'full' ? '満ちきった' : '引いている';
+        bus.emit('boss', { show: true, name: `${HYDROPS.name}（${ph}）`, hp: hst.hp, max: HYDROPS.hp, noGauge: true });
         return;
       }
       // 迷い込んだ耳石（v0.9.1）：3つの体力の合計
@@ -6978,8 +7328,12 @@ export class FieldScene extends Phaser.Scene {
                     : '扁桃の裏への扉：奥から嫌な熱気がする'
                   : sg.id === 'tymp_oval' && e.flags.pearlCoresAll
                     ? '前庭窓の扉：内耳へ（開いている）'
+                  : sg.id === 'vest_cochlea' && e.flags.hydropsDefeated
+                    ? '西の扉：蝸牛（渦巻の塔）へ。水の音は、もうしない'
                   : sg.id === 'vest_cochlea' && e.flags.otolithDefeated
-                    ? '西の扉：蝸牛へ。扉の向こうで、水が満ちていくような低い音がする'
+                    ? '西の扉：蝸牛（渦巻の塔）へ（開いている）。水が満ちていくような低い音がする'
+                  : sg.id === 'coch_summit' && FLOORS.every((f) => e.flags[`cbell${f.n}`])
+                    ? '東の扉：塔のてっぺん（頂の部屋）へ（開いている）'
                   : sg.id === 'smg_east' && e.flags.ch8Clear
                     ? '東の扉：首の横（側頸）へ（開いている）'
                   : sg.id === 'lat_down' && e.flags.cystDefeated
