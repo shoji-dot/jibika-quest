@@ -18,7 +18,7 @@ export interface Area {
   y1: number;
 }
 
-/** 上から順に、行0〜899をすきまなく区切る */
+/** 上から順に、行0〜989をすきまなく区切る */
 export const AREAS: Area[] = [
   { id: 'gate', name: '鼓膜の間', en: 'Tympanic membrane', y0: 0, y1: 9 },
   { id: 'canal3', name: '外耳道3（骨部の奥）', en: 'Bony part (deep)', y0: 10, y1: 49 },
@@ -81,6 +81,11 @@ export const AREAS: Area[] = [
   // 第9章 首（v0.8.2：設計レビュー120）
   { id: 'latneck_room', name: '側頸', en: 'Lateral neck', y0: 840, y1: 869 },
   { id: 'thyroid_room', name: '甲状腺', en: 'Thyroid gland', y0: 870, y1: 899 },
+  // 終章 内耳（v0.9.1：設計レビュー126）
+  { id: 'vestibule_room', name: '前庭', en: 'Vestibule', y0: 900, y1: 929 },
+  { id: 'latcanal_room', name: '外側半規管', en: 'Lateral semicircular canal', y0: 930, y1: 949 },
+  { id: 'antcanal_room', name: '前半規管', en: 'Anterior semicircular canal', y0: 950, y1: 969 },
+  { id: 'postcanal_room', name: '後半規管', en: 'Posterior semicircular canal', y0: 970, y1: 989 },
 ];
 
 /** 行が属するエリア（範囲外は端のエリア） */

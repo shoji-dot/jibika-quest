@@ -9,7 +9,7 @@ import { ATTIC, BED_TILE, BED_WAKE, DREAM_CLOCK, DREAM_ROOM, DREAM_STAIRS, DREAM
 import { BOSS_ESCORT, bossFirstShards, DREAM, DREAM_KINDS, DREAM_SHARD, dreamBossDef, dreamDef, dreamRecord, enemyCount, isBossFloor, reachFloor, WAKE_LINE_CHANCE, WAKE_LINES } from '../systems/dream';
 import { classSkillOf, PARTY_TIME, partySpeedMul, ROUNDS } from '../systems/classSkills';
 import { registerChapter2Art } from '../art/chapter2Art';
-import { DEEP, FOLDS, GATE_RETURN, HILL, inNoCarveZone, scmX, LARYNX, MAXILLA, NECK, NOSE, NP, OMC, SINUS, THROAT, TONSIL_BACK, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
+import { CANAL_IDS, type CanalId, DEEP, FOLDS, GATE_RETURN, HILL, INNER, inNoCarveZone, scmX, LARYNX, MAXILLA, NECK, NOSE, NP, OMC, SINUS, THROAT, TONSIL_BACK, swellRow, TUBE, TYMP, TYMP_ARRIVE, TYMP_DOOR, TYMP_SIGNS } from '../data/map';
 import { doorOpenSec, shouldYawn, TUBE_DOOR } from '../systems/eustachian';
 import { registerHillArt } from '../art/hillArt';
 import { carveCrystal, CRYSTAL, crystalStage } from '../systems/tragusHill';
@@ -21,6 +21,8 @@ import { registerPolypArt } from '../art/polypArt';
 import { registerSinusArt } from '../art/sinusArt';
 import { registerThroatArt } from '../art/throatArt';
 import { registerNeckArt } from '../art/neckArt';
+import { registerInnerArt } from '../art/innerArt';
+import { otolithPos, OTOLITH, tiltDir, tiltPhase } from '../systems/innerEar';
 import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from '../systems/polyp';
 import { ABSCESS, abscessWaveHits, canSummonChain, CH6_CLEAR_REWARD, inHotFloor, isHot, waveRadius } from '../systems/abscess';
 import { glottisPhase, pushToward, SWALLOW, swallowPhase } from '../systems/larynx';
@@ -116,7 +118,7 @@ function newDragonAi(): DragonAi {
 
 /** 大きな敵（ボス・洞窟の主・幻の主・真珠竜）：押し戻されない・引き寄せられない・仲間にならない */
 function isBigDef(d: EnemyDef | undefined): boolean {
-  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
+  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult || d?.otolith); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
 }
 
 /** 出している仲間（設計レビュー41） */
@@ -209,6 +211,8 @@ const STONE_SHARD_GI0 = 63100; // 唾石の層がはがれたときに飛び出�
 const CYST_GI = 65000; // 第9章のボス「側頸嚢胞」（側頸に入ったときに出す。v0.8.2）
 const COLD_GI0 = 65100; // 嚢胞へ向かうかぜの粒（65100〜65999。再出現しない）
 const ADULT_GI: Record<AdultKind, number> = { bone: 66000, split: 66001, shell: 66002 }; // 真珠竜の成竜（部屋に入ったときに出す。v0.9.0）
+const OTOLITH_GI0 = 67000; // 中ボス「迷い込んだ耳石」の3つ（67000〜67002。後半規管に入ったときに出す。v0.9.1）
+const CANAL_NAME: Record<CanalId, string> = { lat: '外側半規管', ant: '前半規管', post: '後半規管' };
 const ADULT_CHILD_GI0 = 66100; // 分かれる竜から分かれ出た子（66100〜66999。再出現しない）
 const NOSE_GI0 = 20000; // 鼻腔：ダニのかけらが分かれた小さい方（再出現しない。v0.6.0）
 const NP_SUMMON_KINDS: EnemyKind[] = ['np_pneumo', 'np_hflu', 'np_morax', 'np_staph'];
@@ -387,6 +391,11 @@ export class FieldScene extends Phaser.Scene {
   // 真珠竜の成竜（v0.9.0：設計レビュー124）
   private adultG: Phaser.GameObjects.Graphics | null = null;
   private nextAdultChildGi = ADULT_CHILD_GI0;
+  // 内耳（v0.9.1：設計レビュー126）
+  private ovalDoorImg: Phaser.GameObjects.Image | null = null;
+  private latCanalChestImg: Phaser.GameObjects.Image | null = null;
+  private postFx = { t: 0, a: -Math.PI / 2, lastPhase: 'roll' as string, lastHp: -1 };
+  private vertigoT = 0;
   private abscessG: Phaser.GameObjects.Graphics | null = null;
   private maxLiquid: Phaser.GameObjects.Graphics | null = null;
   private inputLen = 0;
@@ -436,6 +445,7 @@ export class FieldScene extends Phaser.Scene {
     registerSinusArt(this); // 副鼻腔の敵の絵（v0.6.2）
     registerThroatArt(this); // 中咽頭の敵の絵（v0.7.0）
     registerNeckArt(this); // 頭頸部の敵の絵（v0.8.0）
+    registerInnerArt(this); // 内耳の敵の絵（v0.9.1）
     registerHillArt(this); // 耳珠の丘の絵（v0.4.5）
     this.mapData = buildMap();
     store.dreamFloor = 0; // 夢の中で終わっていても、読み込んだら起きている
@@ -589,6 +599,7 @@ export class FieldScene extends Phaser.Scene {
     this.setupThroat(); // 中咽頭：陰窩の穴・扉・箱（v0.7.0）
     this.setupLarynx(); // 下咽頭・喉頭：喉頭蓋の扉・声門の扉・箱（v0.7.2）
     this.setupNeck(); // 頭頸部：外への扉・顔面神経・箱（v0.8.0）
+    this.setupInner(); // 内耳：前庭窓の扉・箱（v0.9.1）
     if (ear().flags.part4Clear && !ear().flags.omenTold) this.time.delayedCall(2500, () => this.omen()); // すでに第4部をクリアしたセーブ（v0.9.0）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
@@ -612,7 +623,7 @@ export class FieldScene extends Phaser.Scene {
       (_p, en) => this.onTouchEnemy(en as Sprite),
       (_p, en) => {
         const d = ((en as Sprite).getData('st') as EnemyState | undefined)?.def;
-        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
+        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult || d?.otolith); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
       },
     );
 
@@ -790,6 +801,8 @@ export class FieldScene extends Phaser.Scene {
     this.updateLat(dt); // 側頸：側頸嚢胞・かぜの粒（v0.8.2）
     this.updateThyroid(); // 甲状腺：副甲状腺を探す（v0.8.2）
     this.updateAdults(dt); // 真珠竜の成竜（v0.9.0）
+    this.checkInner(); // 内耳：扉の行き来・箱（v0.9.1）
+    this.updatePostCanal(dt); // 後半規管：迷い込んだ耳石・めまいの演出（v0.9.1）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -4105,6 +4118,171 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
+  // ---------------- 終章 内耳：前庭・三半規管と中ボス「迷い込んだ耳石」（v0.9.1：設計レビュー126） ----------------
+
+  /** 前庭窓の扉・蝸牛の扉・外側半規管の箱の絵 */
+  private setupInner(): void {
+    const e = ear();
+    const at = (t: { tx: number; ty: number }): [number, number] => [t.tx * TILE + 8, t.ty * TILE + 8];
+    this.ovalDoorImg = this.add.image(INNER.oval.tx * TILE + 8, INNER.oval.ty * TILE + 16, 'nsg_door').setTint(0xc8d8f0).setDepth(INNER.oval.ty * TILE + 16);
+    if (e.flags.pearlCoresAll) this.ovalDoorImg.setAlpha(0.55);
+    this.add.image(...at(INNER.vest.cochleaDoor), 'nsg_door').setTint(0x90a8d0).setDepth(INNER.vest.cochleaDoor.ty * TILE + 8);
+    this.latCanalChestImg = this.add.image(...at(INNER.latChest), e.flags.latCanalChest ? 'nook_chest1' : 'nook_chest0').setDepth(INNER.latChest.ty * TILE + 8);
+  }
+
+  /** 内耳の扉の行き来・箱・医学メモ */
+  private checkInner(): void {
+    const e = ear();
+    const p = this.player;
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    const go = (t: { tx: number; ty: number }, msg: string) => {
+      this.teleport(t.tx, t.ty);
+      bus.emit('toast', { text: msg, kind: 'info' });
+    };
+    const v = INNER.vest;
+    if (this.areaId === 'tymp') {
+      if (e.flags.pearlCoresAll && (near(INNER.oval, 10) || near({ tx: INNER.oval.tx, ty: INNER.oval.ty + 1 }, 10))) {
+        go(v.arrive, '前庭窓の扉をくぐって、内耳へ ── 終章');
+        this.memoOnceThroat('innerVestMemo', () => this.innerVestMemo()); // 喉頭の前庭の vestMemo と名前が重ならないように
+      }
+      return;
+    }
+    if (this.areaId === 'vestibule_room') {
+      if (near(v.back, 9)) return go(INNER.fromInner, '鼓室へ戻った');
+      for (const id of CANAL_IDS) {
+        if (near(v.canalDoors[id], 10) || near({ tx: v.canalDoors[id].tx, ty: v.canalDoors[id].ty + 1 }, 10)) {
+          go(INNER.canals[id].arrive, `${CANAL_NAME[id]}へ`);
+          this.memoOnceThroat('canalMemo', () => this.canalMemo());
+          return;
+        }
+      }
+      return;
+    }
+    for (const id of CANAL_IDS) {
+      if (this.areaId !== `${id}canal_room`) continue;
+      const c = INNER.canals[id];
+      if (near(c.back, 9) || near({ tx: c.back.tx, ty: c.back.ty + 1 }, 9)) return go(v.fromCanal[id], '前庭へ戻った');
+      if (id === 'lat' && !e.flags.latCanalChest && near(INNER.latChest, 18)) {
+        e.flags.latCanalChest = true;
+        this.latCanalChestImg?.setTexture('nook_chest1');
+        const cx = INNER.latChest.tx * TILE + 8;
+        const cy = INNER.latChest.ty * TILE;
+        for (let k = 0; k < 6; k++) this.gainMaterial('m_drop', cx + (k - 2.5) * 9, cy + 14);
+        e.money += 4000;
+        this.popNumber(cx, cy - 6, '研究費+4000', '#ffd76a');
+        bus.emit('toast', { text: '外側半規管の箱を開けた！ しずく×6・研究費4000', kind: 'good' });
+        bus.emit('hud');
+        void this.save(false);
+      }
+    }
+  }
+
+  private otoliths(): Sprite[] {
+    return this.aliveEnemies().filter((s) => !!(s.getData('st') as EnemyState).def.otolith);
+  }
+
+  private resetPostFx(): void {
+    this.postFx = { t: 0, a: -Math.PI / 2, lastPhase: 'roll', lastHp: -1 };
+    this.cameras.main.setRotation(0);
+  }
+
+  /** めまいの演出：短く画面がゆれて傾く。操作はずらさない（設計レビュー122 §8） */
+  private vertigo(): void {
+    if (this.vertigoT > 0) return;
+    this.vertigoT = OTOLITH.vertigoSec;
+    const cam = this.cameras.main;
+    cam.shake(OTOLITH.vertigoSec * 1000, 0.004);
+    cam.setRotation(this.fxRand() < 0.5 ? -OTOLITH.vertigoRot : OTOLITH.vertigoRot);
+  }
+
+  /** 後半規管：耳石が輪を転がる。頭の向きが変わると止まって逆向きになる */
+  private updatePostCanal(dt: number): void {
+    if (this.vertigoT > 0) {
+      this.vertigoT -= dt;
+      if (this.vertigoT <= 0) this.cameras.main.setRotation(0);
+    }
+    if (this.areaId !== 'postcanal_room' || this.dead || !this.player.active) return;
+    const e = ear();
+    if (e.flags.otolithDefeated) return;
+    const fx = this.postFx;
+    let ots = this.otoliths();
+    if (!ots.length) {
+      for (let i = 0; i < OTOLITH.count; i++) {
+        const q = otolithPos(160, (INNER.canals.post.y0 + 10) * TILE, fx.a, i);
+        this.spawnGroup(OTOLITH_GI0 + i, { kind: 'otolith', tx: Math.floor(q.x / TILE), ty: Math.floor(q.y / TILE), zone: -1 }, 1);
+      }
+      ots = this.otoliths();
+      fx.t = 0;
+      if (!e.flags.otolithSeen) {
+        e.flags.otolithSeen = true;
+        this.time.delayedCall(300, () => bus.emit('toast', { text: 'はがれた耳石が、半規管の中をごろごろ転がっている……！', kind: 'warn' }));
+      }
+    }
+    fx.t += dt;
+    const ph = tiltPhase(fx.t);
+    if (ph === 'warn' && fx.lastPhase !== 'warn') this.popNumber(this.player.x, this.player.y - 22, '頭の向きが変わる……', '#c0e0ff');
+    fx.lastPhase = ph;
+    if (ph === 'roll') fx.a += tiltDir(fx.t) * OTOLITH.speed * dt;
+    const cy = (INNER.canals.post.y0 + 10) * TILE;
+    for (const s of ots) {
+      const i = (s.getData('st') as EnemyState).group - OTOLITH_GI0;
+      const q = otolithPos(160, cy, fx.a, i);
+      (s.body as Body).reset(q.x, q.y);
+      if (ph === 'warn') s.setTint(Math.floor(fx.t * 8) % 2 === 0 ? 0xffffff : 0xa0c8ff);
+      else s.clearTint();
+    }
+    // 耳石に当たって体力が減ったら、めまいの演出
+    if (fx.lastHp >= 0 && e.hp < fx.lastHp) this.vertigo();
+    fx.lastHp = e.hp;
+  }
+
+  /** 耳石を1つ倒したとき。3つとも倒すと中ボス撃破 */
+  private otolithDown(): void {
+    const e = ear();
+    if (this.otoliths().length > 0 || e.flags.otolithDefeated) return;
+    e.flags.otolithDefeated = true;
+    this.cameras.main.setRotation(0);
+    this.cameras.main.shake(300, 0.006);
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-BPPV-01（等級A）
+        '良性発作性頭位めまい症は、末梢性めまいの原因で最も多いとされます。卵形嚢からずれた耳石が半規管の中に入り込み、頭の位置を変えたときに短いめまいがくり返します。耳石が入り込むのは、後半規管がいちばん多いとされます。',
+        '※耳石が輪の通路を転がる・頭の向きが変わると向きが逆になる・画面のゆれは演出で、病気の実際の進み方や治療を表すものではありません。このゲームは医師の監修を受けていません。出典：StatPearls「Benign Paroxysmal Positional Vertigo」ほか',
+      ],
+      onClose: () => {
+        bus.emit('toast', { text: `中ボス「${OTOLITH.name}」を倒した！ 前庭の西の扉の向こうで、水の音がする`, kind: 'good' });
+        bus.emit('dialog', {
+          speaker: '教授（伝声管）',
+          lines: ['よくやった。……前庭の西、蝸牛のほうから、水が満ちていくような低い音がする。', '渦巻の塔へ入る支度は、準備ができたら知らせる。'],
+          onClose: () => void this.save(false),
+        });
+      },
+    });
+  }
+
+  private innerVestMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-INE-01（等級A）
+        '内耳は側頭骨の骨迷路の中にあり、前庭・三半規管・蝸牛からなります。前庭（卵形嚢・球形嚢）は頭の直線の動き（加速度）を、三半規管は頭の回転を感じます。蝸牛は液で満たされたらせん形の器官です。',
+        '※部屋の形・つなぎの道・扉の位置は演出です。このゲームは医師の監修を受けていません。出典：StatPearls「Embryology, Ear」「Anatomy, Head and Neck, Ear」',
+      ],
+    });
+  }
+
+  private canalMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-INE-02（等級A）
+        '3つの半規管（外側・前・後）は、互いに直角に並んでいます。',
+        '※ここでは3つを別々の輪の部屋として描いています（演出）。このゲームは医師の監修を受けていません。出典：GPnotebook「Anatomy of the inner ear」ほか',
+      ],
+    });
+  }
+
   // ---------------- 予兆と真珠竜の成竜3体（v0.9.0：設計レビュー124） ----------------
 
   private adultSprite(kind: AdultKind): Sprite | undefined {
@@ -4290,6 +4468,7 @@ export class FieldScene extends Phaser.Scene {
     const e = ear();
     if (e.flags.pearlCoresAll) return;
     e.flags.pearlCoresAll = true;
+    this.ovalDoorImg?.setAlpha(0.55); // 前庭窓の扉が開く（v0.9.1）
     const titles = store.data!.series.titles;
     const title = '育った欠片を鎮めた者';
     if (!titles.includes(title)) titles.push(title);
@@ -4298,7 +4477,7 @@ export class FieldScene extends Phaser.Scene {
       lines: [
         '3つの核がそろったな。……核が、そろって同じほうへ震えている。',
         '鼓室の内側の壁の向こう ── 内耳だ。響きの乱れは、そこから来ている。',
-        '内耳へ入る支度は、準備ができたら知らせる。',
+        '鼓室の広間の東の壁 ── 内側の壁の前庭窓の扉が開いた。内耳へ入れる。',
       ],
       onClose: () => {
         bus.emit('toast', { text: `称号「${title}」を手に入れた`, kind: 'good' });
@@ -5359,7 +5538,11 @@ export class FieldScene extends Phaser.Scene {
       made.push(s);
       if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core' && !def.abscess && !def.nodule && !def.sialolith && !def.cyst) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
       const b = s.body as Body;
-      if (def.adult) {
+      if (def.otolith) {
+        // 迷い込んだ耳石（48×48の絵。v0.9.1）：当たり判定は小さめ（3マスの通路で、端に寄ればすれ違える）。押されない
+        b.setSize(20, 20).setOffset(14, 16);
+        b.setImmovable(true);
+      } else if (def.adult) {
         // 真珠竜の成竜（第2章の真珠竜の絵を大きくして使う。v0.9.0）：当たり判定は胴と脚。押されない
         b.setSize(36, 24).setOffset(14, 34);
         b.setImmovable(true);
@@ -5442,6 +5625,7 @@ export class FieldScene extends Phaser.Scene {
         continue;
       }
       if (def.cyst) continue; // 側頸嚢胞は、ふくらみに合わせて自分で大きさを変える（v0.8.2）
+      if (def.otolith) continue; // 迷い込んだ耳石は、ふくらむ動きをつけない（当たり判定の大きさを変えない：v0.9.1）
       if (def.adult) {
         // 真珠竜の成竜（v0.9.0）：第2章の真珠竜の絵（2コマ）を大きくし、育ち方の色をつける
         s.setTexture('pearlking');
@@ -5538,7 +5722,7 @@ export class FieldScene extends Phaser.Scene {
         this.moveColdbug(s, b);
         continue;
       }
-      if (st.def.fungus === 'core' || st.def.fishbone || st.def.abscess || st.def.nodule || st.def.sialolith || st.def.cyst) {
+      if (st.def.fungus === 'core' || st.def.fishbone || st.def.abscess || st.def.nodule || st.def.sialolith || st.def.cyst || st.def.otolith) {
         b.setVelocity(0, 0);
         continue;
       }
@@ -5888,6 +6072,7 @@ export class FieldScene extends Phaser.Scene {
     if (st.def.sialolith) this.stoneDown(); // 唾石・第8章クリア（v0.8.1）
     if (st.def.cyst) this.cystDown(); // 側頸嚢胞（v0.8.2）
     if (st.def.adult) this.adultDown(st.def.adult); // 真珠竜の成竜（v0.9.0）
+    if (st.def.otolith) this.otolithDown(); // 迷い込んだ耳石（v0.9.1）
     if (st.def.kind === 'pebble') this.memoOnceThroat('pebbleMemo', () => this.pebbleMemo()); // 小さな唾石（v0.8.0）
     if (st.def.kind === 'rhino' && !ear().flags.rhinoMemo) {
       ear().flags.rhinoMemo = true;
@@ -6016,6 +6201,7 @@ export class FieldScene extends Phaser.Scene {
     this.noduleG?.clear();
     this.resetDuctFx(); // ワルトン管（v0.8.1）
     this.resetLatFx(); // 側頸（v0.8.2）
+    this.resetPostFx(); // 後半規管（v0.9.1）
     this.pushVX = 0;
     this.pushVY = 0;
     e.sp = derived().maxSp;
@@ -6293,6 +6479,13 @@ export class FieldScene extends Phaser.Scene {
       if (db) {
         const dst = db.getData('st') as EnemyState;
         bus.emit('boss', { show: true, name: dst.def.name, hp: dst.hp, max: dst.def.hp, noGauge: true });
+        return;
+      }
+      // 迷い込んだ耳石（v0.9.1）：3つの体力の合計
+      const ots = this.areaId === 'postcanal_room' ? this.otoliths() : [];
+      if (ots.length) {
+        const sum = ots.reduce((a, o) => a + (o.getData('st') as EnemyState).hp, 0);
+        bus.emit('boss', { show: true, name: `${OTOLITH.name}（残り ${ots.length}）`, hp: sum, max: OTOLITH.hp * OTOLITH.count, noGauge: true });
         return;
       }
       // 真珠竜の成竜（v0.9.0）
@@ -6783,6 +6976,10 @@ export class FieldScene extends Phaser.Scene {
                   ? e.flags.ch6Clear
                     ? '扁桃の裏への扉：もう熱気はしない'
                     : '扁桃の裏への扉：奥から嫌な熱気がする'
+                  : sg.id === 'tymp_oval' && e.flags.pearlCoresAll
+                    ? '前庭窓の扉：内耳へ（開いている）'
+                  : sg.id === 'vest_cochlea' && e.flags.otolithDefeated
+                    ? '西の扉：蝸牛へ。扉の向こうで、水が満ちていくような低い音がする'
                   : sg.id === 'smg_east' && e.flags.ch8Clear
                     ? '東の扉：首の横（側頸）へ（開いている）'
                   : sg.id === 'lat_down' && e.flags.cystDefeated

@@ -28,8 +28,8 @@ const la = NECK.lat;
 const th = NECK.thyroid;
 
 describe('側頸・甲状腺の地図', () => {
-  it('地図は行899まで。場所・明るさ', () => {
-    expect(MAP_H).toBe(900);
+  it('地図は行899より下まで続く（v0.9.1 で行989まで）。場所・明るさ', () => {
+    expect(MAP_H).toBeGreaterThanOrEqual(900);
     expect(regionAtRow(850).id).toBe('latneck');
     expect(regionAtRow(880).id).toBe('thyroid');
     expect(areaAtRow(850).id).toBe('latneck_room');

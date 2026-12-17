@@ -13,6 +13,7 @@ import { NODULES } from '../systems/nodules';
 import { STONE } from '../systems/sialolith';
 import { CYST } from '../systems/cyst';
 import { ADULT, ADULTS, type AdultKind } from '../systems/adultDragon';
+import { OTOLITH } from '../systems/innerEar';
 import { PLUG } from '../systems/plug';
 
 export interface WeaponDef {
@@ -110,7 +111,11 @@ export type EnemyKind =
   // 真珠竜の成竜3体（v0.9.0：設計レビュー124）
   | 'adult_bone'
   | 'adult_split'
-  | 'adult_shell';
+  | 'adult_shell'
+  // 終章 内耳（v0.9.1：設計レビュー126）
+  | 'otoconia'
+  | 'endodrop'
+  | 'otolith';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -135,6 +140,7 @@ export interface EnemyDef {
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
   midBoss?: boolean; // 奥の上鼓室の中盤ボス「真珠竜」（v0.4.4：設計レビュー82 RR2。動く・押し戻されない・殻の板）
+  otolith?: boolean; // 中ボス「迷い込んだ耳石」（v0.9.1：設計レビュー126。後半規管の輪を転がる。押されない）
   adult?: AdultKind; // 真珠竜の成竜（v0.9.0：設計レビュー124。動く・押し戻されない。育ち方ごとの仕掛け）
   cyst?: boolean; // 第9章のボス「側頸嚢胞」（v0.8.2：設計レビュー120。動かない・押し戻されない。かぜの粒が届くとふくらむ）
   coldbug?: boolean; // 第9章の敵「かぜの粒」（v0.8.2。主人公を追わず、嚢胞へ向かって進む）
@@ -352,6 +358,23 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'pebble', name: '小さな唾石', motif: '唾石（sialolith）',
     hp: 2400, atk: 36, def: 22, evade: 0, speed: 30, wander: 20, sight: 110, exp: 260, group: 1, respawnSec: 30, money: 50, mat: { id: 'm_drop', chance: 0.3 },
     weak: { blade: 1, suction: 1 }, medicalIds: ['MED-SIA-01'], art: 32,
+  },
+  // 終章 内耳の敵（v0.9.1：設計レビュー126）。数値は仮
+  otoconia: {
+    kind: 'otoconia', name: '耳石のかけら', motif: '耳石（良性発作性頭位めまい症：演出）',
+    hp: 3000, atk: 40, def: 24, evade: 0.05, speed: 26, wander: 18, sight: 110, exp: 320, group: 1, respawnSec: 30, money: 60, mat: { id: 'm_drop', chance: 0.3 },
+    weak: { blade: 1, suction: 0.9 }, medicalIds: ['MED-BPPV-01'], art: 32,
+  },
+  endodrop: {
+    kind: 'endodrop', name: '内リンパのしずく', motif: '内リンパ水腫（演出）',
+    hp: 3600, atk: 40, def: 18, evade: 0.05, speed: 22, wander: 16, sight: 110, exp: 340, group: 1, respawnSec: 30, money: 60, mat: { id: 'm_drop', chance: 0.35 },
+    weak: { blade: 1, suction: 1.3 }, medicalIds: ['MED-MEN-01'], art: 32,
+  },
+  // 中ボス「迷い込んだ耳石」（1つぶん。3つが後半規管の輪を転がる）。数値は systems/innerEar.ts の OTOLITH（仮）
+  otolith: {
+    kind: 'otolith', name: OTOLITH.name, motif: '良性発作性頭位めまい症（benign paroxysmal positional vertigo）',
+    hp: OTOLITH.hp, atk: OTOLITH.atk, def: OTOLITH.def, evade: 0, speed: 0, wander: 0, sight: 0, exp: OTOLITH.exp, group: 1, respawnSec: 0, money: OTOLITH.money,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-BPPV-01'], size: 32, art: 48, otolith: true,
   },
   // 真珠竜の成竜3体（v0.9.0：設計レビュー124）。第2章の真珠竜から逃げた欠片が、違う育ち方をしたもの（演出）。数値は systems/adultDragon.ts（仮）
   adult_bone: {

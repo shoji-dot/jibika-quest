@@ -1,3 +1,4 @@
+import { inRingTile } from '../systems/innerEar';
 // A0 コンカの集落 ＋ A1 外耳道回廊（＋鼓膜の門の手前）のマップ生成
 //
 // 画面の「下＝外側、上＝内側（深部）」。企画書 04 に対応。
@@ -10,7 +11,7 @@ import type { SpawnZone } from '../systems/spawning';
 
 export const TILE = 16;
 export const MAP_W = 20;
-export const MAP_H = 900; // v0.8.2：その下（行840〜899）に側頸・甲状腺（設計レビュー120）。v0.8.1：その下（行780〜839）に顎下腺・ワルトン管（設計レビュー117）。v0.8.0：その下（行740〜779）に副咽頭間隙・耳下腺（設計レビュー111）。v0.7.3：その下（行720〜739）に声帯の間（設計レビュー109）。v0.7.2：その下（行680〜719）に下咽頭・喉頭（設計レビュー107）。v0.7.1：その下（行660〜679）に扁桃の裏（設計レビュー105）。v0.7.0：その下（行600〜659）に中咽頭（設計レビュー103）。v0.6.3：その下（行576〜599）に上顎洞（設計レビュー100）。v0.6.2：その下（行520〜575）に副鼻腔（設計レビュー98）。v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
+export const MAP_H = 990; // v0.9.1：その下（行900〜989）に内耳の前庭・三半規管（設計レビュー126）。v0.8.2：その下（行840〜899）に側頸・甲状腺（設計レビュー120）。v0.8.1：その下（行780〜839）に顎下腺・ワルトン管（設計レビュー117）。v0.8.0：その下（行740〜779）に副咽頭間隙・耳下腺（設計レビュー111）。v0.7.3：その下（行720〜739）に声帯の間（設計レビュー109）。v0.7.2：その下（行680〜719）に下咽頭・喉頭（設計レビュー107）。v0.7.1：その下（行660〜679）に扁桃の裏（設計レビュー105）。v0.7.0：その下（行600〜659）に中咽頭（設計レビュー103）。v0.6.3：その下（行576〜599）に上顎洞（設計レビュー100）。v0.6.2：その下（行520〜575）に副鼻腔（設計レビュー98）。v0.6.1：その下（行500〜519）に共通の出口の前の部屋（設計レビュー96）。v0.6.0：その下（行440〜499）に鼻腔（設計レビュー94）。v0.5.1：その下（行400〜439）に上咽頭（設計レビュー87 TT2）。v0.5.0：その下（行350〜399）に耳管（設計レビュー87 TT2）。v0.4.5：行300〜349 に耳珠の丘（設計レビュー84 SS2）。v0.4.4：行250〜299 に奥の上鼓室（設計レビュー82 RR1）。v0.2.10：集落の下（行140〜189）に耳垢の洞窟（設計レビュー46）。v0.3.1：その下（行190〜207）に夢回廊の部屋（設計レビュー58）。v0.4.0：その下（行208〜249）に第2章の鼓室（設計レビュー63）
 /** 外耳道の最も外側（集落の直前）の行 */
 export const CANAL_BOTTOM = 119;
 
@@ -94,6 +95,11 @@ export const REGIONS: Region[] = [
   // v0.8.2：第9章 首（設計レビュー120）。顎下腺の深葉の東の扉から。床は流れない
   { id: 'latneck', name: '側頸', en: 'Lateral neck', y0: 840, y1: 869, canal: false },
   { id: 'thyroid', name: '甲状腺', en: 'Thyroid gland', y0: 870, y1: 899, canal: false },
+  // v0.9.1：終章 内耳（設計レビュー126）。鼓室の内側の壁の前庭窓の扉から。床は流れない
+  { id: 'vestibule', name: '前庭', en: 'Vestibule', y0: 900, y1: 929, canal: false },
+  { id: 'latcanal', name: '外側半規管', en: 'Lateral semicircular canal', y0: 930, y1: 949, canal: false },
+  { id: 'antcanal', name: '前半規管', en: 'Anterior semicircular canal', y0: 950, y1: 969, canal: false },
+  { id: 'postcanal', name: '後半規管', en: 'Posterior semicircular canal', y0: 970, y1: 989, canal: false },
 ];
 
 /** 鼓室の広間（v0.4.0）の形（タイル） */
@@ -591,6 +597,35 @@ export const NECK = {
   },
 } as const;
 
+/**
+ * 終章 内耳（v0.9.1：設計レビュー126。MED-INE-01・02・BPPV-01）。鼓室の内側の壁の前庭窓の扉から入る。
+ * 3つの半規管を別々の輪の部屋として描くのは演出（実際は互いに直角に並ぶ立体）。卵形嚢と球形嚢をつなぐ細い道・部屋の大きさも演出。
+ */
+export const INNER = {
+  oval: { tx: 18, ty: 229 }, // 鼓室の広間の東の壁（内側の壁）の前庭窓の扉（くぼみは2行）。真珠の核が3つそろうと開く
+  fromInner: { tx: 16, ty: 229 }, // 前庭から戻ったときに立つ場所
+  vest: {
+    back: { tx: 10, ty: 900 }, // 上の扉：鼓室へ戻る
+    arrive: { tx: 10, ty: 902 },
+    utricle: { x0: 2, x1: 17, y0: 901, y1: 911 }, // 卵形嚢
+    link: { x0: 9, x1: 10, y0: 912, y1: 915 }, // つなぎの細い道
+    saccule: { x0: 4, x1: 15, y0: 916, y1: 926 }, // 球形嚢
+    // 東の壁の扉：三半規管へ（上から外側・前・後）。くぼみは2行（1行だと体の下が壁にふれて入れない）
+    canalDoors: { lat: { tx: 18, ty: 903 }, ant: { tx: 18, ty: 906 }, post: { tx: 18, ty: 909 } },
+    fromCanal: { lat: { tx: 16, ty: 903 }, ant: { tx: 16, ty: 906 }, post: { tx: 16, ty: 909 } },
+    cochleaDoor: { tx: 3, ty: 921 }, // 西の扉：蝸牛へ（v0.9.1 では閉じている。くぼみは2行）
+  },
+  // 輪の部屋（中心のマス座標は (10, y0+10)。通路は中心から5〜8マス）
+  canals: {
+    lat: { y0: 930, arrive: { tx: 10, ty: 946 }, back: { tx: 10, ty: 948 } },
+    ant: { y0: 950, arrive: { tx: 10, ty: 966 }, back: { tx: 10, ty: 968 } },
+    post: { y0: 970, arrive: { tx: 10, ty: 986 }, back: { tx: 10, ty: 988 } },
+  },
+  latChest: { tx: 10, ty: 933 }, // 外側半規管の輪のいちばん上の箱
+} as const;
+export type CanalId = 'lat' | 'ant' | 'post';
+export const CANAL_IDS: CanalId[] = ['lat', 'ant', 'post'];
+
 /** 側頸の胸鎖乳突筋の壁の、行 y の西の端の x（v0.8.2：斜め。行846で x3、行867で x16。西の端 x1〜2 は後ろの三角への道） */
 export function scmX(y: number): number {
   return 3 + Math.floor((y - NECK.lat.scmTop) * 0.62);
@@ -619,6 +654,7 @@ export const GATE_RETURN = { tx: 10, ty: 9 } as const;
 export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] = [
   { id: 'tegmen', tx: 4, ty: 216, text: '天井の薄い骨の板（鼓室天蓋）。この先 中頭蓋窩 ── 脳神経外科の領域。扉は固く閉じている' },
   { id: 'attic', tx: 12, ty: 216, text: '上鼓室への道。骨の壁がふさいでいる。骨を削る器具（鋭匙・ドリル）なら崩せる' },
+  { id: 'tymp_oval', tx: 16, ty: 228, text: '内側の壁の前庭窓：アブミ骨の底板がはまる窓。この先は内耳。固く閉じている' }, // v0.9.1（MED-ME-03・06）
   { id: 'attic_inner', tx: 12, ty: 212, text: '奥の骨の壁。奥から大きな気配がする。門の壁より厚い。鋭匙・ドリルで崩せる' },
   // 奥の上鼓室（v0.4.4）
   { id: 'deep_back', tx: 12, ty: 251, text: '上鼓室へ戻る骨のすき間' },
@@ -710,6 +746,14 @@ export const TYMP_SIGNS: { id: string; tx: number; ty: number; text: string }[] 
   { id: 'thy_back', tx: 13, ty: 871, text: 'この先、側頸へ戻る' },
   { id: 'thy_trachea', tx: 12, ty: 882, text: '気管：甲状腺の峡部が、第2・第3軟骨輪の高さで気管の前を横切る' },
   { id: 'thy_rln', tx: 12, ty: 888, text: '反回神経：気管と食道の間の溝をのぼって喉頭へ。ここでは削る処置を使わない' },
+  // 終章 内耳（v0.9.1）
+  { id: 'vest_back', tx: 12, ty: 901, text: 'この先、鼓室へ戻る' },
+  { id: 'vest_utricle', tx: 5, ty: 902, text: '卵形嚢：前庭の一部。前庭は頭の直線の動き（加速度）を感じる' },
+  { id: 'vest_canals', tx: 16, ty: 911, text: '東の扉：三半規管へ（上から外側・前・後）。半規管は頭の回転を感じる' },
+  { id: 'vest_cochlea', tx: 5, ty: 921, text: '西の扉：蝸牛へ。固く閉じている' },
+  { id: 'canal_lat', tx: 12, ty: 946, text: '外側半規管：真珠腫が侵食しうる骨の1つ。3つの半規管は互いに直角に並ぶ（ここでは別々の輪の部屋として描いている）' },
+  { id: 'canal_ant', tx: 12, ty: 966, text: '前半規管' },
+  { id: 'canal_post', tx: 12, ty: 986, text: '後半規管：はがれた耳石がいちばん入り込みやすい半規管' },
   { id: 'nose_red_L', tx: 8, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_red_R', tx: 11, ty: 443, text: '鼻中隔の前の赤い網。ここは刺激しないで' },
   { id: 'nose_nostril_L', tx: 6, ty: 442, text: '鼻の穴。外の光が見える' },
@@ -799,6 +843,9 @@ export const SPAWN_ZONES: SpawnZone[] = [
   { id: 'parotid', label: '耳下腺', stage: 'neck', top: 762, bottom: 777 },
   // 顎下腺（v0.8.1：設計レビュー117）
   { id: 'smg', label: '顎下腺', stage: 'neck', top: 782, bottom: 797 },
+  // 内耳（v0.9.1：設計レビュー126）
+  { id: 'vestibule', label: '前庭', stage: 'neck', top: 902, bottom: 926 },
+  { id: 'antcanal', label: '前半規管', stage: 'neck', top: 952, bottom: 968 },
 ];
 
 /** 最奥の大耳垢の間（v0.2.11：設計レビュー46 V4）の行の範囲と、主の位置（タイル） */
@@ -1153,6 +1200,27 @@ export function buildMap(seed = 20261123): MapData {
     np(th.rightX0, th.rightX1, th.top, th.bottom);
     np(th.tracheaX0, th.tracheaX1, th.isthmusRow0, th.isthmusRow1);
   }
+  // 終章 内耳（v0.9.1：設計レビュー126）。骨迷路なので骨の床
+  {
+    floor(INNER.oval.tx, INNER.oval.ty, T.BONE_FLOOR);
+    floor(INNER.oval.tx, INNER.oval.ty + 1, T.BONE_FLOOR);
+    const v = INNER.vest;
+    const box = (r: { x0: number; x1: number; y0: number; y1: number }) => {
+      for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) floor(x, y, T.BONE_FLOOR);
+    };
+    floor(v.back.tx, v.back.ty, T.BONE_FLOOR);
+    box(v.utricle);
+    box(v.link);
+    box(v.saccule);
+    for (const id of CANAL_IDS) for (const dy of [0, 1]) floor(v.canalDoors[id].tx, v.canalDoors[id].ty + dy, T.BONE_FLOOR);
+    for (const dy of [0, 1]) floor(v.cochleaDoor.tx, v.cochleaDoor.ty + dy, T.BONE_FLOOR);
+    for (const id of CANAL_IDS) {
+      const c = INNER.canals[id];
+      for (let y = c.y0; y < c.y0 + 20; y++) for (let x = 0; x < 20; x++) if (inRingTile(x, y, 10, c.y0 + 10)) floor(x, y, T.BONE_FLOOR);
+      floor(c.back.tx, c.back.ty, T.BONE_FLOOR);
+      floor(c.back.tx, c.back.ty + 1, T.BONE_FLOOR);
+    }
+  }
 
   // --- 壁：床に隣接する空白を壁にする（外耳道の軟骨部・集落は皮膚、それ以外は骨）---
   const isFloorLike = (x: number, y: number) =>
@@ -1304,6 +1372,12 @@ export function buildMap(seed = 20261123): MapData {
     { kind: 'pebble', tx: 6, ty: 785, zone: 34 },
     { kind: 'pebble', tx: 14, ty: 787, zone: 34 },
     { kind: 'pebble', tx: 8, ty: 795, zone: 34 },
+    // 内耳（v0.9.1：設計レビュー126）：前庭に内リンパのしずく2組・耳石のかけら1組、前半規管に耳石のかけら2組
+    { kind: 'endodrop', tx: 6, ty: 905, zone: 35 },
+    { kind: 'endodrop', tx: 13, ty: 908, zone: 35 },
+    { kind: 'otoconia', tx: 9, ty: 922, zone: 35 },
+    { kind: 'otoconia', tx: 4, ty: 960, zone: 36 },
+    { kind: 'otoconia', tx: 16, ty: 960, zone: 36 },
   ];
 
   return {
