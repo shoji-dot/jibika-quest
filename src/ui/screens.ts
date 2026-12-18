@@ -3,6 +3,7 @@ import { HERO_H, HERO_PALETTE, HERO_W, composeHero } from '../art/hero';
 import { createNewSave, decodeSaveCode, DEFAULT_NAME, NAME_MAX, normalizeName, type SaveData } from '../systems/save';
 import { newPlayerId, writeSave } from '../game/storage';
 import { bus, store } from '../game/store';
+import { PLAYTEST_KEY } from '../systems/playtest';
 
 const screen = () => document.getElementById('screen')!;
 
@@ -25,6 +26,18 @@ function heroCanvas(): HTMLCanvasElement {
   return c;
 }
 
+/** 版の表示（v0.11.0 から1か所にまとめた） */
+export const GAME_VERSION = 'v0.11.0';
+
+/** 試遊モードか（v0.11.0：設計レビュー136） */
+export function playtestOn(): boolean {
+  try {
+    return localStorage.getItem(PLAYTEST_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /** タイトル画面。ゲーム開始時のセーブデータを返す */
 export function showTitle(existing: SaveData | null): Promise<SaveData> {
   return new Promise((resolve) => {
@@ -33,7 +46,7 @@ export function showTitle(existing: SaveData | null): Promise<SaveData> {
     el.innerHTML = `
       <div class="title-wrap">
         <div class="title-logo">耳鼻科クエスト</div>
-        <p class="title-sub">〜 聴界アウリスの響き 〜　試遊版 v0.9.2</p>
+        <p class="title-sub">〜 聴界アウリスの響き 〜　<span data-version>試遊版 ${GAME_VERSION}</span>${playtestOn() ? '<br><b data-pt-badge style="color:#ffd76a">試遊モード</b>' : ''}</p>
         <div id="hero-slot"></div>
         <div class="title-btns">
           ${existing ? `<button class="pbtn primary wide" data-continue>つづきから（${escapeHtml(existing.series.name)} Lv${existing.apps.ear.level}${existing.apps.ear.flags.gameClear ? ' ★クリア' : ''}）</button>` : ''}
@@ -47,6 +60,26 @@ export function showTitle(existing: SaveData | null): Promise<SaveData> {
         <p class="foot">ドット絵・プログラムは自作です。敵は病態のモチーフであり、患者さんではありません。<br>このゲームは医師の監修を受けていません。医学的な説明は公開されている資料の要約で、正確さを保証するものではありません。診察や治療の判断には使わないでください。ゲームの中の効果は演出です。</p>
       </div>`;
     el.querySelector('#hero-slot')!.appendChild(heroCanvas());
+
+    // 試遊モード（v0.11.0：設計レビュー136 P1）：版の表示を2秒以内に5回押すと入る／切れる
+    let taps: number[] = [];
+    el.querySelector('[data-version]')!.addEventListener('click', () => {
+      const now = performance.now();
+      taps = [...taps.filter((t) => now - t < 2000), now];
+      if (taps.length < 5) return;
+      taps = [];
+      const on = !playtestOn();
+      try {
+        if (on) localStorage.setItem(PLAYTEST_KEY, '1');
+        else localStorage.removeItem(PLAYTEST_KEY);
+      } catch {
+        /* 保存できない環境では何もしない */
+      }
+      const sub = el.querySelector('.title-sub')!;
+      sub.querySelector('[data-pt-badge]')?.remove();
+      sub.querySelector('br')?.remove();
+      if (on) sub.insertAdjacentHTML('beforeend', '<br><b data-pt-badge style="color:#ffd76a">試遊モード</b>');
+    });
 
     el.querySelector('[data-continue]')?.addEventListener('click', () => {
       el.hidden = true;

@@ -8,8 +8,8 @@ import { fmtNum } from '../systems/format';
 import { accExpToNext, accMul, ACC_LV_MAX, ARMOR_PLUS_MAT, armorPlusDef, buyGear, enhanceArmor, enhanceWeapon, PLUS_ATK, PLUS_MAX, plusCost, plusMatCost, WEAPON_PLUS_MAT } from '../systems/equipment';
 import { equipmentLight, lightRadius } from '../systems/lighting';
 import { allocate, attackInterval, resetAllocation, expToNext, LEVEL_CAP, STAT_KEYS, STAT_LABELS } from '../systems/progression';
-import { decodeSaveCode, encodeSaveCode } from '../systems/save';
-import { addItem, bus, curClass, derived, ear, gainItem, itemCapOf, itemCount, itemRoomOf, petStowedRate, rebirths, store } from '../game/store';
+import { decodeSaveCode, encodeSaveCode, migrate, type SaveData } from '../systems/save';
+import { addItem, bus, curClass, derived, ear, gainItem, itemCapOf, itemCount, itemRoomOf, petStowedRate, rebirths, reloadGuard, store } from '../game/store';
 import { writeSave } from '../game/storage';
 import { toast } from './hud';
 import {
@@ -25,8 +25,10 @@ import { bookStat, ensurePetStats, isRanged, petDerivedOf, useBook } from '../sy
 import { itemIconURL } from '../art/itemIcons';
 import { bindProfessor, professorBody, resetProfessor } from './professor';
 import { bindDream, dreamBody } from './dream';
+import { applyChapterFlags, applyRecommended, CHAPTERS, chapterPosition, PLAYTEST_BACKUP_KEY } from '../systems/playtest';
+import { GAME_VERSION, playtestOn } from './screens';
 
-type Tab = 'status' | 'equip' | 'magic' | 'party' | 'quest' | 'items' | 'save' | 'settings';
+type Tab = 'status' | 'equip' | 'magic' | 'party' | 'quest' | 'items' | 'save' | 'settings' | 'playtest';
 const TABS: [Tab, string][] = [
   ['status', 'ステータス'],
   ['equip', '装備'],
@@ -171,7 +173,9 @@ function render(): void {
     bindShop(el);
     return;
   }
-  const tabs = TABS.map(([k, label]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${label}</button>`).join('');
+  // 試遊モードのときだけ「試遊」のタブ（v0.11.0：設計レビュー136 P2）
+  if (tab === 'playtest' && !playtestOn()) tab = 'status';
+  const tabs = (playtestOn() ? [...TABS, ['playtest', '試遊'] as [Tab, string]] : TABS).map(([k, label]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${label}</button>`).join('');
   el.innerHTML = `
     <button class="close-x" data-close aria-label="閉じる">✕</button>
     <h2>メニュー</h2>
@@ -377,16 +381,134 @@ function body(): string {
           <b>C：攻撃ボタン</b><p>「攻撃」ボタンを押している間だけ攻撃します。</p></div>
         <h3>この版について</h3>
         <div class="card">
-          <p>耳鼻科クエスト 試遊版 v0.2.10</p>
+          <p>耳鼻科クエスト 試遊版 ${GAME_VERSION}</p>
           <p class="note">ドット絵・プログラムはすべて自作です（外部素材なし）。</p>
           <p class="note">このゲームは医師の監修を受けていません。医学的な説明は公開されている資料の要約で、正確さを保証するものではありません。診察や治療の判断には使わないでください。ゲームの中の効果は演出です。</p>
           <p class="note">PC：WASD/矢印で移動、J 攻撃、K 特殊、L 持替、I 道具、1・2・3 魔法</p>
         </div>`;
     }
+    case 'playtest': {
+      // 試遊（v0.11.0：設計レビュー136）
+      let hasBackup = false;
+      try {
+        hasBackup = !!localStorage.getItem(PLAYTEST_BACKUP_KEY);
+      } catch {
+        /* 使えない環境 */
+      }
+      const rows = CHAPTERS.map(
+        (c, i) => `<button class="pbtn wide" data-pt-ch="${i}" style="margin-bottom:6px;text-align:left">${esc(c.label)}<span style="float:right;opacity:.8">推奨 Lv${c.level}</span></button>`,
+      ).join('');
+      return `
+        <h3>試遊</h3>
+        <div class="card"><p class="note">試遊のための機能です。章へ移ると、セーブデータが書き換わります。最初に章へ移る前のデータは別に残すので、下の「試遊前のデータに戻す」でいつでも戻せます。</p>
+          <label style="display:block;margin-top:6px"><input type="checkbox" data-pt-rec ${ptRecommended ? 'checked' : ''}> レベル・能力・装備・魔法・おにぎりも推奨にする</label></div>
+        <h3>章の始まりへ移る</h3>
+        <p class="note">前の章までをクリアした状態にし、その章から後の記録を消します。押すと確かめるので、もう一度押してください。</p>
+        ${rows}
+        <h3>便利なボタン</h3>
+        <button class="pbtn wide" data-pt-heal>全回復</button>
+        <button class="pbtn wide" data-pt-money>研究費 +10000</button>
+        <button class="pbtn wide" data-pt-onig>おにぎり（上）+5</button>
+        <h3>試遊前のデータ</h3>
+        <p class="note">${hasBackup ? '試遊前のデータを残しています。' : 'まだ残していません（最初に章へ移るときに残します）。'}</p>
+        <button class="pbtn wide" data-pt-restore ${hasBackup ? '' : 'disabled'}>試遊前のデータに戻す</button>
+        <button class="pbtn wide" data-pt-forget ${hasBackup ? '' : 'disabled'}>試遊前のデータを消す</button>`;
+    }
   }
 }
 
+/** 試遊：推奨の強さにするか（v0.11.0） */
+let ptRecommended = true;
+
+/** 書き換えたデータを保存して、読み込み直す（自動保存で上書きしない） */
+async function saveAndReload(data: SaveData): Promise<void> {
+  reloadGuard.on = true;
+  await writeSave(data);
+  location.reload();
+}
+
+function bindPlaytest(el: HTMLElement): void {
+  let confirmAt = 0;
+  let confirmKey = '';
+  const confirm = (key: string, btn: HTMLButtonElement, msg: string): boolean => {
+    if (confirmKey === key && performance.now() - confirmAt < 4000) return true;
+    confirmKey = key;
+    confirmAt = performance.now();
+    btn.textContent = msg;
+    return false;
+  };
+  el.querySelector<HTMLInputElement>('[data-pt-rec]')?.addEventListener('change', (ev) => {
+    ptRecommended = (ev.currentTarget as HTMLInputElement).checked;
+  });
+  el.querySelectorAll<HTMLButtonElement>('[data-pt-ch]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const i = Number(b.dataset.ptCh);
+      if (!confirm(`ch${i}`, b, `「${CHAPTERS[i].label}」へ移ります。もう一度押して確定`)) return;
+      const data = store.data!;
+      try {
+        if (!localStorage.getItem(PLAYTEST_BACKUP_KEY)) localStorage.setItem(PLAYTEST_BACKUP_KEY, JSON.stringify(data));
+      } catch {
+        toast('試遊前のデータを残せませんでした（端末の保存の空きを確かめてください）', 'warn');
+        return;
+      }
+      const e = ear();
+      applyChapterFlags(e.flags, i);
+      if (ptRecommended) applyRecommended(e, i);
+      const pos = chapterPosition(i);
+      e.position = { map: 'ear-a01', x: pos.x, y: pos.y };
+      const d = derived();
+      e.hp = d.maxHp;
+      e.sp = d.maxSp;
+      await saveAndReload(data);
+    }),
+  );
+  el.querySelector('[data-pt-heal]')?.addEventListener('click', () => {
+    const e = ear();
+    const d = derived();
+    e.hp = d.maxHp;
+    e.sp = d.maxSp;
+    bus.emit('hud');
+    toast('全回復しました', 'good');
+  });
+  el.querySelector('[data-pt-money]')?.addEventListener('click', () => {
+    ear().money += 10000;
+    bus.emit('hud');
+    render();
+  });
+  el.querySelector('[data-pt-onig]')?.addEventListener('click', () => {
+    const inv = ear().inventory;
+    const it = inv.find((v) => v.id === 'i_onigiri_plus');
+    if (it) it.n += 5;
+    else inv.push({ id: 'i_onigiri_plus', n: 5 });
+    bus.emit('hud');
+    toast('おにぎり（上）を5個足しました', 'good');
+  });
+  el.querySelector<HTMLButtonElement>('[data-pt-restore]')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
+    if (!confirm('restore', btn, '試遊前のデータに戻します。もう一度押して確定')) return;
+    let data: SaveData;
+    try {
+      data = migrate(JSON.parse(localStorage.getItem(PLAYTEST_BACKUP_KEY) ?? 'null'));
+    } catch {
+      toast('試遊前のデータを読めませんでした', 'warn');
+      return;
+    }
+    await saveAndReload(data);
+  });
+  el.querySelector<HTMLButtonElement>('[data-pt-forget]')?.addEventListener('click', (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
+    if (!confirm('forget', btn, '試遊前のデータを消します（戻せなくなります）。もう一度押して確定')) return;
+    try {
+      localStorage.removeItem(PLAYTEST_BACKUP_KEY);
+    } catch {
+      /* 使えない環境 */
+    }
+    render();
+  });
+}
+
 function bind(el: HTMLElement): void {
+  bindPlaytest(el); // 試遊（v0.11.0）
   el.querySelectorAll<HTMLButtonElement>('[data-alloc-step]').forEach((b) =>
     b.addEventListener('click', () => {
       allocStep = Number(b.dataset.allocStep);
@@ -551,6 +673,7 @@ function bind(el: HTMLElement): void {
       btn.textContent = `「${data.series.name} Lv${data.apps.ear.level}」で上書きします。もう一度押して確定`;
       return;
     }
+    reloadGuard.on = true; // 読み込み直す直前の自動保存で、読み込んだデータを上書きしない（v0.11.0）
     await writeSave(data);
     location.reload();
   });

@@ -73,6 +73,9 @@ export const store: { data: SaveData | null; area: { name: string; en: string };
   dreamFloor: 0, // 夢回廊の今の階（0＝起きている。保存しない。v0.3.1）
 };
 
+/** 読み込み直す直前に true にする。画面が隠れたときの自動保存で、書き換えたデータを上書きしないため（v0.11.0：設計レビュー136） */
+export const reloadGuard = { on: false };
+
 export function ear(): EarAppData {
   if (!store.data) throw new Error('セーブデータが未読み込みです');
   return store.data.apps.ear;

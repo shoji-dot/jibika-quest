@@ -71,7 +71,7 @@ import {
   INCISION_LEVEL, INCISION_RADIUS, inCone, learnSpell, SPELLS, spellPower, spRegen, type SpellId,
   CURETTE_DEF_IGNORE, CURETTE_HALF_ANGLE, CURETTE_RADIUS, DRILL_LENGTH, DRILL_SEC, DRILL_TICKS, DRILL_WIDTH, inLine, pierceDef,
 } from '../systems/magic';
-import { addItem, bus, curClass, curGearBonus, derived, ear, gainItem, itemCount, itemRoomOf, moneyMul, petSkills, petStowedRate, progress, rebirths, store } from '../game/store';
+import { addItem, bus, curClass, curGearBonus, derived, ear, gainItem, itemCount, itemRoomOf, moneyMul, petSkills, petStowedRate, progress, rebirths, reloadGuard, store } from '../game/store';
 import { writeSave } from '../game/storage';
 
 type Body = Phaser.Physics.Arcade.Body;
@@ -508,7 +508,8 @@ export class FieldScene extends Phaser.Scene {
     let px = e.position.x >= 0 ? e.position.x : start.tx * TILE + 8;
     let py = e.position.y >= 0 ? e.position.y : start.ty * TILE + 8;
     // 夢回廊の中の位置が残っていたら、当直室のベッドのそばで目を覚ます（v0.3.1）
-    if (py >= DREAM_REGION_Y0 * TILE) {
+    // v0.11.0：もとは「行190より下」だけを見ていたので、鼓室から後ろのどこで保存しても集落へ戻されていた（設計レビュー136 §6）
+    if (py >= DREAM_REGION_Y0 * TILE && py < (DREAM_REGION_Y1 + 1) * TILE) {
       px = BED_WAKE.tx * TILE + 8;
       py = BED_WAKE.ty * TILE + 8;
     }
@@ -651,6 +652,7 @@ export class FieldScene extends Phaser.Scene {
     });
     this.physics.add.collider(this.enemies, this.layer);
     this.physics.add.collider(this.enemies, this.cerumens);
+    if (this.cartilageWall) this.physics.add.collider(this.enemies, this.cartilageWall); // 読み込んだときの軟骨の壁（v0.11.0）
     this.physics.add.overlap(this.player, this.enemies, (_p, en) => this.onTouchEnemy(en as Sprite));
     // 洞窟の主・夢回廊の幻の主は通り抜けられない（ぶつかるとダメージ）
     this.physics.add.collider(
@@ -759,7 +761,7 @@ export class FieldScene extends Phaser.Scene {
 
     // iPhone でアプリを切り替えた時などに自動保存
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') void this.save(false);
+      if (document.visibilityState === 'hidden' && !reloadGuard.on) void this.save(false); // 読み込み直す直前は保存しない（v0.11.0）
     });
 
     this.updateRegion(true);
@@ -7649,7 +7651,9 @@ export class FieldScene extends Phaser.Scene {
     const body = this.add.rectangle(cx, cy, 2 * TILE, TILE);
     this.physics.add.existing(body, true);
     this.physics.add.collider(this.player, body);
-    this.physics.add.collider(this.enemies, body);
+    // v0.11.0：読み込んだときは、敵のまとまり（this.enemies）がまだ作られていない。そのまま当たり判定を作ると、
+    // 物理の計算で止まってゲームが固まっていた（設計レビュー136 §6）。敵との当たり判定は、敵のまとまりを作ったあとに足す
+    if (this.enemies) this.physics.add.collider(this.enemies, body);
     this.cartilageWall = body;
     if (fx) for (let i = 0; i < 6; i++) this.puff(cx + (this.fxRand() - 0.5) * 28, cy + (this.fxRand() - 0.5) * 10, 0xe8f4ff);
   }
