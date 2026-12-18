@@ -118,7 +118,11 @@ export type EnemyKind =
   | 'endodrop'
   | 'otolith'
   // 終章 蝸牛のラスボス（v0.9.2：設計レビュー128）
-  | 'hydrops';
+  | 'hydrops'
+  // クリア後の左耳「乳突の迷宮」（v0.10.0：設計レビュー132）
+  | 'mas_pneumo'
+  | 'mas_strep'
+  | 'mas_pseudo';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -379,6 +383,22 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'otolith', name: OTOLITH.name, motif: '良性発作性頭位めまい症（benign paroxysmal positional vertigo）',
     hp: OTOLITH.hp, atk: OTOLITH.atk, def: OTOLITH.def, evade: 0, speed: 0, wander: 0, sight: 0, exp: OTOLITH.exp, group: 1, respawnSec: 0, money: OTOLITH.money,
     weak: { blade: 1, suction: 1 }, medicalIds: ['MED-BPPV-01'], size: 32, art: 48, otolith: true,
+  },
+  // クリア後の左耳「乳突の迷宮」（v0.10.0：設計レビュー132。MED-MAS-03）。数値は仮
+  mas_pneumo: {
+    kind: 'mas_pneumo', name: '乳突のニューモ', motif: '肺炎球菌（乳突炎）', base: 'pneumo',
+    hp: 3200, atk: 40, def: 20, evade: 0.05, speed: 44, wander: 18, sight: 110, exp: 340, group: 2, respawnSec: 30, money: 64, mat: { id: 'm_shell', chance: 0.3 },
+    weak: { blade: 1.1, suction: 0.9 }, medicalIds: ['MED-MAS-03'], art: 48,
+  },
+  mas_strep: {
+    kind: 'mas_strep', name: '連なり菌', motif: '化膿レンサ球菌（乳突炎）',
+    hp: 3400, atk: 42, def: 18, evade: 0.08, speed: 58, wander: 26, sight: 120, exp: 360, group: 1, respawnSec: 30, money: 66, mat: { id: 'm_drop', chance: 0.3 },
+    weak: { blade: 1.1, suction: 1 }, medicalIds: ['MED-MAS-03'], art: 48,
+  },
+  mas_pseudo: {
+    kind: 'mas_pseudo', name: '緑の棒菌', motif: '緑膿菌（乳突炎）', base: 'aeru',
+    hp: 3800, atk: 38, def: 24, evade: 0.04, speed: 30, wander: 16, sight: 100, exp: 380, group: 1, respawnSec: 30, money: 70, mat: { id: 'm_slime', chance: 0.3 },
+    weak: { blade: 0.9, suction: 1.2 }, medicalIds: ['MED-MAS-03'], art: 48,
   },
   // ラスボス「内リンパ水腫」（v0.9.2：設計レビュー128）。数値は systems/cochlea.ts の HYDROPS（仮）
   hydrops: {

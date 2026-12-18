@@ -22,9 +22,11 @@ import { registerSinusArt } from '../art/sinusArt';
 import { registerThroatArt } from '../art/throatArt';
 import { registerNeckArt } from '../art/neckArt';
 import { registerInnerArt } from '../art/innerArt';
+import { registerMastoidArt } from '../art/mastoidArt';
 import { otolithPos, OTOLITH, tiltDir, tiltPhase } from '../systems/innerEar';
 import { APEX, APEX_PX, COCHLEA, cycleSec, dryRadius, FLOORS, fillSecFor, GAME_CLEAR_REWARD, HYDROPS, hydropsDamage, hydropsPhase, hydropsScale, hydropsWaveHits, hydropsWaveRadius, type HydropsPhase, waveGapAngle } from '../systems/cochlea';
 import { showEnding } from '../ui/ending';
+import { MASTOID, SEPTA, SEPTUM_HP } from '../systems/mastoid';
 import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from '../systems/polyp';
 import { ABSCESS, abscessWaveHits, canSummonChain, CH6_CLEAR_REWARD, inHotFloor, isHot, waveRadius } from '../systems/abscess';
 import { glottisPhase, pushToward, SWALLOW, swallowPhase } from '../systems/larynx';
@@ -413,6 +415,10 @@ export class FieldScene extends Phaser.Scene {
   private tegmenDoorImg: Phaser.GameObjects.Image | null = null;
   private neckGateImg: Phaser.GameObjects.Image | null = null;
   private neckGateNear = false;
+  // クリア後の左耳（v0.10.0：設計レビュー132）
+  private leftTubeImg: Phaser.GameObjects.Image | null = null;
+  private masGlow: Record<string, Phaser.GameObjects.Rectangle> = {};
+  private masChestImgs: Record<string, Phaser.GameObjects.Image> = {};
   private abscessG: Phaser.GameObjects.Graphics | null = null;
   private maxLiquid: Phaser.GameObjects.Graphics | null = null;
   private inputLen = 0;
@@ -463,6 +469,7 @@ export class FieldScene extends Phaser.Scene {
     registerThroatArt(this); // 中咽頭の敵の絵（v0.7.0）
     registerNeckArt(this); // 頭頸部の敵の絵（v0.8.0）
     registerInnerArt(this); // 内耳の敵の絵（v0.9.1）
+    registerMastoidArt(this); // 乳突の迷宮の敵の絵（v0.10.0）
     registerHillArt(this); // 耳珠の丘の絵（v0.4.5）
     this.mapData = buildMap();
     store.dreamFloor = 0; // 夢の中で終わっていても、読み込んだら起きている
@@ -620,6 +627,7 @@ export class FieldScene extends Phaser.Scene {
     this.setupInner(); // 内耳：前庭窓の扉・箱（v0.9.1）
     this.setupCochlea(); // 蝸牛：鈴・てっぺんの扉・波の模様（v0.9.2）
     this.setupPostgame(); // クリア後の門（v0.9.3）
+    this.setupMastoid(); // クリア後の左耳（v0.10.0）
     if (ear().flags.part4Clear && !ear().flags.omenTold) this.time.delayedCall(2500, () => this.omen()); // すでに第4部をクリアしたセーブ（v0.9.0）
     const blocked = new Set(this.mapData.cerumen.map((c) => `${c.tx},${c.ty}`));
     const isFloor = (t: number) => t === T.SKIN_FLOOR || t === T.BONE_FLOOR;
@@ -827,6 +835,7 @@ export class FieldScene extends Phaser.Scene {
     this.checkCochlea(); // 蝸牛：扉の行き来・鈴（v0.9.2）
     this.updateApex(dt); // 頂の部屋：内リンパ水腫（v0.9.2）
     this.checkPostgame(); // クリア後の門（v0.9.3）
+    this.checkMastoid(); // クリア後の左耳（v0.10.0）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -1866,8 +1875,8 @@ export class FieldScene extends Phaser.Scene {
   /** 骨の壁にぶつかったとき：器具がないと崩せないことを知らせる。教授の話のきっかけにもなる */
   private bumpWall(_w: BoneWall): void {
     const e = ear();
-    if (_w.id.startsWith('eth')) {
-      // 篩骨洞の薄い仕切り（v0.6.2）
+    if (_w.id.startsWith('eth') || _w.id.startsWith('mas_')) {
+      // 篩骨洞・乳突の薄い仕切り（v0.6.2・v0.10.0）
       if (this.time.now < this.wallHintAt) return;
       this.wallHintAt = this.time.now + 4000;
       bus.emit('toast', { text: '薄い骨の仕切り。鋭匙・ドリルで崩すと近道になる', kind: 'info' });
@@ -1905,7 +1914,9 @@ export class FieldScene extends Phaser.Scene {
     w.cracks.destroy();
     w.body.destroy();
     this.boneWalls = this.boneWalls.filter((v) => v !== w);
-    if (w.id.startsWith('eth')) {
+    if (w.id.startsWith('mas_')) {
+      this.mastoidSeptumBroken(w.id); // 乳突の仕切り（v0.10.0）
+    } else if (w.id.startsWith('eth')) {
       ear().flags[w.id] = true;
       bus.emit('toast', { text: '薄い仕切りが崩れて、となりの部屋へ抜けられるようになった', kind: 'good' });
     } else if (w.id === 'gate') {
@@ -4626,6 +4637,98 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
+  // ---------------- クリア後の左耳「乳突の迷宮」（v0.10.0：設計レビュー132） ----------------
+
+  /** 左の耳管の口（クリア後だけ見える）・左耳の扉・乳突洞の扉・仕切り（崩せる骨の壁）・光る仕切り・箱・深い扉 */
+  private setupMastoid(): void {
+    const e = ear();
+    const img = (t: { tx: number; ty: number }, tint: number) => this.add.image(t.tx * TILE + 8, t.ty * TILE + 8, 'nsg_door').setTint(tint).setDepth(t.ty * TILE + 8);
+    this.leftTubeImg = img(MASTOID.npDoor, 0xe0c8f0).setVisible(!!e.flags.gameClear);
+    img(MASTOID.ltBackDoor, 0xe0c8f0);
+    img(MASTOID.aditusDoor, 0xf0d8c0);
+    img(MASTOID.antBackDoor, 0xf0d8c0);
+    img(MASTOID.deepDoor, 0xb06050);
+    this.masGlow = {};
+    for (const s of SEPTA) {
+      if (e.flags[s.id]) continue;
+      this.addBoneWall(s.id, s.tx, s.ty, SEPTUM_HP);
+      if (s.hot) {
+        // 奥の炎へ続く仕切りは、かすかに赤く光る（演出）
+        const g = this.add.rectangle((s.tx + 1) * TILE, s.ty * TILE + 8, 2 * TILE, TILE, 0xff5030, 0.22).setDepth(s.ty * TILE + 10);
+        this.tweens.add({ targets: g, alpha: 0.05, duration: 900, yoyo: true, repeat: -1 });
+        this.masGlow[s.id] = g;
+      }
+    }
+    this.masChestImgs = {};
+    for (const c of MASTOID.chests) this.masChestImgs[c.id] = this.add.image(c.tx * TILE + 8, c.ty * TILE + 8, e.flags[c.id] ? 'nook_chest1' : 'nook_chest0').setDepth(c.ty * TILE + 8);
+  }
+
+  /** 乳突の仕切りが崩れたとき（carveBoneWall から） */
+  private mastoidSeptumBroken(id: string): void {
+    ear().flags[id] = true;
+    this.masGlow[id]?.destroy();
+    delete this.masGlow[id];
+    bus.emit('toast', { text: '薄い骨の仕切りが崩れて、下の蜂巣へ降りられるようになった', kind: 'good' });
+  }
+
+  /** 扉の行き来・箱・医学メモ */
+  private checkMastoid(): void {
+    const e = ear();
+    const p = this.player;
+    const near = (t: { tx: number; ty: number }, r: number) => Phaser.Math.Distance.Between(p.x, p.y, t.tx * TILE + 8, t.ty * TILE + 8) < r;
+    const go = (t: { tx: number; ty: number }, msg: string) => {
+      this.teleport(t.tx, t.ty);
+      bus.emit('toast', { text: msg, kind: 'info' });
+    };
+    if (this.areaId === 'np_plaza') {
+      if (e.flags.gameClear && near(MASTOID.npStand, 10)) {
+        go(MASTOID.ltArrive, '左の耳管を抜けて、左耳の鼓室へ');
+        this.memoOnceThroat('leftEarTold', () =>
+          bus.emit('dialog', {
+            speaker: '教授（伝声管）',
+            lines: ['左耳か。……右耳と同じ造りでも、乳突の中の蜂巣の広がり方は人それぞれだ。', '奥から熱い気配がするなら、気をつけて進め。'],
+          }),
+        );
+      }
+      return;
+    }
+    if (this.areaId === 'ltymp_room') {
+      if (near(MASTOID.ltBackStand, 10)) return go(MASTOID.npReturn, '上咽頭の広場へ戻った');
+      if (near(MASTOID.aditusStand, 10)) {
+        go(MASTOID.antArrive, '乳突洞口をくぐって、乳突洞へ');
+        this.memoOnceThroat('mastoidMemo', () => this.mastoidMemo());
+      }
+      return;
+    }
+    if (this.areaId === 'mastoid_room') {
+      if (near(MASTOID.antBackStand, 10)) return go(MASTOID.fromAntrum, '左耳の鼓室へ戻った');
+      for (const c of MASTOID.chests) {
+        if (e.flags[c.id] || !near(c, 18)) continue;
+        e.flags[c.id] = true;
+        this.masChestImgs[c.id]?.setTexture('nook_chest1');
+        const cx = c.tx * TILE + 8;
+        const cy = c.ty * TILE;
+        for (let k = 0; k < c.n; k++) this.gainMaterial(c.mat, cx + (k - (c.n - 1) / 2) * 9, cy + 14);
+        e.money += c.money;
+        this.popNumber(cx, cy - 6, `研究費+${c.money}`, '#ffd76a');
+        bus.emit('toast', { text: `行き止まりの蜂巣に箱があった！ 研究費${c.money}・しずく×${c.n}`, kind: 'good' });
+        void this.save(false);
+      }
+    }
+  }
+
+  private mastoidMemo(): void {
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-ME-05・MAS-01・DRL-01（等級A）
+        '乳突洞は、乳突洞口で上鼓室とつながり、そこから乳突蜂巣へ空気の部屋が広がります。蜂巣の数・形・大きさは人によって大きく違い、上の前の方は大きく、下の先端へ行くほど小さくなります。蜂巣の壁は粘膜で覆われ、鼓室の粘膜と続いています。',
+        '乳突削開術は、蜂巣の間の薄い骨の仕切りを取り除いて、蜂巣を開く手術です。',
+        '※部屋の並び・仕切りを崩して進むこと・赤く光る仕切りは演出です。このゲームは医師の監修を受けていません。医学的な説明は公開されている資料の要約で、正確さを保証するものではありません。出典：Radiopaedia「Mastoid air cells」「Mastoid process」、StatPearls「Mastoidectomy」ほか',
+      ],
+    });
+  }
+
   // ---------------- クリア後の門・エンディングの見直し（v0.9.3：設計レビュー130） ----------------
 
   /** 頸の門の絵（クリアしたあとだけ見える）・脳の門（鼓室天蓋の扉）を光らせる */
@@ -4638,6 +4741,7 @@ export class FieldScene extends Phaser.Scene {
   private applyPostgame(): void {
     if (!ear().flags.gameClear) return;
     this.neckGateImg?.setVisible(true);
+    this.leftTubeImg?.setVisible(true); // 左の耳管の口（v0.10.0）
     this.tegmenDoorImg?.setTint(0xffe8a0); // 脳の門が開いた（光る）
   }
 

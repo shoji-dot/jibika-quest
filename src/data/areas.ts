@@ -89,6 +89,9 @@ export const AREAS: Area[] = [
   // 蝸牛（v0.9.2：設計レビュー128）
   { id: 'cochlea_room', name: '渦巻の塔', en: 'Cochlea', y0: 990, y1: 1029 },
   { id: 'apex_room', name: '蝸牛の頂', en: 'Cochlear apex', y0: 1030, y1: 1049 },
+  // クリア後の左耳（v0.10.0：設計レビュー132）
+  { id: 'ltymp_room', name: '左耳の鼓室', en: 'Tympanic cavity (left)', y0: 1050, y1: 1069 },
+  { id: 'mastoid_room', name: '乳突の迷宮', en: 'Mastoid air cells', y0: 1070, y1: 1109 },
 ];
 
 /** 行が属するエリア（範囲外は端のエリア） */

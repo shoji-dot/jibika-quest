@@ -29,8 +29,8 @@ function reach(sx: number, sy: number): Set<string> {
 const has = (r: Set<string>, t: { tx: number; ty: number }) => r.has(`${t.tx},${t.ty}`);
 
 describe('渦巻の塔の地図', () => {
-  it('地図は行1049まで。場所・エリア', () => {
-    expect(MAP_H).toBe(1050);
+  it('蝸牛は行1049まで（v0.10.0 でその下に左耳）。場所・エリア', () => {
+    expect(MAP_H).toBeGreaterThanOrEqual(1050);
     expect(regionAtRow(1000).id).toBe('cochlea');
     expect(regionAtRow(1040).id).toBe('apex');
     expect(areaAtRow(1010).id).toBe('cochlea_room');
