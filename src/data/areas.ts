@@ -92,6 +92,7 @@ export const AREAS: Area[] = [
   // クリア後の左耳（v0.10.0：設計レビュー132）
   { id: 'ltymp_room', name: '左耳の鼓室', en: 'Tympanic cavity (left)', y0: 1050, y1: 1069 },
   { id: 'mastoid_room', name: '乳突の迷宮', en: 'Mastoid air cells', y0: 1070, y1: 1109 },
+  { id: 'mastoid_deep_room', name: '乳突の奥', en: 'Mastoid (deep)', y0: 1110, y1: 1129 }, // v0.10.1
 ];
 
 /** 行が属するエリア（範囲外は端のエリア） */

@@ -15,6 +15,7 @@ import { CYST } from '../systems/cyst';
 import { ADULT, ADULTS, type AdultKind } from '../systems/adultDragon';
 import { OTOLITH } from '../systems/innerEar';
 import { HYDROPS } from '../systems/cochlea';
+import { MASTOIDITIS } from '../systems/mastoid';
 import { PLUG } from '../systems/plug';
 
 export interface WeaponDef {
@@ -122,7 +123,8 @@ export type EnemyKind =
   // クリア後の左耳「乳突の迷宮」（v0.10.0：設計レビュー132）
   | 'mas_pneumo'
   | 'mas_strep'
-  | 'mas_pseudo';
+  | 'mas_pseudo'
+  | 'mastoiditis';
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -147,6 +149,7 @@ export interface EnemyDef {
   dream?: boolean; // 夢回廊の幻（再出現しない。v0.3.1 設計レビュー58）
   dreamBoss?: boolean; // 夢回廊の幻の主（10階ごと）
   midBoss?: boolean; // 奥の上鼓室の中盤ボス「真珠竜」（v0.4.4：設計レビュー82 RR2。動く・押し戻されない・殻の板）
+  mastoiditis?: boolean; // 乳突の奥のボス（v0.10.1：設計レビュー134。小部屋のまん中で動かない・押し戻されない。部屋を移る）
   hydrops?: boolean; // ラスボス「内リンパ水腫」（v0.9.2：設計レビュー128。頂の部屋のまん中で動かない・押し戻されない。満ちる・引く）
   otolith?: boolean; // 中ボス「迷い込んだ耳石」（v0.9.1：設計レビュー126。後半規管の輪を転がる。押されない）
   adult?: AdultKind; // 真珠竜の成竜（v0.9.0：設計レビュー124。動く・押し戻されない。育ち方ごとの仕掛け）
@@ -399,6 +402,12 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     kind: 'mas_pseudo', name: '緑の棒菌', motif: '緑膿菌（乳突炎）', base: 'aeru',
     hp: 3800, atk: 38, def: 24, evade: 0.04, speed: 30, wander: 16, sight: 100, exp: 380, group: 1, respawnSec: 30, money: 70, mat: { id: 'm_slime', chance: 0.3 },
     weak: { blade: 0.9, suction: 1.2 }, medicalIds: ['MED-MAS-03'], art: 48,
+  },
+  // 乳突の奥のボス「乳突炎」（v0.10.1：設計レビュー134。MED-MAS-02）。数値は systems/mastoid.ts の MASTOIDITIS（仮）
+  mastoiditis: {
+    kind: 'mastoiditis', name: MASTOIDITIS.name, motif: '乳突炎（急性融合性乳突炎）',
+    hp: MASTOIDITIS.hp, atk: MASTOIDITIS.atk, def: MASTOIDITIS.def, evade: 0, speed: 0, wander: 0, sight: 0, exp: MASTOIDITIS.exp, group: 1, respawnSec: 0, money: MASTOIDITIS.money,
+    weak: { blade: 1, suction: 1 }, medicalIds: ['MED-MAS-02'], size: 48, art: 48, mastoiditis: true,
   },
   // ラスボス「内リンパ水腫」（v0.9.2：設計レビュー128）。数値は systems/cochlea.ts の HYDROPS（仮）
   hydrops: {

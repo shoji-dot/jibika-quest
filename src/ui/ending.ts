@@ -28,6 +28,7 @@ export const RECAP: { part: string; bosses: { flag: string; name: string }[] }[]
   { part: '第4部 頭頸部', bosses: [{ flag: 'stoneDefeated', name: ENEMIES.sialolith.name }, { flag: 'cystDefeated', name: ENEMIES.cyst.name }] },
   { part: '予兆', bosses: [{ flag: 'pearlCoresAll', name: '真珠竜の成竜3体' }] },
   { part: '終章 内耳', bosses: [{ flag: 'otolithDefeated', name: ENEMIES.otolith.name }, { flag: 'hydropsDefeated', name: ENEMIES.hydrops.name }] },
+  { part: '左耳（クリア後）', bosses: [{ flag: 'mastoidDefeated', name: ENEMIES.mastoiditis.name }] }, // v0.10.1
 ];
 
 /** 印から、ふりかえりの行（倒したボスがいない部は出さない） */

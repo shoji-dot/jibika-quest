@@ -114,6 +114,8 @@ export class WorldPainter {
           this.paintNasopharynx(tx, ty, tile, [204, 118, 116], [132, 64, 64]); // 甲状腺（v0.8.2）：腺の赤み（演出）
         } else if ((reg === 'vestibule' || reg === 'latcanal' || reg === 'antcanal' || reg === 'postcanal' || reg === 'cochlea' || reg === 'apex') && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile, [206, 216, 232], [120, 132, 156]); // 内耳（v0.9.1）：骨迷路の青白い色（演出）
+        } else if (reg === 'mastoid_deep' && tile !== T.VOID) {
+          this.paintNasopharynx(tx, ty, tile, [218, 156, 140], [146, 88, 78]); // 乳突の奥（v0.10.1）：赤みの強い蜂巣（演出）
         } else if (reg === 'mastoid' && tile !== T.VOID) {
           this.paintNasopharynx(tx, ty, tile, [224, 196, 180], [150, 126, 110]); // 乳突蜂巣（v0.10.0）：粘膜に覆われた骨の部屋の色（演出）
         } else if (reg === 'folds' && tile !== T.VOID) {

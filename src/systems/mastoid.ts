@@ -139,3 +139,131 @@ export function reachableCells(from: string, broken: Set<string>): Set<string> {
 export function cellAt(tx: number, ty: number): string | null {
   return ALL_CELLS.find((c) => ty >= c.y0 && ty <= c.y1 && tx >= c.x0 && tx <= c.x1)?.id ?? null;
 }
+
+// ---------------- 乳突の奥のボス「乳突炎」（v0.10.1：設計レビュー134） ----------------
+// 急性融合性乳突炎は、粘膜の炎症が蜂巣の骨の仕切りを壊していく型（台帳 MED-MAS-02）。
+// ボスが部屋の仕切りを溶かす・部屋を移る・熱の点は演出で、病気の実際の進み方や治療を表すものではない。
+
+/** ボス部屋の6つの小部屋（2段×3列） */
+export const ARENA_CELLS: Cell[] = [
+  { id: 'Lt', y0: 1112, y1: 1119, x0: 1, x1: 5 },
+  { id: 'Mt', y0: 1112, y1: 1119, x0: 7, x1: 12 },
+  { id: 'Rt', y0: 1112, y1: 1119, x0: 14, x1: 18 },
+  { id: 'Lb', y0: 1121, y1: 1128, x0: 1, x1: 5 },
+  { id: 'Mb', y0: 1121, y1: 1128, x0: 7, x1: 12 },
+  { id: 'Rb', y0: 1121, y1: 1128, x0: 14, x1: 18 },
+];
+
+/** ボス部屋の仕切り。vertical は縦向き（1マス×2マス：tx・ty〜ty+1）、横向きは2マス×1マス（tx〜tx+1・ty） */
+export interface ArenaSeptum {
+  id: string;
+  a: string;
+  b: string;
+  tx: number;
+  ty: number;
+  vertical: boolean;
+}
+
+export const ARENA_SEPTA: ArenaSeptum[] = [
+  { id: 'arena_LMt', a: 'Lt', b: 'Mt', tx: 6, ty: 1115, vertical: true },
+  { id: 'arena_MRt', a: 'Mt', b: 'Rt', tx: 13, ty: 1115, vertical: true },
+  { id: 'arena_LMb', a: 'Lb', b: 'Mb', tx: 6, ty: 1124, vertical: true },
+  { id: 'arena_MRb', a: 'Mb', b: 'Rb', tx: 13, ty: 1124, vertical: true },
+  { id: 'arena_L', a: 'Lt', b: 'Lb', tx: 2, ty: 1120, vertical: false },
+  { id: 'arena_M', a: 'Mt', b: 'Mb', tx: 9, ty: 1120, vertical: false },
+  { id: 'arena_R', a: 'Rt', b: 'Rb', tx: 15, ty: 1120, vertical: false },
+];
+
+export const ARENA = {
+  y0: 1110,
+  y1: 1129,
+  // t3 の床の扉の手前 → ボス部屋
+  deepStand: { tx: 9, ty: 1108 },
+  arrive: { tx: 10, ty: 1114 },
+  backDoor: { tx: 10, ty: 1111 }, // 上の壁の扉（手前 (10,1112) に立つと t3 へ）
+  backStand: { tx: 10, ty: 1112 },
+  backArrive: { tx: 9, ty: 1106 },
+  startCell: 'Mb',
+} as const;
+
+/** マス (x,y) がボス部屋の床か（小部屋の中と、仕切りのマス） */
+export function inArenaTile(x: number, y: number): boolean {
+  for (const c of ARENA_CELLS) if (y >= c.y0 && y <= c.y1 && x >= c.x0 && x <= c.x1) return true;
+  for (const s of ARENA_SEPTA) {
+    if (s.vertical && x === s.tx && (y === s.ty || y === s.ty + 1)) return true;
+    if (!s.vertical && y === s.ty && (x === s.tx || x === s.tx + 1)) return true;
+  }
+  return false;
+}
+
+/** 小部屋のまん中の px */
+export function arenaCellCenter(id: string): { x: number; y: number } {
+  const c = ARENA_CELLS.find((v) => v.id === id)!;
+  return { x: ((c.x0 + c.x1 + 1) / 2) * 16, y: ((c.y0 + c.y1 + 1) / 2) * 16 };
+}
+
+/** px (x,y) がどの小部屋か */
+export function arenaCellAtPx(x: number, y: number): string | null {
+  const tx = Math.floor(x / 16);
+  const ty = Math.floor(y / 16);
+  return ARENA_CELLS.find((c) => ty >= c.y0 && ty <= c.y1 && tx >= c.x0 && tx <= c.x1)?.id ?? null;
+}
+
+export const MASTOIDITIS = {
+  name: '乳突炎', // 名前は仮
+  hp: 50000,
+  def: 22,
+  atk: 44,
+  exp: 4500,
+  money: 1300,
+  erodeEvery: 9, // 仕切りを溶かす間隔（秒）
+  erodeWarn: 1, // 溶ける前に赤く光る（秒）
+  moveEvery: 15, // 部屋を移る間隔
+  moveWarn: 1.2,
+  heatEvery: 3.5, // 熱の点
+  heatEveryFused: 2.5, // 仕切りが全部なくなったあと
+  heatWindup: 0.9,
+  heatR: 20,
+  heatAtk: 40,
+  bugsPerErode: 2,
+  bugsMax: 4,
+} as const;
+
+/** 移る順番（乱数は使わない）。今いる部屋は飛ばす */
+export const MOVE_ORDER = ['Lt', 'Rb', 'Rt', 'Lb', 'Mt', 'Mb'] as const;
+
+/** n 回目に移る部屋（今いる部屋 cur は飛ばす） */
+export function nextCell(n: number, cur: string): string {
+  for (let k = 0; k < MOVE_ORDER.length; k++) {
+    const c = MOVE_ORDER[(n + k) % MOVE_ORDER.length];
+    if (c !== cur) return c;
+  }
+  return cur;
+}
+
+/** 次に溶かす仕切り：ボスのいる部屋に面した、残っている仕切りを先に。なければ残っているもののうち最初。全部なければ null */
+export function erodeTarget(cell: string, intact: Set<string>): ArenaSeptum | null {
+  const left = ARENA_SEPTA.filter((s) => intact.has(s.id));
+  return left.find((s) => s.a === cell || s.b === cell) ?? left[0] ?? null;
+}
+
+/** 崩れた仕切り（id の集合）のもとで、小部屋 from から行ける小部屋 */
+export function arenaReach(from: string, broken: Set<string>): Set<string> {
+  const seen = new Set([from]);
+  const q = [from];
+  while (q.length) {
+    const c = q.shift()!;
+    for (const s of ARENA_SEPTA) {
+      if (!broken.has(s.id)) continue;
+      const n = s.a === c ? s.b : s.b === c ? s.a : null;
+      if (n && !seen.has(n)) {
+        seen.add(n);
+        q.push(n);
+      }
+    }
+  }
+  return seen;
+}
+
+/** 左耳のクリアのご褒美（仮） */
+export const LEFT_EAR_REWARD = { title: '乳突の踏破者', money: 8000, exp: 20000 } as const;

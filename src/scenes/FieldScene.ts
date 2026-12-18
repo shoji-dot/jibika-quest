@@ -26,7 +26,7 @@ import { registerMastoidArt } from '../art/mastoidArt';
 import { otolithPos, OTOLITH, tiltDir, tiltPhase } from '../systems/innerEar';
 import { APEX, APEX_PX, COCHLEA, cycleSec, dryRadius, FLOORS, fillSecFor, GAME_CLEAR_REWARD, HYDROPS, hydropsDamage, hydropsPhase, hydropsScale, hydropsWaveHits, hydropsWaveRadius, type HydropsPhase, waveGapAngle } from '../systems/cochlea';
 import { showEnding } from '../ui/ending';
-import { MASTOID, SEPTA, SEPTUM_HP } from '../systems/mastoid';
+import { ARENA, ARENA_CELLS, ARENA_SEPTA, arenaCellCenter, erodeTarget, LEFT_EAR_REWARD, MASTOID, MASTOIDITIS, nextCell, SEPTA, SEPTUM_HP } from '../systems/mastoid';
 import { CH4_CLEAR_REWARD, firstEmptySlot, POLYP, rootDamage, stepRegrow } from '../systems/polyp';
 import { ABSCESS, abscessWaveHits, canSummonChain, CH6_CLEAR_REWARD, inHotFloor, isHot, waveRadius } from '../systems/abscess';
 import { glottisPhase, pushToward, SWALLOW, swallowPhase } from '../systems/larynx';
@@ -104,6 +104,8 @@ interface BoneWall {
   img: Phaser.GameObjects.Container;
   body: Phaser.GameObjects.Rectangle;
   cracks: Phaser.GameObjects.Graphics;
+  vertical?: boolean; // 縦向き（1マス×2マス）。乳突の奥のボス部屋の仕切り（v0.10.1）
+  colliders?: Phaser.Physics.Arcade.Collider[]; // 作り直す壁だけ、壊すときに外す（v0.10.1）
 }
 
 /** 真珠竜の動き（歩く → 前触れ → 突進 → 止まる）と、時間で使う技の残り秒数 */
@@ -122,7 +124,7 @@ function newDragonAi(): DragonAi {
 
 /** 大きな敵（ボス・洞窟の主・幻の主・真珠竜）：押し戻されない・引き寄せられない・仲間にならない */
 function isBigDef(d: EnemyDef | undefined): boolean {
-  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult || d?.otolith || d?.hydrops); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
+  return !!(d?.boss || d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult || d?.otolith || d?.hydrops || d?.mastoiditis); // 番人アデノイドと張り出し（v0.5.1）・鼻茸の房（v0.6.1）・真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）
 }
 
 /** 出している仲間（設計レビュー41） */
@@ -216,6 +218,8 @@ const CYST_GI = 65000; // 第9章のボス「側頸嚢胞」（側頸に入っ�
 const COLD_GI0 = 65100; // 嚢胞へ向かうかぜの粒（65100〜65999。再出現しない）
 const ADULT_GI: Record<AdultKind, number> = { bone: 66000, split: 66001, shell: 66002 }; // 真珠竜の成竜（部屋に入ったときに出す。v0.9.0）
 const WORLD_CHUNK = 4096; // 背景の絵を分ける高さ px（v0.9.2）
+const MAS_BOSS_GI = 69000; // 乳突炎（ボス部屋に入ったときに出す。v0.10.1）
+const MAS_BUG_GI0 = 69100; // 乳突炎が仕切りを溶かしたときに出す菌（69100〜69999。再出現しない）
 const HYDROPS_GI = 68000; // ラスボス「内リンパ水腫」（頂の部屋に入ったときに出す。v0.9.2）
 const HYD_DROP_GI0 = 68100; // 水腫が出した内リンパのしずく（68100〜68999。再出現しない）
 const OTOLITH_GI0 = 67000; // 中ボス「迷い込んだ耳石」の3つ（67000〜67002。後半規管に入ったときに出す。v0.9.1）
@@ -419,6 +423,10 @@ export class FieldScene extends Phaser.Scene {
   private leftTubeImg: Phaser.GameObjects.Image | null = null;
   private masGlow: Record<string, Phaser.GameObjects.Rectangle> = {};
   private masChestImgs: Record<string, Phaser.GameObjects.Image> = {};
+  // 乳突の奥のボス（v0.10.1：設計レビュー134）
+  private masG: Phaser.GameObjects.Graphics | null = null;
+  private masFx = { built: false, cell: ARENA.startCell as string, erodeT: MASTOIDITIS.erodeEvery as number, erodeId: '', erodeWarn: 0, moveT: MASTOIDITIS.moveEvery as number, moveWarn: 0, moveTo: '', moveN: 0, heatT: MASTOIDITIS.heatEvery as number, heats: [] as { x: number; y: number; t: number }[], fused: false, bugN: 0 };
+  private nextMasBugGi = MAS_BUG_GI0;
   private abscessG: Phaser.GameObjects.Graphics | null = null;
   private maxLiquid: Phaser.GameObjects.Graphics | null = null;
   private inputLen = 0;
@@ -651,7 +659,7 @@ export class FieldScene extends Phaser.Scene {
       (_p, en) => this.onTouchEnemy(en as Sprite),
       (_p, en) => {
         const d = ((en as Sprite).getData('st') as EnemyState | undefined)?.def;
-        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult || d?.otolith || d?.hydrops); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
+        return !!(d?.miniBoss || d?.dreamBoss || d?.midBoss || d?.guard || d?.polyp || d?.fungus === 'core' || d?.fishbone || d?.abscess || d?.nodule || d?.sialolith || d?.cyst || d?.adult || d?.otolith || d?.hydrops || d?.mastoiditis); // 真菌の塊（v0.6.3）・刺さった骨（v0.7.0）・膿の袋（v0.7.1）・真珠竜（v0.4.4）・番人アデノイドと張り出し（v0.5.1）も通り抜けられない
       },
     );
 
@@ -836,6 +844,7 @@ export class FieldScene extends Phaser.Scene {
     this.updateApex(dt); // 頂の部屋：内リンパ水腫（v0.9.2）
     this.checkPostgame(); // クリア後の門（v0.9.3）
     this.checkMastoid(); // クリア後の左耳（v0.10.0）
+    this.updateMastoidDeep(dt); // 乳突の奥のボス（v0.10.1）
     this.handleRespawns();
 
     this.updatePets(dt);
@@ -1856,26 +1865,38 @@ export class FieldScene extends Phaser.Scene {
     if (!e.flags.atticInnerBroken) this.addBoneWall('inner', ATTIC.inner.xs[0], ATTIC.inner.row, DEEP.innerHp);
   }
 
-  private addBoneWall(id: BoneWall['id'], tx0: number, row: number, hp: number): void {
-    const cx = (tx0 + 1) * TILE;
-    const cy = row * TILE + 8;
-    const img = this.add.container(cx, cy, [
-      this.add.image(-8, 0, 'bone_wall'),
-      this.add.image(8, 0, 'bone_wall'),
-    ]).setDepth(cy + 8);
+  private addBoneWall(id: BoneWall['id'], tx0: number, row: number, hp: number, vertical = false): BoneWall {
+    // 縦向き（v0.10.1）は、マス (tx0, row)〜(tx0, row+1) をふさぐ
+    const cx = vertical ? tx0 * TILE + 8 : (tx0 + 1) * TILE;
+    const cy = vertical ? (row + 1) * TILE : row * TILE + 8;
+    const img = this.add.container(cx, cy, vertical
+      ? [this.add.image(0, -8, 'bone_wall'), this.add.image(0, 8, 'bone_wall')]
+      : [this.add.image(-8, 0, 'bone_wall'), this.add.image(8, 0, 'bone_wall')]).setDepth(cy + 8);
     const cracks = this.add.graphics().setDepth(cy + 9);
-    const body = this.add.rectangle(cx, cy, 2 * TILE, TILE);
+    const body = this.add.rectangle(cx, cy, vertical ? TILE : 2 * TILE, vertical ? 2 * TILE : TILE);
     this.physics.add.existing(body, true);
-    const w: BoneWall = { id, hp, max: hp, img, body, cracks };
-    this.physics.add.collider(this.player, body, () => this.bumpWall(w));
-    this.physics.add.collider(this.enemies, body); // 敵も通さない（真珠竜の子が上鼓室から出ないように）
+    const w: BoneWall = { id, hp, max: hp, img, body, cracks, vertical };
+    const c1 = this.physics.add.collider(this.player, body, () => this.bumpWall(w));
+    const c2 = this.physics.add.collider(this.enemies, body); // 敵も通さない（真珠竜の子が上鼓室から出ないように）
+    if (id.startsWith('arena_')) w.colliders = [c1, c2];
     this.boneWalls.push(w);
+    return w;
+  }
+
+  /** 骨の壁を消す（ボス部屋の仕切り：v0.10.1） */
+  private removeBoneWall(w: BoneWall, puff: boolean): void {
+    if (puff) for (let i = 0; i < 6; i++) this.puff(w.body.x + (this.fxRand() - 0.5) * 20, w.body.y + (this.fxRand() - 0.5) * 20, 0xf0a080);
+    w.colliders?.forEach((c) => c.destroy());
+    w.img.destroy();
+    w.cracks.destroy();
+    w.body.destroy();
+    this.boneWalls = this.boneWalls.filter((v) => v !== w);
   }
 
   /** 骨の壁にぶつかったとき：器具がないと崩せないことを知らせる。教授の話のきっかけにもなる */
   private bumpWall(_w: BoneWall): void {
     const e = ear();
-    if (_w.id.startsWith('eth') || _w.id.startsWith('mas_')) {
+    if (_w.id.startsWith('eth') || _w.id.startsWith('mas_') || _w.id.startsWith('arena_')) {
       // 篩骨洞・乳突の薄い仕切り（v0.6.2・v0.10.0）
       if (this.time.now < this.wallHintAt) return;
       this.wallHintAt = this.time.now + 4000;
@@ -1903,11 +1924,21 @@ export class FieldScene extends Phaser.Scene {
     // ひびの見た目（段階ごとに増える）
     w.cracks.clear();
     w.cracks.lineStyle(1, 0x3a2c1c, 0.9);
-    const x0 = w.body.x - TILE;
-    const y0 = w.body.y - 8;
+    const x0 = w.body.x - (w.vertical ? 8 : TILE);
+    const y0 = w.body.y - (w.vertical ? TILE : 8);
     const lines: [number, number, number, number][] = [[6, 2, 12, 9], [12, 9, 9, 15], [20, 1, 24, 7], [24, 7, 30, 10], [3, 12, 10, 14], [16, 4, 19, 13]];
-    for (const [a, b, c, d] of lines.slice(0, stage * 2)) w.cracks.lineBetween(x0 + a, y0 + b, x0 + c, y0 + d);
+    // 縦向きの壁は、ひびの x と y を入れ替える（v0.10.1）
+    for (const [a, b, c, d] of lines.slice(0, stage * 2)) {
+      if (w.vertical) w.cracks.lineBetween(x0 + b, y0 + a, x0 + d, y0 + c);
+      else w.cracks.lineBetween(x0 + a, y0 + b, x0 + c, y0 + d);
+    }
     if (stage < 3) return;
+    if (w.id.startsWith('arena_')) {
+      // ボス部屋の仕切り（v0.10.1）：保存しない
+      this.removeBoneWall(w, true);
+      bus.emit('toast', { text: '部屋の仕切りが崩れた', kind: 'info' });
+      return;
+    }
     // 崩れた
     for (let i = 0; i < 6; i++) this.puff(w.body.x + (this.fxRand() - 0.5) * 30, w.body.y + (this.fxRand() - 0.5) * 12, 0xf0ead8);
     w.img.destroy();
@@ -4637,6 +4668,166 @@ export class FieldScene extends Phaser.Scene {
     });
   }
 
+  // ---------------- 乳突の奥のボス「乳突炎」（v0.10.1：設計レビュー134） ----------------
+
+  private mastoiditisSprite(): Sprite | undefined {
+    return this.aliveEnemies().find((s) => !!(s.getData('st') as EnemyState).def.mastoiditis);
+  }
+
+  private masBugs(): Sprite[] {
+    return this.aliveEnemies().filter((s) => (s.getData('st') as EnemyState).group >= MAS_BUG_GI0 && (s.getData('st') as EnemyState).group < MAS_BUG_GI0 + 900);
+  }
+
+  private arenaWalls(): BoneWall[] {
+    return this.boneWalls.filter((w) => w.id.startsWith('arena_'));
+  }
+
+  /** ボス部屋を出たとき・倒れたとき：部屋の仕切りを片づけて、次に入ったら作り直す */
+  private resetMasFx(): void {
+    for (const w of this.arenaWalls()) this.removeBoneWall(w, false);
+    this.masFx = { built: false, cell: ARENA.startCell, erodeT: MASTOIDITIS.erodeEvery, erodeId: '', erodeWarn: 0, moveT: MASTOIDITIS.moveEvery, moveWarn: 0, moveTo: '', moveN: 0, heatT: MASTOIDITIS.heatEvery, heats: [], fused: false, bugN: 0 };
+    this.masG?.clear();
+  }
+
+  /** 乳突の奥：乳突炎。仕切りを溶かす・部屋を移る・熱の点 */
+  private updateMastoidDeep(dt: number): void {
+    const fx = this.masFx;
+    if (this.areaId !== 'mastoid_deep_room' || this.dead || !this.player.active) {
+      if (fx.built) this.resetMasFx();
+      return;
+    }
+    const e = ear();
+    if (e.flags.mastoidDefeated) return;
+    if (!this.masG) this.masG = this.add.graphics().setDepth(3);
+    const g = this.masG;
+    g.clear();
+    if (!fx.built) {
+      fx.built = true;
+      for (const s of ARENA_SEPTA) this.addBoneWall(s.id, s.tx, s.ty, SEPTUM_HP, s.vertical);
+      if (!e.flags.mastoiditisSeen) {
+        e.flags.mastoiditisSeen = true;
+        this.time.delayedCall(300, () => bus.emit('toast', { text: 'いちばん奥の蜂巣で、炎が骨の仕切りを溶かしている……！', kind: 'warn' }));
+      }
+    }
+    let boss = this.mastoiditisSprite();
+    if (!boss) {
+      const c = ARENA_CELLS.find((v) => v.id === fx.cell)!;
+      this.spawnGroup(MAS_BOSS_GI, { kind: 'mastoiditis', tx: Math.floor((c.x0 + c.x1) / 2), ty: Math.floor((c.y0 + c.y1) / 2), zone: -1 }, 1);
+      boss = this.mastoiditisSprite();
+    }
+    if (!boss) return;
+    const center = arenaCellCenter(fx.cell);
+    (boss.body as Body).reset(center.x, center.y);
+    const p = this.player;
+    // 仕切りを溶かす（急性融合性乳突炎：MED-MAS-02 の演出）
+    const walls = this.arenaWalls();
+    if (!fx.fused && walls.length === 0) {
+      fx.fused = true;
+      bus.emit('toast', { text: '炎が蜂巣をひとつにした！ 熱が強くなる', kind: 'warn' });
+    }
+    if (fx.erodeId) {
+      fx.erodeWarn -= dt;
+      const w = walls.find((v) => v.id === fx.erodeId);
+      if (!w) fx.erodeId = '';
+      else if (fx.erodeWarn > 0) {
+        const on = Math.floor(this.time.now / 100) % 2 === 0;
+        g.fillStyle(0xff4020, on ? 0.6 : 0.25).fillRect(w.body.x - w.body.width / 2, w.body.y - w.body.height / 2, w.body.width, w.body.height);
+      } else {
+        const bx = w.body.x;
+        const by = w.body.y;
+        this.removeBoneWall(w, true);
+        fx.erodeId = '';
+        bus.emit('toast', { text: '炎が仕切りを溶かした！ 菌があふれ出る', kind: 'warn' });
+        const room = MASTOIDITIS.bugsMax - this.masBugs().length;
+        for (let k = 0; k < Math.min(MASTOIDITIS.bugsPerErode, room); k++) {
+          const kind: EnemyKind = fx.bugN++ % 2 === 0 ? 'mas_pneumo' : 'mas_strep';
+          this.spawnGroup(this.nextMasBugGi++, { kind, tx: Math.floor(bx / TILE) + (k === 0 ? 0 : 1), ty: Math.floor(by / TILE), zone: -1 }, 1);
+        }
+      }
+    } else if (!fx.fused) {
+      fx.erodeT -= dt;
+      if (fx.erodeT <= 0) {
+        fx.erodeT = MASTOIDITIS.erodeEvery;
+        const intact = new Set(walls.map((w) => w.id));
+        const t = erodeTarget(fx.cell, intact);
+        if (t) {
+          fx.erodeId = t.id;
+          fx.erodeWarn = MASTOIDITIS.erodeWarn;
+        }
+      }
+    }
+    // 部屋を移る（融合したあとは移らない）
+    if (!fx.fused) {
+      if (fx.moveTo) {
+        fx.moveWarn -= dt;
+        boss.setAlpha(Math.floor(this.time.now / 80) % 2 === 0 ? 0.35 : 1);
+        const c = ARENA_CELLS.find((v) => v.id === fx.moveTo)!;
+        g.lineStyle(2, 0xff6030, 0.7).strokeRect(c.x0 * TILE + 2, c.y0 * TILE + 2, (c.x1 - c.x0 + 1) * TILE - 4, (c.y1 - c.y0 + 1) * TILE - 4);
+        if (fx.moveWarn <= 0) {
+          fx.cell = fx.moveTo;
+          fx.moveTo = '';
+          boss.setAlpha(1);
+          const nc = arenaCellCenter(fx.cell);
+          (boss.body as Body).reset(nc.x, nc.y);
+          this.puff(nc.x, nc.y, 0xff8050);
+        }
+      } else {
+        fx.moveT -= dt;
+        if (fx.moveT <= 0) {
+          fx.moveT = MASTOIDITIS.moveEvery;
+          fx.moveTo = nextCell(fx.moveN++, fx.cell);
+          fx.moveWarn = MASTOIDITIS.moveWarn;
+          this.popNumber(center.x, center.y - 40, 'となりの蜂巣へ……', '#ffb080');
+        }
+      }
+    } else boss.setAlpha(1);
+    // 熱の点：主人公の足元に前触れの輪
+    fx.heatT -= dt;
+    if (fx.heatT <= 0) {
+      fx.heatT = fx.fused ? MASTOIDITIS.heatEveryFused : MASTOIDITIS.heatEvery;
+      fx.heats.push({ x: p.x, y: p.y + 4, t: MASTOIDITIS.heatWindup });
+    }
+    for (const q of fx.heats) {
+      q.t -= dt;
+      const k = 1 - Math.max(0, q.t) / MASTOIDITIS.heatWindup;
+      g.lineStyle(2, 0xff7040, 0.4 + 0.5 * k).strokeCircle(q.x, q.y, MASTOIDITIS.heatR);
+      g.fillStyle(0xff7040, 0.1 + 0.25 * k).fillCircle(q.x, q.y, MASTOIDITIS.heatR * k);
+      if (q.t <= 0 && Math.hypot(p.x - q.x, p.y + 4 - q.y) <= MASTOIDITIS.heatR) this.hurtPlayer(contactDamage(MASTOIDITIS.heatAtk, derived().res));
+    }
+    fx.heats = fx.heats.filter((q) => q.t > 0);
+  }
+
+  /** 乳突炎を倒したとき：医学メモ → 教授 → ご褒美。残った仕切りは全部崩れる */
+  private mastoiditisDown(): void {
+    const e = ear();
+    if (e.flags.mastoidDefeated) return;
+    e.flags.mastoidDefeated = true;
+    for (const w of this.arenaWalls()) this.removeBoneWall(w, true);
+    for (const q of this.masBugs()) q.destroy();
+    this.masFx.heats = [];
+    this.masG?.clear();
+    this.cameras.main.shake(300, 0.005);
+    const titles = store.data!.series.titles;
+    if (!titles.includes(LEFT_EAR_REWARD.title)) titles.push(LEFT_EAR_REWARD.title);
+    e.money += LEFT_EAR_REWARD.money;
+    bus.emit('questExp', { amount: LEFT_EAR_REWARD.exp });
+    void this.save(false);
+    bus.emit('dialog', {
+      speaker: '医学メモ',
+      lines: [
+        // 台帳 MED-MAS-02（等級A）
+        '乳突炎は、乳突蜂巣の炎症です。急性乳突炎は、急性中耳炎の合併症として最も多いとされます。急性融合性乳突炎では、粘膜の炎症が蜂巣の骨の仕切りを壊していきます。',
+        '※仕切りが溶ける・部屋を移る・熱の点は演出で、病気の実際の進み方や治療を表すものではありません。このゲームは医師の監修を受けていません。医学的な説明は公開されている資料の要約で、正確さを保証するものではありません。診察や治療の判断には使わないでください。出典：StatPearls「Mastoiditis」、MSD マニュアル プロフェッショナル版「Mastoiditis」',
+      ],
+      onClose: () =>
+        bus.emit('dialog', {
+          speaker: '教授（伝声管）',
+          lines: ['……熱が引いた。左耳の乳突も、これで静かになるだろう。', '右も左も、外耳から乳突の奥まで歩いたわけだ。見事だ。'],
+          onClose: () => bus.emit('toast', { text: `左耳 クリア！ 称号「${LEFT_EAR_REWARD.title}」・研究費${LEFT_EAR_REWARD.money}`, kind: 'good' }),
+        }),
+    });
+  }
+
   // ---------------- クリア後の左耳「乳突の迷宮」（v0.10.0：設計レビュー132） ----------------
 
   /** 左の耳管の口（クリア後だけ見える）・左耳の扉・乳突洞の扉・仕切り（崩せる骨の壁）・光る仕切り・箱・深い扉 */
@@ -4702,6 +4893,7 @@ export class FieldScene extends Phaser.Scene {
     }
     if (this.areaId === 'mastoid_room') {
       if (near(MASTOID.antBackStand, 10)) return go(MASTOID.fromAntrum, '左耳の鼓室へ戻った');
+      if (near(ARENA.deepStand, 10)) return go(ARENA.arrive, e.flags.mastoidDefeated ? '乳突の奥へ。熱は引いている' : '骨の扉をくぐって、乳突の奥へ'); // v0.10.1
       for (const c of MASTOID.chests) {
         if (e.flags[c.id] || !near(c, 18)) continue;
         e.flags[c.id] = true;
@@ -4714,7 +4906,9 @@ export class FieldScene extends Phaser.Scene {
         bus.emit('toast', { text: `行き止まりの蜂巣に箱があった！ 研究費${c.money}・しずく×${c.n}`, kind: 'good' });
         void this.save(false);
       }
+      return;
     }
+    if (this.areaId === 'mastoid_deep_room' && near(ARENA.backStand, 10)) go(ARENA.backArrive, 'いちばん深い蜂巣へ戻った'); // v0.10.1
   }
 
   private mastoidMemo(): void {
@@ -6046,7 +6240,11 @@ export class FieldScene extends Phaser.Scene {
       made.push(s);
       if (!bigPlug && def.guard !== 'body' && def.fungus !== 'core' && !def.abscess && !def.nodule && !def.sialolith && !def.cyst && !def.hydrops) this.playEnemyAnim(s, def.kind); // 2コマの動き（v0.4.1）。番人の本体は前触れのときだけ口を開く
       const b = s.body as Body;
-      if (def.hydrops) {
+      if (def.mastoiditis) {
+        // 乳突炎（48×48。v0.10.1）：動かない・押し戻されない
+        b.setSize(34, 30).setOffset(7, 12);
+        b.setImmovable(true);
+      } else if (def.hydrops) {
         // 内リンパ水腫（48×48。v0.9.2）：動かない。大きさは満ち引きで変える
         b.setSize(34, 30).setOffset(7, 12);
         b.setImmovable(true);
@@ -6137,6 +6335,7 @@ export class FieldScene extends Phaser.Scene {
         continue;
       }
       if (def.cyst) continue; // 側頸嚢胞は、ふくらみに合わせて自分で大きさを変える（v0.8.2）
+      if (def.mastoiditis) continue; // 乳突炎は、小部屋のまん中で動かない（v0.10.1）
       if (def.hydrops) continue; // 内リンパ水腫は、満ち引きに合わせて自分で大きさを変える（v0.9.2）
       if (def.otolith) continue; // 迷い込んだ耳石は、ふくらむ動きをつけない（当たり判定の大きさを変えない：v0.9.1）
       if (def.adult) {
@@ -6235,7 +6434,7 @@ export class FieldScene extends Phaser.Scene {
         this.moveColdbug(s, b);
         continue;
       }
-      if (st.def.fungus === 'core' || st.def.fishbone || st.def.abscess || st.def.nodule || st.def.sialolith || st.def.cyst || st.def.otolith || st.def.hydrops) {
+      if (st.def.fungus === 'core' || st.def.fishbone || st.def.abscess || st.def.nodule || st.def.sialolith || st.def.cyst || st.def.otolith || st.def.hydrops || st.def.mastoiditis) {
         b.setVelocity(0, 0);
         continue;
       }
@@ -6587,6 +6786,7 @@ export class FieldScene extends Phaser.Scene {
     if (st.def.adult) this.adultDown(st.def.adult); // 真珠竜の成竜（v0.9.0）
     if (st.def.otolith) this.otolithDown(); // 迷い込んだ耳石（v0.9.1）
     if (st.def.hydrops) this.hydropsDown(); // 内リンパ水腫・エンディング（v0.9.2）
+    if (st.def.mastoiditis) this.mastoiditisDown(); // 乳突炎・左耳クリア（v0.10.1）
     if (st.def.kind === 'pebble') this.memoOnceThroat('pebbleMemo', () => this.pebbleMemo()); // 小さな唾石（v0.8.0）
     if (st.def.kind === 'rhino' && !ear().flags.rhinoMemo) {
       ear().flags.rhinoMemo = true;
@@ -6717,6 +6917,7 @@ export class FieldScene extends Phaser.Scene {
     this.resetLatFx(); // 側頸（v0.8.2）
     this.resetPostFx(); // 後半規管（v0.9.1）
     this.resetHydFx(); // 頂の部屋（v0.9.2）
+    this.resetMasFx(); // 乳突の奥（v0.10.1）
     this.pushVX = 0;
     this.pushVY = 0;
     e.sp = derived().maxSp;
@@ -6994,6 +7195,14 @@ export class FieldScene extends Phaser.Scene {
       if (db) {
         const dst = db.getData('st') as EnemyState;
         bus.emit('boss', { show: true, name: dst.def.name, hp: dst.hp, max: dst.def.hp, noGauge: true });
+        return;
+      }
+      // 乳突炎（v0.10.1）：残っている仕切りの数も出す
+      const mas = this.areaId === 'mastoid_deep_room' ? this.mastoiditisSprite() : undefined;
+      if (mas) {
+        const mst = mas.getData('st') as EnemyState;
+        const n = this.arenaWalls().length;
+        bus.emit('boss', { show: true, name: `${MASTOIDITIS.name}（${n > 0 ? `仕切り ${n}/${ARENA_SEPTA.length}` : '融合'}）`, hp: mst.hp, max: MASTOIDITIS.hp, noGauge: true });
         return;
       }
       // 内リンパ水腫（v0.9.2）：段階も出す
@@ -7505,6 +7714,8 @@ export class FieldScene extends Phaser.Scene {
                     : '扁桃の裏への扉：奥から嫌な熱気がする'
                   : sg.id === 'tymp_oval' && e.flags.pearlCoresAll
                     ? '前庭窓の扉：内耳へ（開いている）'
+                  : sg.id === 'mas_deep' && e.flags.mastoidDefeated
+                    ? 'いちばん深い蜂巣の床に、骨の扉。奥の熱は引いている' // v0.10.1
                   : sg.id === 'vest_cochlea' && e.flags.hydropsDefeated
                     ? '西の扉：蝸牛（渦巻の塔）へ。水の音は、もうしない'
                   : sg.id === 'vest_cochlea' && e.flags.otolithDefeated
